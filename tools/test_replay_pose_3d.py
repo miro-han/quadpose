@@ -7,7 +7,8 @@ import unittest
 import numpy as np
 
 from evaluation.pose_benchmark.bench_recovery import BOX, CAMERAS, motion, observe
-from tools.replay_pose_3d import add_geometry, track_session
+from tools.compare_camera_views import compare
+from tools.replay_pose_3d import add_geometry, sequence_inputs, track_session
 
 
 class ReplayTests(unittest.TestCase):
@@ -58,6 +59,17 @@ class ReplayTests(unittest.TestCase):
             self.assertIsNone(frames[2]["T_world_object"])
             self.assertNotIn("vertices_world_m", frames[2])
             self.assertTrue(frames[3]["reacquired"])
+            report = compare(sequence_inputs(base / "sequence.json"), {"0": initial.tolist()})
+            json.dumps(report, allow_nan=False)
+            self.assertEqual(len(report["frames"]), 4 * 7)
+            self.assertEqual(report["summary"]["cross_verify"]["reference_groups"], 1)
+            self.assertEqual(report["summary"]["cross_verify"]["correct"], 1)
+            for row in report["frames"]:
+                if row["method"].startswith("fixed_three_omit_"):
+                    omitted = int(row["method"].split("_")[-1]) - 1
+                    self.assertNotIn(ids[omitted], row["support"])
+                if row["group_id"] == 2 and row["method"] != "fixed_single":
+                    self.assertNotEqual(row["status"], "measured")
             for i in (0, 1, 3):
                 expected = box.vertices @ motion(i).rotation.T + motion(i).translation
                 np.testing.assert_allclose(frames[i]["vertices_world_m"], expected, atol=1e-5)

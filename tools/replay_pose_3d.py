@@ -41,7 +41,7 @@ def estimate(tracker, seconds, cameras, detections):
     return row
 
 
-def track_session(config_path):
+def sequence_inputs(config_path):
     base = config_path.resolve().parent
     config = read_json(config_path)
     rig = read_json(base / config["rig"])
@@ -61,16 +61,22 @@ def track_session(config_path):
             or not np.allclose(initial[:3, :3].T @ initial[:3, :3], np.eye(3), atol=1e-5)
             or np.linalg.det(initial[:3, :3]) < 0):
         raise ValueError("T_world_object must be a rigid object-to-world transform")
-    tracker = new_tracker(box, Pose(initial[:3, :3], initial[:3, 3]))
-    frames = []
+    meta = dict(source="recording", session_key=alignment["session_key"],
+                calibration_id=rig["calibration_id"], camera_order=ids)
+    return box, Pose(initial[:3, :3], initial[:3, 3]), meta, aligned_views(base, config, rig, alignment)
+
+
+def aligned_views(base, config, rig, alignment):
+    ids = config["camera_order"]
+    previous = None
     for group in alignment["groups"]:
         timestamp = group["aligned_time_ns"]
-        if frames and timestamp <= frames[-1]["aligned_time_ns"]:
+        if previous is not None and timestamp <= previous:
             raise ValueError("Group timestamps must increase strictly")
+        previous = timestamp
         row = dict(group_id=group["group_id"], aligned_time_ns=timestamp,
                    source_frames={c: v["source_frame"] for c, v in group["frames"].items()},
                    missing=dict(group.get("missing", {})))
-        frames.append(row)
         paths = {}
         usable_frames = row["source_frames"] if group["valid"] else {}
         for camera, frame in usable_frames.items():
@@ -82,13 +88,22 @@ def track_session(config_path):
         available = {c: group["frames"][c] for c in paths}
         cameras, detections = load_group_views(dict(camera_order=ids, observations=paths),
                                                base, rig, alignment, available)
-        row.update(estimate(tracker, (timestamp - frames[0]["aligned_time_ns"]) / 1e9, cameras, detections))
         if not group["valid"]:
             row["reason"] = group["reason"]
         elif len(paths) < 3:
             row["reason"] = "fewer_than_three_observation_files"
-    meta = dict(source="recording", session_key=alignment["session_key"],
-                calibration_id=rig["calibration_id"], camera_order=ids)
+        yield row, cameras, detections
+
+
+def track_session(config_path):
+    box, initial, meta, groups = sequence_inputs(config_path)
+    tracker = new_tracker(box, initial)
+    frames = []
+    for row, cameras, detections in groups:
+        frames.append(row)
+        seconds = (row["aligned_time_ns"] - frames[0]["aligned_time_ns"]) / 1e9
+        result = estimate(tracker, seconds, cameras, detections)
+        frames[-1] = {**result, **row}
     return box, frames, meta
 
 

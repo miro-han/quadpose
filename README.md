@@ -8,6 +8,8 @@
 
 이 로컬 브랜치에서 세 카메라 이상으로 상자의 이동과 회전을 재생하려면 [3D 재생 예제와 실촬영 입력 안내](docs/MULTIVIEW_TRACKING_KO.md)를 참고한다.
 
+다음 촬영의 배치, 동일 세션에서의 1·3·4대 비교 명령, GPU 실시간화와 L자 강체 확장 순서는 [다중 카메라 실험 계획](docs/NEXT_MULTICAMERA_KO.md)에 있다.
+
 ### 1. 환경 설치 (Windows, Python 3.10+)
 처음 받은 PC에서는 루트의 [Setup_Project.cmd](Setup_Project.cmd)를 실행하거나, 기존 `.venv`에 패키지를 editable 모드로 설치한다:
 ```powershell

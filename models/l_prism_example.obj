@@ -1,0 +1,35 @@
+# Team 7 development example. Dimensions in metres. Origin at outer lower corner.
+# Asymmetric L prism. Created for this plan; replace with measured object dimensions.
+o L_prism
+v 0 0 0
+v 0.12 0 0
+v 0.12 0.03 0
+v 0.04 0.03 0
+v 0.04 0.08 0
+v 0 0.08 0
+v 0 0 0.02
+v 0.12 0 0.02
+v 0.12 0.03 0.02
+v 0.04 0.03 0.02
+v 0.04 0.08 0.02
+v 0 0.08 0.02
+f 4 2 1
+f 7 8 10
+f 4 3 2
+f 8 9 10
+f 6 4 1
+f 7 10 12
+f 6 5 4
+f 10 11 12
+f 1 2 8
+f 1 8 7
+f 2 3 9
+f 2 9 8
+f 3 4 10
+f 3 10 9
+f 4 5 11
+f 4 11 10
+f 5 6 12
+f 5 12 11
+f 6 1 7
+f 6 7 12
