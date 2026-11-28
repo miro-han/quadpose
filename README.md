@@ -6,6 +6,10 @@
 
 ## 빠른 시작 (Quick Start)
 
+[01_Camera_Recorder.cmd](01_Camera_Recorder.cmd)의 4분할 화면에서 원본, Canny, Canny + LSD, SAM 2 물체 엣지를 선택할 수 있다. 청록색은 Canny 픽셀, 주황색은 지지를 받은 LSD 선분이다. **SAM 2 · 물체 엣지**에서 각 화면의 물체를 드래그하면 해당 카메라의 사각형을 프롬프트로 매 처리 프레임에서 마스크를 다시 계산한다. 물체가 선택 영역을 벗어나면 새 위치를 드래그한다. 표시는 최대 긴 변 640 px에서 계산하며 AVI에는 원본을 기록한다. GPU 설치와 체크포인트는 아래 환경 설치 항목을 참조한다. [팀 Canny/LSD 구현](perception/edges/check_segments.py) · [Meta SAM 2 사용 버전](models/sam2_source.json) · [미리보기 구현](capture/edge_preview.py)
+
+한 USB 허브에서 동시 수신이 어려우면 **순차 스냅샷**을 누른다. 선택한 카메라를 한 대씩 열어 찍은 사진에 별도로 영역을 지정할 수 있다. 사진은 메모리에 보관하며 슬롯마다 마지막 촬영 시각을 표시한다. 다시 누르면 사진을 갱신한다. 동기화된 움직임을 측정할 때는 실시간 모드에서 각 슬롯의 수신 상태를 확인한다.
+
 이 로컬 브랜치에서 세 카메라 이상으로 상자의 이동과 회전을 재생하려면 [3D 재생 예제와 실촬영 입력 안내](docs/MULTIVIEW_TRACKING_KO.md)를 참고한다.
 
 다음 촬영의 배치, 동일 세션에서의 1·3·4대 비교 명령, GPU 실시간화와 L자 강체 확장 순서는 [다중 카메라 실험 계획](docs/NEXT_MULTICAMERA_KO.md)에 있다.

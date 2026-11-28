@@ -1,5 +1,6 @@
 """Team 7 desktop capture UI. Run with Python; recording starts only on request."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import os
 import queue
 import threading
@@ -11,7 +12,8 @@ from tkinter import filedialog, messagebox, ttk
 import cv2
 from PIL import Image, ImageTk
 
-from capture.camera_core import CaptureGroup, discover
+from capture.camera_core import CameraWorker, CaptureGroup, discover
+from capture.edge_preview import CANNY, LINES, OBJECT, RAW, EdgePreview
 
 BASE = Path(__file__).resolve().parent.parent
 
@@ -28,16 +30,24 @@ def configure_display():
 
 
 class RecorderApp:
-    def __init__(self, root, auto_preview=False):
+    def __init__(self, root, auto_preview=False, auto_stills=False):
         self.root = root
         self.group = CaptureGroup()
         self.events = queue.Queue()
         self.devices, self.combos, self.canvases, self.card_status = {}, [], [], []
         self.photos, self.last_drawn = {}, {}
+        self.filters = EdgePreview()
+        self.pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix='edge-preview')
+        self.jobs, self.processed, self.regions, self.image_bounds = {}, {}, {}, {}
+        self.drag = None
+        self.stills = {}
+        self.pending_stills = None
+        self.mode = tk.StringVar(value=LINES)
         self.rec = None
         self.busy = False
         self.disconnecting = self.closing = False
         self.auto_preview = auto_preview
+        self.auto_stills = auto_stills
         root.title('Team 7 · 멀티 카메라 녹화')
         width = min(1180, root.winfo_screenwidth()-60)
         height = min(840, root.winfo_screenheight()-100)
@@ -79,6 +89,15 @@ class RecorderApp:
         ttk.Label(bar, text=' FPS').pack(side='left')
         self.connect_button = ttk.Button(bar, text='선택 카메라 켜기', command=self.toggle_connection)
         self.connect_button.pack(side='right')
+        preview_bar = ttk.Frame(outer)
+        preview_bar.pack(fill='x', pady=(6, 0))
+        self.still_button = ttk.Button(preview_bar, text='순차 스냅샷', command=self.take_stills)
+        self.still_button.pack(side='right')
+        ttk.Label(preview_bar, text='미리보기').pack(side='left')
+        ttk.Combobox(preview_bar, textvariable=self.mode, values=(RAW, CANNY, LINES, OBJECT),
+                     width=21, state='readonly').pack(side='left', padx=6)
+        ttk.Label(preview_bar, text='청록: Canny   주황: LSD   ·   SAM 2: 화면마다 물체를 드래그, 우클릭으로 해제',
+                  style='Hint.TLabel').pack(side='left')
         grid = ttk.Frame(outer)
         grid.pack(fill='both', expand=True, pady=12)
         for i in range(2):
@@ -95,6 +114,10 @@ class RecorderApp:
             canvas = tk.Canvas(card, bg='#0a111e', highlightthickness=0, width=360, height=140)
             canvas.pack(fill='both', expand=True)
             self.canvases.append(canvas)
+            canvas.bind('<ButtonPress-1>', lambda e, slot=i: self.begin_region(slot, e))
+            canvas.bind('<B1-Motion>', lambda e, slot=i: self.move_region(slot, e))
+            canvas.bind('<ButtonRelease-1>', lambda e, slot=i: self.end_region(slot, e))
+            canvas.bind('<Button-3>', lambda e, slot=i: self.clear_region(slot))
             status = ttk.Label(card, text='카메라를 선택하세요', style='Card.TLabel')
             canvas.pack_forget()
             status.pack(side='bottom', anchor='w', pady=(5, 0))
@@ -169,11 +192,47 @@ class RecorderApp:
         try:
             size = tuple(map(int, self.resolution.get().split('x')))
             self.group.connect(selected, size, int(self.fps.get()))
+            self.stills.clear()
             self.photos.clear()
             self.last_drawn.clear()
+            self.processed.clear()
+            self.regions.clear()
+            self.image_bounds.clear()
+            self.drag = None
             self.status.set('카메라 연결 중… 모든 선택 화면이 준비되면 녹화할 수 있습니다.')
         except Exception as exc:
             messagebox.showerror('카메라 연결', str(exc), parent=self.root)
+
+    def take_stills(self):
+        if self.busy or self.rec or self.disconnecting or self.closing:
+            return
+        selected = {i+1: self.devices[c.get()] for i, c in enumerate(self.combos) if c.get() in self.devices}
+        if not selected or len({d['path'] for d in selected.values()}) != len(selected):
+            self.status.set('각 슬롯에 서로 다른 카메라를 선택하세요.')
+            return
+        self.pending_stills = selected, tuple(map(int, self.resolution.get().split('x'))), int(self.fps.get())
+        if self.group.workers:
+            self.group.disconnect()
+            self.disconnecting = True
+        self.status.set('순차 촬영 중 · 물체와 카메라를 고정하세요.')
+
+    @staticmethod
+    def capture_stills(selected, size, fps):
+        result = {}
+        for slot, device in selected.items():
+            worker = CameraWorker(slot, device, size, fps, lambda *args: None)
+            worker.start()
+            try:
+                deadline = time.monotonic() + 5
+                while worker.is_alive() and worker.snapshot()[1] < 5 and time.monotonic() < deadline:
+                    time.sleep(.04)
+            finally:
+                worker.stop_event.set()
+                worker.join(timeout=5)
+            if worker.is_alive():
+                raise RuntimeError(f'카메라 {slot} 해제 지연 · 다시 촬영하세요.')
+            result[slot] = worker
+        return result
 
     def toggle_record(self):
         if self.busy:
@@ -204,7 +263,78 @@ class RecorderApp:
         if self.closing:
             return
         self.closing = True
+        self.pool.shutdown(wait=False, cancel_futures=True)
         self.status.set('녹화 파일을 마무리하고 카메라 연결을 해제합니다…')
+
+    def point_in_image(self, slot, event):
+        x, y, w, h = self.image_bounds[slot]
+        return (max(0., min(1., (event.x-x)/w)), max(0., min(1., (event.y-y)/h)))
+
+    def begin_region(self, slot, event):
+        if self.mode.get() != OBJECT or slot not in self.image_bounds:
+            return
+        x, y, w, h = self.image_bounds[slot]
+        if x <= event.x <= x+w and y <= event.y <= y+h:
+            point = self.point_in_image(slot, event)
+            self.drag = slot, point, point
+
+    def move_region(self, slot, event):
+        if self.drag and self.drag[0] == slot and slot in self.image_bounds:
+            self.drag = slot, self.drag[1], self.point_in_image(slot, event)
+            self.draw_region(slot)
+
+    def end_region(self, slot, event):
+        if self.drag and self.drag[0] == slot and slot in self.image_bounds:
+            a, b = self.drag[1], self.point_in_image(slot, event)
+            if abs(a[0]-b[0]) > .015 and abs(a[1]-b[1]) > .015:
+                self.regions[slot] = min(a[0], b[0]), min(a[1], b[1]), max(a[0], b[0]), max(a[1], b[1])
+                self.processed.pop(slot, None)
+        self.drag = None
+        self.draw_region(slot)
+
+    def clear_region(self, slot):
+        self.drag = None
+        self.regions.pop(slot, None)
+        self.processed.pop(slot, None)
+        self.draw_region(slot)
+
+    def draw_region(self, slot):
+        canvas = self.canvases[slot]
+        canvas.delete('region')
+        if self.mode.get() != OBJECT or slot not in self.image_bounds:
+            return
+        box = self.regions.get(slot)
+        if self.drag and self.drag[0] == slot:
+            box = (*self.drag[1], *self.drag[2])
+        if box:
+            x, y, w, h = self.image_bounds[slot]
+            canvas.create_rectangle(x+box[0]*w, y+box[1]*h, x+box[2]*w, y+box[3]*h,
+                                    outline='#f4e86b', dash=(4, 3), tags='region')
+
+    def preview_frame(self, slot, worker, frame, seq):
+        mode = self.mode.get()
+        region = self.regions.get(slot) if mode == OBJECT else None
+        key = worker, mode, region
+        job = self.jobs.get(slot)
+        if job and job[2].done():
+            old_key, old_seq, future = self.jobs.pop(slot)
+            if old_key == key and not future.cancelled():
+                try:
+                    pixels, detail = future.result()
+                    self.processed[slot] = key, old_seq, pixels, detail
+                except Exception as exc:
+                    self.processed[slot] = key, old_seq, None, f'처리 오류 · {exc}'
+        if mode == RAW or (mode == OBJECT and region is None):
+            return frame, (mode, seq), '물체를 드래그해 선택' if mode == OBJECT else ''
+        previous = self.processed.get(slot)
+        if previous and previous[0] != key:
+            previous = None
+        if (not self.closing and slot not in self.jobs
+                and (previous is None or (previous[1] != seq and previous[2] is not None))):
+            self.jobs[slot] = key, seq, self.pool.submit(self.filters.render, frame, mode, region)
+        if previous and previous[2] is not None:
+            return previous[2], (mode, region, previous[1]), previous[3]
+        return frame, ('unprocessed', mode, region, seq), previous[3] if previous else '처리 준비 중'
 
     def handle_events(self):
         while True:
@@ -231,12 +361,18 @@ class RecorderApp:
                     combo.configure(values=values)
                     combo.set(preferred[i] if i < min(4, len(preferred)) else '사용 안 함')
                 self.status.set(f'{len(result)}대 발견 · 사용할 카메라를 선택하고 [선택 카메라 켜기]를 누르세요.')
-                if self.auto_preview and result and not self.closing:
+                if self.auto_stills and result and not self.closing:
+                    self.auto_stills = False
+                    self.take_stills()
+                elif self.auto_preview and result and not self.closing:
                     self.auto_preview = False
                     self.toggle_connection()
             elif kind == 'record':
                 self.rec = result
                 self.status.set(f'녹화 중 · {result.folder.name}')
+            elif kind == 'stills':
+                self.stills = result
+                self.status.set('순차 정지 화면 · 다시 촬영하려면 [순차 스냅샷], 실시간으로 보려면 [선택 카메라 켜기]')
 
     def tick(self):
         self.handle_events()
@@ -270,20 +406,45 @@ class RecorderApp:
         if self.disconnecting and self.group.clear_stopped():
             self.disconnecting = False
             self.status.set('카메라 연결을 해제했습니다.')
+        if self.pending_stills and not self.disconnecting and not self.closing:
+            params = self.pending_stills
+            self.pending_stills = None
+            self.stills.clear()
+            self.regions.clear()
+            self.image_bounds.clear()
+            self.last_drawn.clear()
+            self.drag = None
+            self.status.set('순차 촬영 중 · 카메라를 한 대씩 여는 중입니다.')
+            self.task('stills', lambda: self.capture_stills(*params))
         for i, canvas in enumerate(self.canvases):
             worker = self.group.workers.get(i+1)
+            still = self.stills.get(i+1)
+            if still and self.devices.get(self.combos[i].get()) != still.device:
+                still = None
+            worker = worker or still
             cw, ch = max(canvas.winfo_width(), 1), max(canvas.winfo_height(), 1)
             if worker:
                 frame, seq, stamp, rate, state, error = worker.snapshot()
-                stalled = stamp and now-stamp > 2_000_000_000
+                stalled = not still and stamp and now-stamp > 2_000_000_000
                 frames = (f' · 저장 {self.rec.counts.get(i+1, 0)} / 누락 {self.rec.dropped.get(i+1, 0)}'
                           if self.rec else '')
                 size = worker.actual.get('size_px', ['-', '-'])
                 text = error or f'{"수신 지연" if stalled else state} · {size[0]}×{size[1]} · {rate:.1f} fps{frames}'
+                if still:
+                    if frame is None:
+                        text = error or '순차 촬영 실패'
+                    else:
+                        captured_at = time.strftime('%H:%M:%S', time.localtime(worker.last_wall_ns / 1e9))
+                        text = f'순차 정지 화면 · {captured_at} · {size[0]}×{size[1]}'
+                display_key = seq
+                if frame is not None:
+                    frame, display_key, detail = self.preview_frame(i, worker, frame, seq)
+                    if detail:
+                        text += ' · ' + detail
                 self.card_status[i].configure(text=text)
-                key = seq, cw, ch
+                key = worker, display_key, cw, ch, bool(stalled)
                 if frame is not None and self.last_drawn.get(i) != key:
-                    scale = min(cw/frame.shape[1], ch/frame.shape[0], 1)
+                    scale = min(cw/frame.shape[1], ch/frame.shape[0])
                     small = cv2.resize(frame, (max(1, int(frame.shape[1]*scale)), max(1, int(frame.shape[0]*scale))))
                     rgb = cv2.cvtColor(small, cv2.COLOR_BGR2RGB)
                     picture = Image.fromarray(rgb)
@@ -291,19 +452,25 @@ class RecorderApp:
                     self.photos[i] = ImageTk.PhotoImage(picture)
                     canvas.delete('all')
                     canvas.create_image(cw//2, ch//2, image=self.photos[i])
+                    pw, ph = picture.size
+                    self.image_bounds[i] = cw//2-pw//2, ch//2-ph//2, pw, ph
+                    self.draw_region(i)
                     if stalled:
                         canvas.create_text(cw//2, 20, text='수신 지연 — 마지막 프레임', fill='#ffbb66')
                     self.last_drawn[i] = key
                 elif frame is None:
+                    self.image_bounds.pop(i, None)
                     canvas.delete('all')
-                    canvas.create_text(cw//2, ch//2, text='연결 확인 중…' if not error else '연결 실패', fill='#8da6c4')
+                    canvas.create_text(cw//2, ch//2, text='연결 실패' if error or still else '연결 확인 중…', fill='#8da6c4')
             else:
+                self.image_bounds.pop(i, None)
                 canvas.delete('all')
                 canvas.create_text(cw//2, ch//2, text=f'CAMERA {i+1:02d}\n사용할 카메라를 선택하세요',
                                    fill='#647c9a', justify='center', font=('맑은 고딕', 12))
                 self.card_status[i].configure(text='대기')
         connected = bool(self.group.workers)
         blocked = self.busy or self.closing or self.disconnecting
+        self.still_button.configure(state='disabled' if blocked or self.rec else 'normal')
         for widget in [self.scan_button, self.backend_combo, self.res_combo, self.fps_combo, *self.combos]:
             widget.configure(state='disabled' if connected or blocked else ('readonly' if isinstance(widget, ttk.Combobox) else 'normal'))
         self.connect_button.configure(text='카메라 끄기' if connected else '선택 카메라 켜기',
@@ -319,11 +486,13 @@ class RecorderApp:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--preview', action='store_true', help='Open selected cameras after discovery; do not record.')
+    startup = parser.add_mutually_exclusive_group()
+    startup.add_argument('--preview', action='store_true', help='Open selected cameras after discovery; do not record.')
+    startup.add_argument('--snapshots', action='store_true', help='Capture one still per camera sequentially.')
     args = parser.parse_args()
     configure_display()
     root = tk.Tk()
-    RecorderApp(root, args.preview)
+    RecorderApp(root, args.preview, args.snapshots)
     root.mainloop()
 
 

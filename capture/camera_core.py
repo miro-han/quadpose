@@ -44,6 +44,7 @@ class CameraWorker(threading.Thread):
         self.frame = None
         self.sequence = 0
         self.last_ns = 0
+        self.last_wall_ns = 0
         self.times = deque(maxlen=60)
         self.status, self.error = '연결 중', ''
         self.actual = {}
@@ -85,6 +86,7 @@ class CameraWorker(threading.Thread):
                 self.actual['size_px'] = [frame.shape[1], frame.shape[0]]
                 with self.lock:
                     self.frame, self.last_ns = frame, received_ns
+                    self.last_wall_ns = wall_ns
                     self.sequence += 1
                     sequence = self.sequence
                     self.times.append(received_ns)
