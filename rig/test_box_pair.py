@@ -1,0 +1,63 @@
+"""Projection and calibration checks with a known pair, including ambiguous objects."""
+import unittest
+
+import cv2
+import numpy as np
+
+from rig.box_pair import board, candidate_region, detect_pair, solve_pair, transfer
+
+
+class PairTests(unittest.TestCase):
+    def setUp(self):
+        self.K = np.array([[800.,0,640],[0,795,360],[0,0,1]])
+        self.R = cv2.Rodrigues(np.array([.01,.20,0.]))[0]
+        self.t = np.array([-.18, .005, .01])
+        self.rig = dict(K=[self.K.tolist()]*2, D=[[0.]*5]*2, R=self.R.tolist(), t=self.t.tolist())
+
+    def test_board_ids_and_heldout_geometry(self):
+        image = cv2.copyMakeBorder(board().generateImage((700,500)),40,40,40,40,
+                                   cv2.BORDER_CONSTANT,value=255)
+        bgr = cv2.cvtColor(image,cv2.COLOR_GRAY2BGR)
+        self.assertEqual(len(detect_pair([bgr,bgr])['ids']),24)
+        xyz = board().getChessboardCorners()
+        rng = np.random.default_rng(837)
+        samples = []
+        for _ in range(18):
+            rv = rng.uniform(-.5,.5,3)
+            tv = rng.uniform([-.23,-.16,.63],[.14,.13,.94])
+            r2 = self.R @ cv2.Rodrigues(rv)[0]
+            pixels = [cv2.projectPoints(xyz,r,t,self.K,None)[0].reshape(-1,2).tolist()
+                      for r,t in [(rv,tv),(cv2.Rodrigues(r2)[0],self.R@tv+self.t)]]
+            samples.append(dict(ids=list(range(24)),xy=pixels))
+        meta=dict(devices=['a','b'],size=[1280,720])
+        fitted=solve_pair(samples,meta)
+        np.testing.assert_allclose(fitted['t'],self.t,atol=.001)
+        self.assertLess(max(fitted['held_out_rms_px']),.1)
+        bad=[dict(s) for s in samples]
+        bad[5]['xy']=[samples[5]['xy'][0],(np.array(samples[5]['xy'][1])+15).tolist()]
+        with self.assertRaises(ValueError):
+            solve_pair(bad,meta)
+
+    def test_match_and_reject(self):
+        xyz=np.float64([[-.05,-.025,.80],[.05,-.025,.80],[.05,.025,.80],[-.05,.025,.80]])
+        frames=[]
+        for r,t in [(np.eye(3),np.zeros(3)),(self.R,self.t)]:
+            pixels=cv2.projectPoints(xyz,cv2.Rodrigues(r)[0],t,self.K,None)[0].reshape(-1,2)
+            im=np.zeros((720,1280,3),np.uint8)
+            cv2.fillConvexPoly(im,np.rint(pixels).astype(np.int32),(40,165,65))
+            frames.append(im)
+        src=(frames[0][:,:,1]>0).astype(np.uint8)
+        frames[1][90:150,100:190]=(40,165,65)
+        class Segment:
+            @staticmethod
+            def segment(image, box):
+                x,y,xx,yy=np.rint(box).astype(int)
+                mask=np.zeros(image.shape[:2],np.uint8)
+                mask[y:yy+1,x:xx+1]=image[y:yy+1,x:xx+1,1]>0
+                return mask
+        target=transfer(Segment(),frames,(.44,.44,.56,.56),self.rig)
+        self.assertTrue(target[0] < pixels[:,0].mean()/1280 < target[2])
+        blank=frames[1].copy()
+        blank[200:]=0
+        with self.assertRaises(ValueError):
+            candidate_region([frames[0],blank],src,self.rig)
