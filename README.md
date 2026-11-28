@@ -6,6 +6,8 @@
 
 ## 빠른 시작 (Quick Start)
 
+이 로컬 브랜치에서 세 카메라 이상으로 상자의 이동과 회전을 재생하려면 [3D 재생 예제와 실촬영 입력 안내](docs/MULTIVIEW_TRACKING_KO.md)를 참고한다.
+
 ### 1. 환경 설치 (Windows, Python 3.10+)
 처음 받은 PC에서는 루트의 [Setup_Project.cmd](Setup_Project.cmd)를 실행하거나, 기존 `.venv`에 패키지를 editable 모드로 설치한다:
 ```powershell

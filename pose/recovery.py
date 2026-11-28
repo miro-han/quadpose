@@ -30,6 +30,7 @@ class RecoveryConfig:
     pnp_finalists: int = 4
     min_partial_eigenvalue: float = 1.
     min_partial_corner_count: int = 4
+    min_supporting_views: int = 1
 
 
 def predict_pose(history, timestamp):
@@ -187,6 +188,8 @@ class RecoveryTracker:
 
     def _accepted(self, choice, prior, *, reinitializing=False):
         if choice is None or not choice.valid or choice.diagnostics.get('rank', 0) != 6:
+            return False
+        if choice.support.sum() < self.config.min_supporting_views:
             return False
         if choice.diagnostics.get('residual_rms_px', np.inf) > 7.:
             return False

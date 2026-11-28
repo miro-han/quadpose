@@ -88,6 +88,13 @@ class AdapterTests(unittest.TestCase):
             legacy=run({**config,"method":"reliable"},directory)
             self.assertTrue(legacy["valid"])
             np.testing.assert_allclose(legacy["T_world_object"],np.eye(4),atol=1e-5)
+            del alignment["groups"][0]["frames"]["diagonal"]
+            save("alignment.json",alignment)
+            three_view = json.loads(json.dumps(run(config, directory), allow_nan=False))
+            self.assertTrue(three_view["valid"])
+            self.assertIsNone(three_view["diagnostics"]["held_out_residual_px"])
+            self.assertEqual(three_view["excluded_camera_ids"], ["diagonal"])
+            np.testing.assert_allclose(three_view["T_world_object"], np.eye(4), atol=1e-5)
             alignment["unverified_timing"]=True
             save("alignment.json",alignment)
             with self.assertRaisesRegex(ValueError,"flash"):
