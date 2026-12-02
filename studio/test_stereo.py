@@ -1,5 +1,6 @@
 import tempfile
 import time
+import threading
 import unittest
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
@@ -75,6 +76,38 @@ class StudioStereoTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             session.freeze()
 
+    def test_slow_detection_is_rechecked_on_a_new_bundle_before_publication(self):
+        from rig.frame_motion import FrameMotion
+        session = self.connect()
+        entered, release = threading.Event(), threading.Event()
+        pose = Pose(np.eye(3), np.array([0., 0., .7]))
+        def measure(tracker, frames, stamps, history):
+            if not entered.is_set():
+                entered.set()
+                release.wait(2)
+            tracker.origin = tracker.rotation_origin = tracker.last = pose
+            tracker.used_slots, tracker.source = (1,2), 'face'
+            return [None,None], np.zeros(3), [0.,0.,0.]
+
+        def deliver():
+            stamp = time.perf_counter_ns()
+            for worker in self.workers.values():
+                worker.stamp = stamp
+            return stamp
+
+        with patch.object(FrameMotion, 'measure', measure), patch.object(session, 'measured', wraps=session.measured) as publish:
+            session.start_automatic(assist=False)
+            self.assertTrue(session.status()['independent_camera_flow'])
+            deliver()
+            try:
+                self.assertTrue(entered.wait(2))
+                time.sleep(.38)
+                fresh = deliver()
+            finally:
+                release.set()
+            self.wait_for(lambda: session.last_measurement_stamp == fresh)
+            self.assertEqual([call.args[0][1].data[2] for call in publish.call_args_list], [fresh])
+
     def test_automatic_tracking_records_cam02_03_without_a_cam01_clock(self):
         self.workers[3] = FrameSource('c')
         meta = dict(self.meta, devices=['a','b','c'])
@@ -103,6 +136,16 @@ class StudioStereoTests(unittest.TestCase):
             self.wait_for(lambda: stamp in session.take.samples)
             self.assertEqual(session.status()['pose']['used_slots'], [2,3])
             self.assertEqual(session.status()['pose_frame_slot'], 1)
+            with patch('studio.stereo.time.perf_counter_ns', return_value=stamp+100_000_000):
+                scene = session.scene()
+                np.testing.assert_allclose(scene['pose']['rotation'], scene['reference']['rotation'])
+                np.testing.assert_allclose(scene['reference']['rotation'], truth.rotation, atol=.08)
+                np.testing.assert_allclose(scene['pose']['delta'], [0.,0.,0.])
+                self.assertEqual(scene['trail'], [dict(t=0., delta=scene['pose']['delta'])])
+                self.assertEqual(session.scene(scene['trail_id'], 1)['trail'], [])
+                self.assertEqual(session.scene('old-session', 1)['trail'], scene['trail'])
+            with patch('studio.stereo.time.perf_counter_ns', return_value=stamp+351_000_000):
+                self.assertIsNone(session.scene()['pose'])
             np.testing.assert_allclose(session.status()['pose']['segment_deg'], 0, atol=1e-7)
             with session.lock, patch('studio.stereo.time.perf_counter_ns', return_value=stamp+100_000_000):
                 session.start_rotation_segment()
@@ -121,6 +164,7 @@ class StudioStereoTests(unittest.TestCase):
         payload = library.samples(library.list()[0]['id'])
         self.assertEqual(payload['camera_times'][0], [])
         self.assertEqual(payload['rotation_frame_slot'], 1)
+        np.testing.assert_allclose(payload['scene_reference']['rotation'], truth.rotation, atol=.08)
         row, = payload['rows']
         self.assertEqual(row['segment_id'], 0)
         np.testing.assert_allclose(row['segment'], 0, atol=1e-7)
@@ -181,13 +225,18 @@ class StudioStereoTests(unittest.TestCase):
         library = MotionLibrary(self.folder)
         library.add_root(rec.folder.parent)
         key = MotionLibrary(self.folder).list()[0]['id']
-        sample = library.samples(key)['rows'][0]
+        payload = library.samples(key)
+        sample = payload['rows'][0]
+        np.testing.assert_allclose(payload['scene_reference']['rotation'], truth.rotation, atol=.08)
         np.testing.assert_allclose(sample['center'], session.tracker.last.translation * 1000, atol=.001)
         self.assertEqual(sample['frame1'], 0)
         self.assertIsNotNone(library.frame(key, 2, 0))
         self.wait_for(lambda: session.status()['pose'] is None)
         self.assertIn('측정 보류', session.status()['message'])
         self.assertIsNone(session.status()['history'][-1]['delta'])
+        scene = session.scene()
+        self.assertIsNone(scene['pose'])
+        self.assertIsNone(scene['trail'][-1]['delta'])
 
     def test_assist_records_interpolation_frames_and_keeps_the_primary_reference(self):
         from experiments.async_pose.fusion import Result
@@ -233,7 +282,7 @@ class StudioStereoTests(unittest.TestCase):
         row, = [r for r in library.samples(library.list()[0]['id'])['rows'] if r['source']]
         self.assertEqual(row['source'], 'assist')
         self.assertEqual(row['output_age_ms'], 20.)
-        self.assertAlmostEqual(row['t'], (candidate.stamp-rec.start_ns)/1e9, places=6)
+        self.assertEqual(row['t'], float(format((candidate.stamp-rec.start_ns)/1e9, '.6f')))
         data = np.atleast_1d(np.genfromtxt(rec.folder/'motion_pose.csv', names=True, delimiter=','))
         event, = data[data['pose_source']==2]
         self.assertEqual((event['camera1_before_frame'], event['camera1_after_frame']), (0,1))
@@ -278,6 +327,7 @@ class StudioStereoTests(unittest.TestCase):
             mode = 'position_only'
             deliver()
             self.wait_for(lambda: observed('position_only'))
+            self.assertIsNone(session.scene()['pose']['rotation'])
             mode = 'primary'
             deliver()
             self.wait_for(lambda: observed('primary'))
@@ -297,6 +347,8 @@ class StudioStereoTests(unittest.TestCase):
             'seconds_from_record_start\n0.080\n0.148\n0.211\n', encoding='utf8')
         result = library.samples(key)
         self.assertIsNone(result['rotation_frame_slot'])
+        self.assertIsNone(result['scene_reference'])
+        self.assertIsNone(result['rows'][0]['measured_rpy'])
         self.assertIsNone(result['rows'][0]['segment'])
         with self.assertRaises(ValueError):
             library.samples(key, segment_start=.1)
@@ -326,6 +378,8 @@ class StudioStereoTests(unittest.TestCase):
         self.assertIsNone(rows[0]['segment'])
         np.testing.assert_allclose(rows[1]['segment'], 0, atol=1e-7)
         self.assertIsNone(rows[2]['segment'])
+        self.assertIsNone(rows[2]['measured_rpy'])
+        np.testing.assert_allclose(rpy_matrix(rows[3]['measured_rpy']), rpy_matrix([25,0,0]) @ pivot, atol=1e-7)
         np.testing.assert_allclose(rows[3]['segment'], [25, 0, 0], atol=1e-7)
         with self.assertRaises(ValueError):
             library.samples(key, segment_start=.6)

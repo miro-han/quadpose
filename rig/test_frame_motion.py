@@ -1,5 +1,8 @@
 import unittest
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor
+from threading import Lock
+from time import monotonic, sleep
 from unittest.mock import patch
 
 import cv2
@@ -8,7 +11,74 @@ import numpy as np
 from pose.fusion import EDGES, SIGNS, Pose, visible
 from rig.box_motion import TrackingGap
 from rig.frame_detector import FrameDetector, SCALE, protrudes_into_background
+from rig.frame_flow import CameraFlow, CameraFlowStream, CornerTracks, tracking_gray
 from rig.frame_motion import FrameMotion, SYMMETRIES
+
+
+class CameraFlowTests(unittest.TestCase):
+    def setUp(self):
+        rng = np.random.default_rng(42)
+        self.frame = rng.integers(0, 255, (150,200,3), dtype=np.uint8)
+        self.gray = tracking_gray(self.frame)
+        xy = np.float32([[25,25], [60,25], [25,65], [60,65], [42,50]])
+        self.start = 1_000_000_000
+        self.seed = CornerTracks(np.zeros((len(xy),3)), xy, np.ones(len(xy), bool),
+                                 self.gray, self.start, self.start)
+
+    def test_camera_keeps_exact_observations_during_a_blocked_pose_then_requires_reverification(self):
+        class Worker:
+            def __init__(self):
+                self.lock = Lock()
+                self.frames = deque(maxlen=6)
+
+            def recent_frames(self):
+                with self.lock:
+                    return tuple(self.frames)
+
+        worker = Worker()
+        stream = CameraFlowStream({2:worker})
+        self.addCleanup(stream.close)
+        flow = stream.cameras[1]
+        flow.seed(self.seed)
+        # No backend measure/at call during the entire 1.6 s of camera time.
+        for step in range(1,17):
+            stamp = self.start + step*100_000_000
+            frame = np.roll(self.frame, step, axis=1)
+            with worker.lock:
+                worker.frames.append((stamp, step, 0, frame))
+            deadline = monotonic()+2
+            while monotonic() < deadline:
+                with flow.lock:
+                    if flow.processed == stamp:
+                        break
+                sleep(.002)
+            else:
+                self.fail('Camera flow stalled while the pose backend was idle')
+        past = self.start+1_300_000_000
+        track = flow.at(past, tracking_gray(np.roll(self.frame, 13, axis=1)), ())
+        self.assertEqual((track.stamp, track.measured), (past, self.start))
+        np.testing.assert_allclose(track.points-self.seed.points, np.tile([13*SCALE,0], (5,1)), atol=.9)
+        self.assertIsNone(flow.at(past+1, self.gray, ()))
+        flow.reset()
+        self.assertIsNone(flow.at(stamp, self.gray, ()))
+
+    def test_late_seed_replaces_only_its_descendants_and_expires_after_a_camera_outage(self):
+        flow = CameraFlow()
+        for step in range(5):
+            flow.observe(self.start+step*50_000_000, self.frame)
+        flow.seed(self.seed)
+        end = self.start+200_000_000
+        first = flow.at(end, self.gray, ())
+        self.assertEqual(first.measured, self.start)
+        middle = self.start+100_000_000
+        updated = CornerTracks(self.seed.local+1, self.seed.points, self.seed.surface,
+                               self.gray, middle, middle)
+        flow.seed(updated)
+        flow.seed(self.seed)
+        self.assertEqual(flow.at(self.start+50_000_000, self.gray, ()).measured, self.start)
+        self.assertEqual(flow.at(end, self.gray, ()).measured, middle)
+        np.testing.assert_equal(flow.at(end, self.gray, ()).local, updated.local)
+        self.assertIsNone(flow.at(end+700_000_000, self.gray, ()))
 
 
 class FrameMotionTests(unittest.TestCase):
@@ -61,42 +131,63 @@ class FrameMotionTests(unittest.TestCase):
         self.assertGreater(np.linalg.norm(angles), 1)
         self.assertLess(np.linalg.norm(angles), 8)
 
-    def test_tilted_textured_box_remains_measurable_without_a_closed_outline(self):
-        from rig.surface_pose import surface_fit
+    def render_textured(self, rotation, center):
         geo = self.motion.detector.geometry
         half = self.motion.detector.sizes/2
-        def render(rotation, center):
-            images = []
-            pose = Pose(rotation, center)
-            for i,cam in enumerate(geo.views):
-                frame = np.full((600,800,3), 220, np.uint8)
-                uv = geo.pixels(pose,i)
-                eye = rotation.T @ (cam.center-center)
-                for axis in range(3):
-                    side = np.sign(eye[axis])
-                    if abs(eye[axis]) <= half[axis]:
-                        continue
-                    corners = uv[SIGNS[:,axis] == side]
-                    cv2.fillConvexPoly(frame, cv2.convexHull(np.int32(np.rint(corners))), (18+axis*14,)*3)
-                    points = []
-                    for a in (-.55,0,.55):
-                        for b in (-.6,-.1,.45):
-                            local = np.roll([side,a,b],axis)*half
-                            points.append(rotation@local+center)
-                    pixels = cv2.projectPoints(np.array(points),cv2.Rodrigues(cam.rotation)[0],
-                                               -cam.rotation@cam.center,cam.intrinsic,geo.dist[i])[0]
-                    for pixel in pixels.reshape(-1,2):
-                        cv2.circle(frame,tuple(np.int32(pixel.round())),2,(78,)*3,-1)
-                images.append(frame)
-            return images
+        images = []
+        pose = Pose(rotation, center)
+        for i,cam in enumerate(geo.views):
+            frame = np.full((600,800,3), 220, np.uint8)
+            uv = geo.pixels(pose,i)
+            eye = rotation.T @ (cam.center-center)
+            for axis in range(3):
+                side = np.sign(eye[axis])
+                if abs(eye[axis]) <= half[axis]:
+                    continue
+                corners = uv[SIGNS[:,axis] == side]
+                cv2.fillConvexPoly(frame, cv2.convexHull(np.int32(np.rint(corners))), (18+axis*14,)*3)
+                points = []
+                for a in (-.55,0,.55):
+                    for b in (-.6,-.1,.45):
+                        local = np.roll([side,a,b],axis)*half
+                        points.append(rotation@local+center)
+                pixels = cv2.projectPoints(np.array(points),cv2.Rodrigues(cam.rotation)[0],
+                                           -cam.rotation@cam.center,cam.intrinsic,geo.dist[i])[0]
+                for pixel in pixels.reshape(-1,2):
+                    cv2.circle(frame,tuple(np.int32(pixel.round())),2,(78,)*3,-1)
+            images.append(frame)
+        return images
 
-        self.motion.measure(render(self.rotation, self.center), 1_000_000_000)
+    def test_camera_yaw_then_camera_roll_keeps_physical_axes_across_a_solver_pause(self):
+        self.motion.camera_flow = {i:CameraFlow() for i in range(3)}
+        for k in range(61):
+            yaw = cv2.Rodrigues(np.array([0., 0., np.deg2rad(3*min(k,30))]))[0]
+            roll = cv2.Rodrigues(np.array([np.deg2rad(3*max(0,k-30)), 0., 0.]))[0]
+            expected = roll @ yaw
+            frames = self.render_textured(expected @ self.rotation, self.center)
+            stamp = 1_000_000_000+k*33_333_333
+            for i, flow in self.motion.camera_flow.items():
+                flow.observe(stamp, frames[i])
+            if 32 <= k <= 36:
+                continue  # Five camera frames arrive during a blocked 3D fit.
+            if 45 <= k <= 48:
+                frames[2] = None
+            with self.subTest(frame=k):
+                _, _, angles = self.motion.measure(frames, stamp)
+                self.assertIsNotNone(angles)
+                measured = self.motion.last.rotation @ self.motion.rotation_origin.rotation.T
+                error = np.arccos(np.clip((np.trace(measured @ expected.T)-1)/2, -1, 1))
+                self.assertLess(np.rad2deg(error), 6)
+
+    def test_tilted_textured_box_remains_measurable_without_a_closed_outline(self):
+        from rig.surface_pose import surface_fit
+        self.motion.measure(self.render_textured(self.rotation, self.center), 1_000_000_000)
         initial = self.motion.rotation_origin.rotation
         with patch.object(self.motion.detector, 'detect', side_effect=TrackingGap('no closed outline')):
             for step in range(1,10):
                 turn = cv2.Rodrigues(np.float64([np.deg2rad(3*step),0,0]))[0]
                 movement = np.array([.0008*step,0,0])
-                frames = render(turn @ self.rotation, self.center+movement)
+                frames = self.render_textured(turn @ self.rotation, self.center+movement)
                 _, delta, angles = self.motion.measure(frames, 1_000_000_000+step*50_000_000)
                 self.assertEqual(self.motion.source, 'surface')
                 self.assertIsNotNone(angles)
@@ -140,6 +231,48 @@ class FrameMotionTests(unittest.TestCase):
         self.assertIsNone(self.motion.match_orientation(pose, [vote,np.roll(vote,1)], 1_100_000_000))
         turned = Pose(self.rotation @ cv2.Rodrigues(np.float64([0,.7,0]))[0], self.center)
         self.assertIsNone(self.motion.match_orientation(turned, [vote], 1_100_000_000))
+
+    def test_single_view_vote_cannot_extend_last_verified_time_or_seed_other_cameras(self):
+        frames = self.render(self.center, self.rotation)
+        start = 1_000_000_000
+        self.motion.measure(frames, start)
+        anchored = self.motion.last
+        identity = next(i for i,(s,_) in enumerate(SYMMETRIES) if np.allclose(s,np.eye(3)))
+        vote = np.full(8, 55.)
+        vote[identity] = 1.
+        def same_shape(frames, prepared, stamps):
+            return tuple(prepared), (anchored, [None]*3, [v[1] for v in prepared.values()], 'silhouette')
+        with patch.object(self.motion, 'detect_views', same_shape), \
+             patch.object(self.motion, 'flow_costs', return_value=[vote]), \
+             patch.object(self.motion, 'appearance_orientation', return_value=None):
+            self.assertIsNotNone(self.motion.measure(frames, start+100_000_000)[2])
+            self.assertEqual(self.motion.last_label[1], start)
+            self.assertTrue(all(t.measured == start for t in self.motion.anchors.values()))
+            self.assertIsNone(self.motion.measure(frames, start+300_000_000)[2])
+
+    def test_long_flow_rejects_symmetric_shapes_and_requires_two_material_votes(self):
+        pose = Pose(self.rotation, self.center)
+        stamp = 3_000_000_000
+        symmetry = cv2.Rodrigues(np.array([0.,0.,np.pi/2]))[0]
+        candidate = Pose(pose.rotation @ symmetry, pose.translation)
+        local = np.float64([[-.03,-.03,-.025], [-.03,.03,-.025], [.03,-.03,-.025],
+                            [.03,.03,-.025], [.015,.018,-.025]])
+        for i, cam in enumerate(self.motion.detector.cameras):
+            uv = cv2.projectPoints(local, cv2.Rodrigues(cam.rotation @ pose.rotation)[0],
+                                   cam.rotation @ (pose.translation-cam.center), cam.intrinsic,
+                                   self.motion.detector.geometry.dist[i])[0].reshape(-1,2)
+            self.motion.anchors[i] = CornerTracks(local, np.float32((uv+.5)*SCALE-.5),
+                    np.ones(len(local), bool), None, stamp, stamp-1_600_000_000)
+        ids, stamps = (0,1,2), dict.fromkeys(range(3), stamp)
+        def relabel():
+            costs = self.motion.flow_costs(candidate, ids, stamps, material_only=True)
+            return self.motion.match_orientation(candidate, costs, stamp, allow_single=False)
+        self.assertEqual(self.motion.flow_costs(candidate, ids, stamps), [])
+        np.testing.assert_allclose(relabel().rotation, pose.rotation, atol=1e-8)
+        self.motion.anchors[0].surface[:] = False
+        np.testing.assert_allclose(relabel().rotation, pose.rotation, atol=1e-8)
+        self.motion.anchors[2].surface[:] = False
+        self.assertIsNone(relabel())
 
     def test_stationary_pixels_reject_a_false_two_view_pose(self):
         frames = self.render(self.center, self.rotation)

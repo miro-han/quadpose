@@ -423,6 +423,8 @@ class StudioState:
             stereo = self.stereo
             if stereo is None:
                 raise ValueError("CAM 01·02·03에 서로 다른 카메라를 연결하세요.")
+            if action == "scene":
+                return stereo.scene(params.get('trail_id'), params.get('trail_cursor', 0))
             if action == "segment_reference":
                 stereo.start_rotation_segment()
                 return stereo.status()
@@ -986,6 +988,7 @@ class StudioState:
             "motion.replay_status": lambda p: self.motion.replay_status(str(p.get("id", ""))),
             "stereo.calibrate": lambda p: self.stereo_action("calibrate", p),
             "stereo.autotrack": lambda p: self.stereo_action("autotrack", p),
+            "stereo.scene": lambda p: self.stereo_action("scene", p),
             "stereo.rotation_reference": lambda p: self.stereo_action("rotation_reference", p),
             "stereo.segment_reference": lambda p: self.stereo_action("segment_reference", p),
             "stereo.freeze": lambda p: self.stereo_action("freeze", p),

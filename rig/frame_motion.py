@@ -7,6 +7,7 @@ import numpy as np
 
 from pose.fusion import Pose, SIGNS, visible
 from rig.frame_detector import FrameDetector, SCALE, protrudes_into_background
+from rig.frame_flow import CornerTracks, MAX_UNVERIFIED_FLOW_NS
 from rig.box_motion import TrackingGap
 from rig.rotation_angles import camera1_motion_rpy
 from rig.surface_pose import surface_fit
@@ -26,44 +27,6 @@ def symmetries():
 
 
 SYMMETRIES = symmetries()
-MAX_FLOW_GAP_NS = 650_000_000
-MAX_UNVERIFIED_FLOW_NS = 1_200_000_000
-
-
-@dataclass
-class CornerTracks:
-    local: np.ndarray
-    points: np.ndarray
-    surface: np.ndarray
-    image: np.ndarray
-    stamp: int
-    measured: int
-
-    def advance(self, image, stamp):
-        if stamp == self.stamp:
-            return self
-        if not 0 < stamp-self.stamp <= MAX_FLOW_GAP_NS or stamp-self.measured > MAX_UNVERIFIED_FLOW_NS:
-            return None
-        points, ok, _ = cv2.calcOpticalFlowPyrLK(self.image, image, self.points, None)
-        back, returned, _ = cv2.calcOpticalFlowPyrLK(image, self.image, points, None)
-        good = ok.ravel().astype(bool) & returned.ravel().astype(bool)
-        good &= np.linalg.norm(back-self.points, axis=1) < 1.5
-        if good.sum() < 3 or cv2.contourArea(cv2.convexHull(points[good])) < 35:
-            return None
-        return CornerTracks(self.local[good], points[good], self.surface[good], image, stamp, self.measured)
-
-    def advance_through(self, image, stamp, history):
-        if stamp < self.stamp:
-            return self
-        track = self
-        for received, _, _, frame in history:
-            if track.stamp < received < stamp:
-                gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-                small = cv2.resize(gray, None, fx=SCALE, fy=SCALE, interpolation=cv2.INTER_AREA)
-                advanced = track.advance(small, received)
-                if advanced is not None:
-                    track = advanced
-        return track.advance(image, stamp)
 
 
 @dataclass
@@ -74,8 +37,9 @@ class SurfaceFeatures:
 
 
 class FrameMotion:
-    def __init__(self, rig, *, camera_pool=None):
+    def __init__(self, rig, *, camera_pool=None, camera_flow=None):
         self.camera_pool = camera_pool
+        self.camera_flow = camera_flow
         self.detector = FrameDetector(rig)
         self.pairs = {ids: FrameDetector(rig, ids) for ids in combinations(range(3), 2)} if 'third' in rig else {}
         self.used_slots = ()
@@ -92,6 +56,8 @@ class FrameMotion:
 
     def reset_rotation(self):
         self.anchors.clear()
+        for flow in (self.camera_flow or {}).values():
+            flow.reset()
         self.rotation_origin = None
         self.last_label = None
         self.last_angles = None
@@ -165,6 +131,35 @@ class FrameMotion:
                 local = np.vstack((local,surface))
                 points = np.vstack((points,xy[good]))
                 on_surface = np.r_[on_surface, np.full(len(surface), solid)]
+            if solid and self.camera_flow is not None:
+                # A high-contrast face can occupy the entire global GFTT quota.
+                # Look inside other front-facing material before the first face disappears.
+                eye = pose.rotation.T @ (geometry.views[i].center - pose.translation)
+                half = self.detector.sizes / 2
+                for axis, side in enumerate(np.sign(eye)):
+                    face = side * half[axis]
+                    if ((abs(eye[axis])-half[axis]) < .3*np.linalg.norm(eye) or
+                            np.count_nonzero(on_surface & np.isclose(local[:,axis], face)) >= 3):
+                        continue
+                    polygon = cv2.convexHull(np.int32(np.rint(uv[SIGNS[:,axis] == side] - [x,y])))
+                    interior = np.zeros_like(crop)
+                    cv2.fillConvexPoly(interior, polygon, 255)
+                    interior = cv2.erode(interior, np.ones((7,7), np.uint8),
+                                         borderType=cv2.BORDER_CONSTANT, borderValue=0)
+                    if np.count_nonzero(interior & mask) < max(60, .65*np.count_nonzero(interior)):
+                        continue
+                    interior &= mask
+                    for pixel in np.int32(np.rint(points-[x,y])):
+                        cv2.circle(interior, tuple(pixel), 7, 0, -1)
+                    extra = cv2.goodFeaturesToTrack(crop, 4, .025, 8, mask=interior)
+                    if extra is None:
+                        continue
+                    xy = extra.reshape(-1,2) + np.float32([x,y])
+                    good, surface = self.surface_coordinates(pose, i, xy.astype(float))
+                    same_face = np.isclose(surface[:,axis], face)
+                    local = np.vstack((local, surface[same_face]))
+                    points = np.vstack((points, xy[good][same_face]))
+                    on_surface = np.r_[on_surface, np.ones(same_face.sum(), dtype=bool)]
         return CornerTracks(local, points, on_surface, gray, stamp, stamp) if len(points) >= 3 else None
 
     def appearance_orientation(self, pose, current):
@@ -201,28 +196,46 @@ class FrameMotion:
                 return Pose(pose.rotation @ SYMMETRIES[votes[0]][0], pose.translation)
         return None
 
-    def flow_costs(self, pose, ids, stamps):
+    def flow_costs(self, pose, ids, stamps, *, material_only=False):
         costs = []
         for i in ids:
             track = self.anchors.get(i)
             if track is None or track.stamp != stamps[i]:
                 continue
+            if not material_only and track.stamp-track.measured > MAX_UNVERIFIED_FLOW_NS:
+                continue
+            local, points = track.local, track.points
+            if material_only:
+                local, points = local[track.surface], points[track.surface]
+                if len(points) < 4:
+                    continue
             geometry = self.detector.geometry
             cam = geometry.views[i]
-            equivalent = np.stack([track.local @ symmetry.T for symmetry, _ in SYMMETRIES])
+            equivalent = np.stack([local @ symmetry.T for symmetry, _ in SYMMETRIES])
             rotation = cv2.Rodrigues(cam.rotation @ pose.rotation)[0]
             pixels = cv2.projectPoints(equivalent.reshape(-1,3), rotation,
                                        cam.rotation @ (pose.translation-cam.center), cam.intrinsic,
                                        geometry.dist[i])[0].reshape(len(SYMMETRIES),-1,2)
-            residual = (pixels+.5)*SCALE-.5 - track.points
-            costs.append(np.median(np.linalg.norm(residual, axis=2), axis=1))
+            errors = np.linalg.norm((pixels+.5)*SCALE-.5 - points, axis=2)
+            cost = np.median(errors, axis=1)
+            if material_only:
+                # A long-lived track is just a hypothesis until physically
+                # distributed interior points agree on the current projection.
+                for k in range(len(cost)):
+                    keep = errors[k] <= 4
+                    if (keep.sum() < max(4, .65*len(points)) or
+                            cv2.contourArea(cv2.convexHull(points[keep])) < 35):
+                        cost[k] = np.inf
+            costs.append(cost)
         return costs
 
-    def match_orientation(self, pose, costs, stamp):
+    def match_orientation(self, pose, costs, stamp, *, allow_single=True):
         votes = []
         decisive = False
         for error in costs:
             first, second = np.argsort(error)[:2]
+            if not np.isfinite(error[first]):
+                continue
             close = error[first] < 9 and error[second] - error[first] > 3
             separated = error[first] < 14 and error[second] > max(20, 3*error[first])
             if close or separated:
@@ -234,7 +247,7 @@ class FrameMotion:
                 return aligned
             # Geometry has already passed in at least two views. A distinctive
             # image correspondence in one can label it over a short motion.
-            if decisive and self.last_label is not None:
+            if allow_single and decisive and self.last_label is not None:
                 previous, then = self.last_label
                 conflict = any(err.min() < 14 and err[votes[0]] > err.min()+3 for err in costs)
                 if (not conflict and 0 < stamp-then <= 250_000_000 and
@@ -249,9 +262,13 @@ class FrameMotion:
                 return i, None, None
             view = self.detector.prepare(frame)
             track = self.anchors.get(i)
-            if track is not None and stamp is not None:
+            if stamp is not None:
                 received = stamp[i+1] if isinstance(stamp, dict) else stamp
-                track = track.advance_through(view[1], received, history.get(i+1, ()) if history else ())
+                recent = history.get(i+1, ()) if history else ()
+                if self.camera_flow is not None:
+                    track = self.camera_flow[i].at(received, view[1], recent)
+                elif track is not None:
+                    track = track.advance_through(view[1], received, recent)
             return i, view, track
 
         # Only same-camera observations run concurrently. Commit them in slot
@@ -263,9 +280,9 @@ class FrameMotion:
             if view is None:
                 continue
             prepared[i] = view
-            if stamp is not None and i in self.anchors:
+            if stamp is not None:
                 if track is None:
-                    del self.anchors[i]
+                    self.anchors.pop(i, None)
                 else:
                     self.anchors[i] = track
         return prepared
@@ -321,6 +338,12 @@ class FrameMotion:
             if closed is not None:
                 return available, closed
         for stage in ('outline', 'extended', 'lines'):
+            # Give incoming images a chance to resolve a brief occlusion. A
+            # full search resumes on the next bundle after this capture window.
+            if (stage != 'outline' and self.camera_flow is not None and stamps and
+                    self.last_label is not None and
+                    0 < max(stamps.values()) - self.last_label[1] <= 350_000_000):
+                break
             restrict = stage != 'outline' and recently_seen and contradicted
             if restrict and (stage == 'lines' or not complete_outlines):
                 break
@@ -358,6 +381,26 @@ class FrameMotion:
                 return True
         return False
 
+    def seed_views(self, pose, ids, prepared, stamps):
+        first_stamp = min(stamps[i] for i in ids)
+        for i, (_, image, _, contours) in prepared.items():
+            if i not in ids:
+                if self.camera_flow is None or abs(stamps[i]-first_stamp) > 40_000_000:
+                    continue
+                pixels = self.detector.geometry.pixels(pose, i)
+                if not self.closed_outline_matches(pose, i, contours) or protrudes_into_background(image, pixels):
+                    continue
+            track = self.image_tracks(pose, i, image, stamps[i])
+            if track is None:
+                continue
+            if i not in ids:
+                material = track.points[track.surface]
+                if len(material) < 4 or cv2.contourArea(cv2.convexHull(material)) < 35:
+                    continue
+            self.anchors[i] = track
+            if self.camera_flow is not None:
+                self.camera_flow[i].seed(track)
+
     @staticmethod
     def select_pair(candidates):
         def agrees(a, b):
@@ -388,34 +431,43 @@ class FrameMotion:
         if self.origin is None:
             self.origin = pose
         aligned = None
+        verified = True
+        label_stamp = min(stamps[i] for i in ids)
+        aged = any(i in self.anchors and self.anchors[i].stamp == stamps[i] and
+                   stamps[i]-self.anchors[i].measured > MAX_UNVERIFIED_FLOW_NS for i in ids)
         if self.rotation_origin is None:
             # Pick equivalent labels nearest the CAM 01 axes for the first
             # reading, so an upright box has a horizontal X and downward Y.
             labels = max((pose.rotation @ s for s, _ in SYMMETRIES), key=np.trace)
             self.rotation_origin = aligned = Pose(labels, pose.translation)
-        elif self.source == 'surface':
+        elif self.source == 'surface' and not aged:
             # Its labelled 3D-to-2D correspondences were verified in two or more current images.
             aligned = pose
         else:
             costs = self.flow_costs(pose, ids, stamps)
-            aligned = self.match_orientation(pose, costs, min(stamps[i] for i in ids))
+            aligned = self.match_orientation(pose, costs, label_stamp, allow_single=False)
+            if aligned is None and aged:
+                material = self.flow_costs(pose, ids, stamps, material_only=True)
+                aligned = self.match_orientation(pose, material, label_stamp, allow_single=False)
+            if aligned is None:
+                aligned = self.match_orientation(pose, costs, label_stamp)
+                verified = False
             if aligned is None:
                 aligned = self.appearance_orientation(pose, self.surface_features(pose, images))
+                verified = aligned is not None
                 self.needs_rotation_reference = not any(
                     0 <= max(stamps.values()) - t.measured <= MAX_UNVERIFIED_FLOW_NS for t in self.anchors.values())
         self.last = pose if aligned is None else aligned
         angles = None
         if aligned is not None:
             self.needs_rotation_reference = False
-            self.last_label = aligned.rotation, min(stamps[i] for i in ids)
-            if all(np.trace(aligned.rotation.T @ r) < 1 + 2*np.cos(np.deg2rad(25))
-                   for r, _ in self.appearance):
-                if len(self.appearance) >= 5:
-                    self.appearance.pop(1)
-                self.appearance.append((aligned.rotation, self.surface_features(aligned, images)))
-            for i in ids:
-                track = self.image_tracks(aligned, i, images[i], stamps[i])
-                if track is not None:
-                    self.anchors[i] = track
+            if verified:
+                self.last_label = aligned.rotation, label_stamp
+                if all(np.trace(aligned.rotation.T @ r) < 1 + 2*np.cos(np.deg2rad(25))
+                       for r, _ in self.appearance):
+                    if len(self.appearance) >= 5:
+                        self.appearance.pop(1)
+                    self.appearance.append((aligned.rotation, self.surface_features(aligned, images)))
+                self.seed_views(aligned, ids, prepared, stamps)
             angles = self.last_angles = camera1_motion_rpy(self.rotation_origin.rotation, aligned.rotation, self.last_angles)
         return overlays, (pose.translation-self.origin.translation)*1000, angles

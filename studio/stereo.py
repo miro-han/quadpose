@@ -21,6 +21,7 @@ from rig.box_pair import MIN_PAIRS, PLAIN_BOARD, pair_info, solve_pair
 from rig.common import load_json, write_json
 from rig.live_cuboid import CuboidMotion, table_heading
 from rig.face_recognition import front_faces
+from rig.frame_flow import CameraFlowStream
 from rig.frame_motion import FrameMotion
 from rig.rotation_angles import RotationReadout, camera1_motion_rpy, camera1_rotation_vector
 from rig.turn_counter import TurnCounter
@@ -48,10 +49,13 @@ class StereoSession:
         self.phase = 'waiting'
         self.message = '카메라 영상 수신을 기다립니다.'
         self.pose = None
+        self.scene_reference = None
+        self.scene_trail = []
         self.history = deque(maxlen=600)
         self.first_stamp = None
         self.last_measurement_stamp = 0
         self.assist = None
+        self.camera_flow = None
         self.primary_count = self.assist_count = 0
         self.last_primary_stamp = self.last_primary_ready = 0
         self.observation = None
@@ -79,6 +83,9 @@ class StereoSession:
 
     def reset(self):
         with self.lock:
+            if self.camera_flow is not None:
+                self.camera_flow.close()
+                self.camera_flow = None
             if self.assist:
                 self.assist.closed.set()
                 self.assist = None
@@ -90,6 +97,8 @@ class StereoSession:
             self.segment_id = 0
             self.epoch += 1
             self.tracker = self.frozen = self.pose = None
+            self.scene_reference = None
+            self.scene_trail.clear()
             self.history.clear()
             self.first_stamp = None
             self.observation = None
@@ -109,6 +118,7 @@ class StereoSession:
             return dict(phase=self.phase, message=self.message, samples=len(self.samples),
                         minimum=MIN_PAIRS, calibration_id=(self.rig or {}).get('calibration_id'),
                         continuous_preview=True, pose_frame_slot=1, segment_readout=True,
+                        independent_camera_flow=self.camera_flow is not None,
                         assist_supported=True, assist_enabled=self.assist is not None,
                         primary_count=self.primary_count, assist_count=self.assist_count,
                         assist_status=self.assist.status() if self.assist else None,
@@ -118,11 +128,26 @@ class StereoSession:
                         calibration_progress=self.calibration_progress,
                         slots=list(self.workers), pose=self.pose, history=list(self.history))
 
+    def scene(self, trail_id=None, trail_cursor=0):
+        """Small live payload for the 3D viewer, on the measurement clock."""
+        with self.lock:
+            pose = self.pose
+            fresh = (self.phase == 'tracking' and pose is not None and
+                     time.perf_counter_ns()-self.last_measurement_stamp <= 350_000_000)
+            session_id = str(self.first_stamp) if self.first_stamp is not None else None
+            start = trail_cursor if (trail_id == session_id and isinstance(trail_cursor, int)
+                                     and 0 <= trail_cursor <= len(self.scene_trail)) else 0
+            return dict(reference=self.scene_reference, trail_id=session_id, trail_from=start,
+                        trail=self.scene_trail[start:],
+                        pose=dict(t=pose['time_s'], delta=pose['delta_mm'],
+                                  rotation=pose['object_to_cam1_rotation']) if fresh else None)
+
     def attach_take(self, recording):
         with self.lock:
             if self.phase == 'tracking':
                 write_json(recording.folder / 'calibration.json', dict(meta=self.meta, rig=self.rig,
-                           assist_enabled=self.assist is not None))
+                           assist_enabled=self.assist is not None, independent_camera_flow=self.camera_flow is not None,
+                           pose_reference=self.scene_reference))
                 self.take = MotionTake(recording)
                 self.take.slots = tuple(self.workers)
                 recording.motion_status = '영상·자세 녹화 중'
@@ -134,6 +159,7 @@ class StereoSession:
     def detach_take(self):
         with self.measure_gate, self.lock:
             take, self.take = self.take, None
+            reference = self.scene_reference
         if take is None:
             return
         take.recording.motion_status = '자세 결과 저장 중'
@@ -141,9 +167,20 @@ class StereoSession:
         def finish():
             try:
                 _, _, count = take.finish()
-                take.recording.motion_status = f'자세 {count}회 · CSV와 그래프 저장 완료'
             except Exception as exc:
                 take.recording.motion_status = f'자세 결과 저장 실패 · {exc}'
+                return
+            status = f'자세 {count}회 · CSV와 그래프 저장 완료'
+            try:
+                # Recording may have started before the first verified orientation.
+                if reference is not None:
+                    path = take.recording.folder / 'calibration.json'
+                    meta = load_json(path)
+                    if meta.get('pose_reference') is None:
+                        write_json(path, dict(meta, pose_reference=reference))
+            except (OSError, ValueError) as exc:
+                status += f' · 시작 방향 저장 실패 · {exc}'
+            take.recording.motion_status = status
 
         # Let an in-progress save finish even when Studio exits.
         threading.Thread(target=finish, name='studio-save-motion', daemon=False).start()
@@ -217,6 +254,9 @@ class StereoSession:
             tracker = FrameMotion(self.rig, camera_pool=self.camera_pool)
             self.reset()
             self.tracker = tracker
+            if not self.closed.is_set():
+                self.camera_flow = CameraFlowStream(self.workers)
+                self.tracker.camera_flow = self.camera_flow.cameras
             if assist:
                 self.assist = LivePoseAssist(self.rig, self.workers, self.closed)
             self.phase, self.message = 'tracking', '현재 영상에서 상자의 면과 모서리를 찾는 중'
@@ -226,6 +266,7 @@ class StereoSession:
             if self.phase != 'tracking' or not isinstance(self.tracker, FrameMotion):
                 raise ValueError('자동 추적 중에 회전 기준을 설정하세요.')
             self.tracker.reset_rotation()
+            self.scene_reference = None
             if self.assist:
                 self.assist.closed.set()
                 self.assist = LivePoseAssist(self.rig, self.workers, self.closed)
@@ -288,6 +329,9 @@ class StereoSession:
             self.counter.interrupt()
         else:
             reference = getattr(self.tracker, 'rotation_origin', self.tracker.origin)
+            if self.scene_reference is None:
+                self.scene_reference = dict(rotation=reference.rotation.tolist(),
+                    delta=((reference.translation-self.tracker.origin.translation)*1000).tolist())
             if self.segment_origin is None:
                 self.segment_origin = reference.rotation.copy()
             segment = camera1_rotation_vector(self.segment_origin, pose.rotation).tolist()
@@ -307,6 +351,10 @@ class StereoSession:
         self.history.append(dict(t=seconds, delta=self.pose['delta_mm'], rotation=self.pose['rotation_deg'], source=source,
                                  segment=segment, segment_id=self.segment_id,
                                  heading=self.pose['table_yaw_deg'], used_slots=sorted(views)))
+        # Keep the entire live path beyond the scrolling graphs. One point per
+        # 125 ms suffices for the trail; the body uses every fresh measurement.
+        if not self.scene_trail or self.scene_trail[-1]['delta'] is None or seconds-self.scene_trail[-1]['t'] >= .125:
+            self.scene_trail.append(dict(t=seconds, delta=self.pose['delta_mm']))
         if self.take:
             self.take.add_sample(stamp, {s:v.data[2] for s,v in views.items()}, delta, angles, heading,
                                  pose.translation*1000, segment, self.segment_id, source, age_ms,
@@ -398,13 +446,23 @@ class StereoSession:
 
     def mark_gap(self, stamp):
         if self.pose and self.first_stamp is not None:
+            last_t = self.pose['time_s']
+            if self.scene_trail[-1]['t'] < last_t:
+                self.scene_trail.append(dict(t=last_t, delta=self.pose['delta_mm']))
+            self.scene_trail.append(dict(t=last_t, delta=None))
             stamp = max(stamp, self.last_measurement_stamp + 1)
             self.history.append(dict(t=(stamp - self.first_stamp) / 1e9, delta=None, rotation=None))
         self.pose = None
 
     def run(self):
-        with self.camera_pool:
-            self._run()
+        try:
+            with self.camera_pool:
+                self._run()
+        finally:
+            with self.lock:
+                if self.camera_flow is not None:
+                    self.camera_flow.close()
+                    self.camera_flow = None
 
     def _run(self):
         last_inspection = 0
@@ -485,6 +543,14 @@ class StereoSession:
                             if self.epoch == epoch:
                                 stamp = views[min(views)].data[2]
                                 self.last_primary_stamp = stamp
+                                if isinstance(tracker, FrameMotion) and time.perf_counter_ns()-stamp > 350_000_000:
+                                    # Its verified pixels can seed the next bundle. Publish only a
+                                    # fresh measurement with edge support from two current views.
+                                    if not self.publish_assist(time.perf_counter_ns()):
+                                        self.mark_gap(stamp)
+                                        self.counter.interrupt()
+                                        self.message = '이전 영상에서 검출 · 최신 두 시점에서 다시 확인 중'
+                                    continue
                                 if result[2] is not None:
                                     self.last_primary_ready = time.perf_counter_ns()
                                     if self.assist:

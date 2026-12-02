@@ -3,12 +3,14 @@ import { Activity, Camera, Check, ChevronLeft, ChevronRight, Copy, Download,
   Film, Focus, Pause, Play, RefreshCw, Video } from "lucide-react";
 import { API_BASE, rpc } from "../api";
 import { axes, AxisLegend, ChartPoint, colors, MotionChart, Quantity, timeLabel, XYZ } from "./MotionChart";
+import { PoseScene, recordedOrientation, type SceneReference } from "./PoseScene";
 
 type Take = { id: string; name: string; variant: string; created_at: string; duration: number };
 type Sample = ChartPoint & { frame1: number | null; frame2: number | null; frame3?: number | null; center: XYZ | null; used_slots?: number[] | null;
-  source?: "primary" | "assist" | "position_only" | null; output_age_ms?: number | null };
+  measured_rpy?: XYZ | null; source?: "primary" | "assist" | "position_only" | null; output_age_ms?: number | null };
 type Replay = { phase: "ready" | "missing" | "building" | "error" | "unavailable"; message?: string };
-type Data = { rows: Sample[]; cameras: boolean[]; camera_times?: (number[] | null)[]; rotation_frame_slot?: number | null; replay: Replay };
+type Data = { rows: Sample[]; cameras: boolean[]; camera_times?: (number[] | null)[]; rotation_frame_slot?: number | null;
+  scene_reference?: SceneReference | null; replay: Replay };
 const errorText = (err: unknown) => err instanceof Error ? err.message : String(err);
 // tools.motion_replay exports at 24 Hz and renders the last frame at the take's end.
 const replayFps = 24;
@@ -77,10 +79,14 @@ function MeasurementPlayer({ take, data }: { take: Take; data: Data }) {
   const [segmentBusy, setSegmentBusy] = useState(false);
   const hasSegment = React.useMemo(() => data.rotation_frame_slot === 1 && data.rows.some(r => r.segment != null), [data]);
   const [replay, setReplay] = useState(data.replay);
-  const [mode, setMode] = useState<"replay" | "raw">(!data.cameras.some(Boolean) && data.replay.phase === "ready" ? "replay" : "raw");
+  const firstPosition = React.useMemo(() => data.rows.find(r => r.delta != null), [data.rows]);
+  const firstPose = React.useMemo(() => data.rows.find(r => r.delta && r.measured_rpy), [data.rows]);
+  const hasScene = firstPosition != null;
+  const [mode, setMode] = useState<"pose" | "replay" | "raw">(hasScene ? "pose"
+    : !data.cameras.some(Boolean) && data.replay.phase === "ready" ? "replay" : "raw");
   const [details, setDetails] = useState(false);
   const [graph, setGraph] = useState<Quantity>(() => hasSegment ? "segment" : rows.some(row => row.heading != null) ? "heading" : "rotation");
-  const [t, setTime] = useState(rows[0]?.t ?? 0);
+  const [t, setTime] = useState(firstPose?.t ?? firstPosition?.t ?? rows[0]?.t ?? 0);
   const [playing, setPlaying] = useState(false);
   const [basis, setBasis] = useState<"delta" | "center">(() => rows.some(r => r.center != null) ? "center" : "delta");
   const rotationBasis = data.rotation_frame_slot === 1 ? "CAM 01 고정축" : "초기 상자 축";
@@ -93,6 +99,8 @@ function MeasurementPlayer({ take, data }: { take: Take; data: Data }) {
   const url = API_BASE + "/api/motion/" + take.id;
   const index = sampleIndex(rows, t);
   const row = rows[index] && t - rows[index].t <= .35 ? rows[index] : undefined;
+  const rotation = React.useMemo(() => recordedOrientation(row?.measured_rpy ?? null, data.scene_reference),
+    [row, data.scene_reference]);
   const xyz = row?.[basis];
   const hasCenter = React.useMemo(() => rows.some(row => row.center !== null), [rows]);
   async function startSegment() {
@@ -214,13 +222,17 @@ function MeasurementPlayer({ take, data }: { take: Take; data: Data }) {
   return <>
     <div className="analysis-grid">
       <section className="motion-card video-card">
-        <header className="motion-head"><h2>촬영 영상</h2>
+        <header className="motion-head"><h2>{mode === "pose" ? "물체 움직임" : "촬영 영상"}</h2>
           <div className="motion-switch" aria-label="영상 선택">
+            {hasScene && <button aria-pressed={mode === "pose"} onClick={() => { stop(); setMode("pose"); }}>3D 자세</button>}
             <button aria-pressed={mode === "raw"} onClick={() => { stop(); setMode("raw"); }}>원본 {frames.length}대</button>
             <button aria-pressed={mode === "replay"} disabled={replay.phase !== "ready"}
               onClick={() => { stop(); setMode("replay"); }}>분석 영상</button>
           </div></header>
-        {mode === "replay" ? <video ref={video} className="replay-screen" playsInline preload="auto"
+        {mode === "pose" ? <PoseScene delta={row?.delta ?? null} rotation={rotation} reference={data.scene_reference ?? null}
+          normalized={!!firstPose && !data.scene_reference}
+          positionOnlyArchive={!firstPose} trail={data.rows} until={rows[index]?.t ?? -Infinity}/>
+          : mode === "replay" ? <video ref={video} className="replay-screen" playsInline preload="auto"
           aria-label="카메라 영상과 자세 그래프를 합성한 분석 영상" src={url + "/motion_replay.mp4"}
           onLoadedMetadata={() => alignReplay(current.current)}
           onEnded={() => { setPlaying(false); update(end); }}

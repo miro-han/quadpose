@@ -94,6 +94,11 @@ class MotionLibrary:
         rows = []
         readout = RotationReadout()
         reference = None
+        try:
+            # Reprocessed variants can have a different zero from their parent take.
+            scene_reference = load_json(folder / 'calibration.json').get('pose_reference')
+        except (OSError, ValueError, AttributeError):
+            scene_reference = None
         if segment_start is not None and (not isinstance(segment_start, (int,float)) or not math.isfinite(segment_start)):
             raise ValueError('유효한 구간 시작 시각을 선택하세요.')
         with (folder / 'motion_pose.csv').open(encoding='utf-8-sig', newline='') as src:
@@ -126,6 +131,7 @@ class MotionLibrary:
                                  heading=number(row, 'table_yaw_deg'),
                                  used_slots=None if mask is None else [s for s in slots if int(mask) & (1 << (s-1))],
                                  rotation=readout.update(rotation) if None not in rotation else None,
+                                 measured_rpy=rotation if rotation_frame_slot == 1 and None not in rotation else None,
                                  segment=segment, segment_id=segment_id, source=source,
                                  output_age_ms=number(row, 'output_age_ms')))
         if segment_start is not None and reference is None:
@@ -139,7 +145,7 @@ class MotionLibrary:
                 camera_times.append(times if all(t is not None for t in times) else None)
             else:
                 camera_times.append(None)
-        return dict(rows=rows, rotation_frame_slot=rotation_frame_slot, camera_times=camera_times,
+        return dict(rows=rows, rotation_frame_slot=rotation_frame_slot, scene_reference=scene_reference, camera_times=camera_times,
                     cameras=[(take / f'camera_{i}.avi').is_file() for i in slots],
                     replay=self.replay_status(key))
 

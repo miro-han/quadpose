@@ -55,6 +55,25 @@
 .motion-switch button[aria-pressed="true"] { color: var(--miro-text); background: color-mix(in srgb, var(--miro-text) 13%, var(--miro-panel)); }
 .replay-screen, .raw-screen { display: block; background: #090d12; width: 100%; height: clamp(238px, 36vh, 530px); object-fit: contain; }
 .raw-screen { display: grid; align-items: center; }
+.pose-scene { color: #d7e3e8; background: #101a22; }
+.pose-viewport { position: relative; min-width: 0; background: radial-gradient(ellipse at 50% 45%, #1c2a34, #101a22 72%); }
+.pose-viewport canvas { display: block; width: 100%; height: clamp(228px, 33vh, 420px); cursor: grab; touch-action: none; }
+.pose-viewport canvas:active { cursor: grabbing; }
+.pose-frame-label, .pose-tools { position: absolute; top: 10px; }
+.pose-frame-label { left: 14px; pointer-events: none; font-size: 12px; font-weight: 650; }
+.pose-frame-label span { display: block; margin-top: 2px; color: #a0b3bf; font-size: 11px; font-weight: 450; }
+.pose-tools { right: 10px; display: flex; gap: 3px; }
+.pose-tools button { padding: 4px; width: 28px; height: 28px; color: #e1eaee; border-color: #3a4b56; background: #18242d; }
+.pose-tools button:hover:enabled { background: #30424e; }
+.pose-caption { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 14px; padding: 7px 14px;
+  border-top: 1px solid #2a3944; font-size: 11px; color: #b4c4ce; }
+.pose-caption strong { margin-left: auto; font-size: inherit; color: #e0e9ee; font-weight: 550; }
+.pose-key { display: inline-flex; align-items: center; gap: 5px; }
+.pose-key i { width: 12px; box-sizing: border-box; }
+.pose-key .reference { height: 8px; border: 1px dashed #a3b3bb; }
+.pose-key .current { height: 8px; background: #599fa8; border: 1px solid #9bd1d2; }
+.pose-key .trail { border-top: 2px solid #ebbc70; }
+.pose-key .center { width: 7px; height: 7px; background: #efbf72; border-radius: 50%; }
 .source-pair { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 3px; }
 .source-frame { margin: 0; position: relative; display: grid; place-items: center; background: #11161d; color: #a8b5c4; aspect-ratio: 16/9; font-size: 11px; }
 .source-frame img { width: 100%; height: 100%; object-fit: contain; position: absolute; inset: 0; }

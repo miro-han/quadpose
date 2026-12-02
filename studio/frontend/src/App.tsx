@@ -11,8 +11,8 @@ import { MotionAnalysisView } from "./views/MotionAnalysisView";
 type TabId = "cameras" | "analysis" | "tracking" | "pipeline";
 
 function StudioShell() {
-  const [tab, setTab] = useState<TabId>("cameras");
-  const [analysisFolder, setAnalysisFolder] = useState("");
+  const [analysisFolder, setAnalysisFolder] = useState(() => new URLSearchParams(window.location.search).get("take") ?? "");
+  const [tab, setTab] = useState<TabId>(analysisFolder ? "analysis" : "cameras");
   const [appearanceOpen, setAppearanceOpen] = useState(false);
   const [recordingsDir, setRecordingsDir] = useState("");
   const tools = useRef<HTMLDetailsElement>(null);

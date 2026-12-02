@@ -36,6 +36,7 @@ build/
 # Handoff / snapshot archives
 phase2.zip
 Team7_Complete_Handoff.zip
+/quadpose-review.zip
 
 # OS / Editor
 .DS_Store

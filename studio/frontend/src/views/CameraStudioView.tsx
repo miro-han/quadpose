@@ -3,6 +3,7 @@ import { Camera, ChevronDown, Circle, ExternalLink, FolderOpen, Plug, RefreshCw,
 import { API_BASE, cameraStreamUrl, rpc } from "../api";
 import { axes, AxisLegend, AxisRange, colors, MotionChart } from "./MotionChart";
 import { StereoControls, type StereoStatus } from "./StereoControls";
+import { LivePoseScene } from "./PoseScene";
 
 interface CameraDevice {
   key: string;
@@ -125,7 +126,7 @@ export function CameraStudioView({ defaultRecordingsDir, onAnalyze }: {
   const [statusError, setStatusError] = useState("");
   const [revision, setRevision] = useState(0);
   const [settings, setSettings] = useState(false);
-  const [raw, setRaw] = useState(false);
+  const [monitor, setMonitor] = useState<"pose" | "overlay" | "raw">("pose");
   const [rotationView, setRotationView] = useState("segment");
   const lastSelection = useRef<Record<number, string> | null>(null);
 
@@ -193,10 +194,9 @@ export function CameraStudioView({ defaultRecordingsDir, onAnalyze }: {
     disabled={busy || (!recording && !rec?.ready)}>{recording ? <Square/> : <Circle/>}
     {recording ? "녹화 종료" : "영상·좌표 녹화"}</button>;
   const selectedCount = Object.values(selection).filter(v => v !== none).length;
-  const showOverlay = tracking && !raw;
+  const showOverlay = tracking && monitor === "overlay";
   const showTrackingStream = showOverlay && (stereo?.continuous_preview || stereo?.pose);
   const stage = tracking ? 2 : stereo?.phase === "selecting" ? 1 : 0;
-  useEffect(() => { if (!tracking) setRaw(false); }, [tracking]);
 
   return <main className={`motion-workspace demo-workspace${tracking ? " is-tracking" : ""}`}><div className="motion-content">
     <header className="demo-heading"><h1>상자 움직임 추적</h1>
@@ -208,10 +208,12 @@ export function CameraStudioView({ defaultRecordingsDir, onAnalyze }: {
         <li key={label} aria-current={i === stage ? "step" : undefined}>{label}</li>)}</ol>
       {tracking && <div className="demo-monitor-bar">
         <div className="motion-switch" aria-label="실시간 영상 선택">
-          <button aria-pressed={showOverlay} onClick={() => setRaw(false)}>추적 영상</button>
-          <button aria-pressed={raw} onClick={() => setRaw(true)}>원본 영상</button></div>
+          <button aria-pressed={monitor === "pose"} onClick={() => setMonitor("pose")}>3D 자세</button>
+          <button aria-pressed={showOverlay} onClick={() => setMonitor("overlay")}>추적 영상</button>
+          <button aria-pressed={monitor === "raw"} onClick={() => setMonitor("raw")}>원본 영상</button></div>
         <a href={API_BASE + "/api/stereo/stream"} target="_blank" rel="noreferrer">송출 열기 <ExternalLink/></a></div>}
-      {showTrackingStream ? <div className="demo-overlay"><img src={API_BASE + "/api/stereo/stream"} alt="세 카메라 영상과 측정한 상자 모서리"/>
+      {tracking && monitor === "pose" ? <LivePoseScene/>
+        : showTrackingStream ? <div className="demo-overlay"><img src={API_BASE + "/api/stereo/stream"} alt="세 카메라 영상과 측정한 상자 모서리"/>
         <span>{stereo?.pose ? (stereo.pose.source === "assist" ? "보조 융합 CAM " : "측정 CAM ") + (stereo.pose.used_slots ?? stereo.slots).map(s => String(s).padStart(2,"0")).join(" · ") : "측정 보류 · 실시간 원본"}</span></div>
         : <div className="demo-views">{views.map((info, i) => <CameraPreview key={i} slot={i+1} info={info} revision={revision}/>)}</div>}
       {stereo ? <StereoControls stereo={stereo} ready={ready || Boolean(stereo.calibration_id && inputCount >= 2)} recording={recording} refresh={poll}
