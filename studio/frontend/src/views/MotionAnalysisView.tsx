@@ -5,7 +5,8 @@ import { API_BASE, rpc } from "../api";
 import { axes, AxisLegend, ChartPoint, colors, MotionChart, Quantity, timeLabel, XYZ } from "./MotionChart";
 
 type Take = { id: string; name: string; variant: string; created_at: string; duration: number };
-type Sample = ChartPoint & { frame1: number | null; frame2: number | null; frame3?: number | null; center: XYZ | null; used_slots?: number[] | null };
+type Sample = ChartPoint & { frame1: number | null; frame2: number | null; frame3?: number | null; center: XYZ | null; used_slots?: number[] | null;
+  source?: "primary" | "assist" | "position_only" | null; output_age_ms?: number | null };
 type Replay = { phase: "ready" | "missing" | "building" | "error" | "unavailable"; message?: string };
 type Data = { rows: Sample[]; cameras: boolean[]; camera_times?: (number[] | null)[]; rotation_frame_slot?: number | null; replay: Replay };
 const errorText = (err: unknown) => err instanceof Error ? err.message : String(err);
@@ -255,6 +256,8 @@ function MeasurementPlayer({ take, data }: { take: Take; data: Data }) {
             <b style={{ color: colors[i] }}>{basis === "delta" ? "Δ" : ""}{axis}</b>
             <strong>{xyz ? xyz[i].toFixed(2) : "—"}</strong><small>mm</small></div>)}</div>
           <div className="sample-stamp"><span>측정 시각</span><b>{row ? timeLabel(row.t) : "—"}</b></div>
+          {row?.source && <div className="sample-stamp"><span>측정 방식</span><b>{{ primary: "기본 추정", assist: "보조 융합", position_only: "위치만" }[row.source]}
+            {row.output_age_ms != null && ` · 출력까지 ${row.output_age_ms.toFixed(0)} ms`}</b></div>}
           {!!row?.used_slots?.length && <div className="sample-stamp"><span>측정 카메라</span><b>CAM {row.used_slots.map(s => String(s).padStart(2,"0")).join(" · ")}</b></div>}
           <div className="sample-stamp"><span>책상 위 회전</span><b>{row?.heading == null ? "—" : row.heading.toFixed(1)+"°"}</b></div>
           {hasSegment && <>

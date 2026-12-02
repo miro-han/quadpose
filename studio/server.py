@@ -435,7 +435,7 @@ class StudioState:
             if action == "calibrate":
                 stereo.calibrate()
             elif action == "autotrack":
-                stereo.start_automatic()
+                stereo.start_automatic(assist=params.get('assist', True) is True)
             elif action == "rotation_reference":
                 stereo.reset_rotation_reference()
             elif action == "start":
@@ -1018,7 +1018,9 @@ class StudioState:
         return handlers[method](params)
 
 
-STATE = StudioState()
+# A spawned camera-analysis process imports the launcher under __mp_main__.
+# Only the serving process needs Studio devices and the CUDA availability check.
+STATE = None if __name__ == '__mp_main__' else StudioState()
 
 
 class StudioHandler(BaseHTTPRequestHandler):

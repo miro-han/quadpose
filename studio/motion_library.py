@@ -119,13 +119,15 @@ class MotionLibrary:
                             segment = camera1_rotation_vector(reference, matrix).tolist()
                         segment_id = 0
                 mask = number(row, 'used_camera_mask')
+                source = {1:'primary', 2:'assist', 3:'position_only'}.get(number(row, 'pose_source'))
                 rows.append(dict(t=t, frame1=number(row, 'camera1_frame'),
                                  frame2=number(row, 'camera2_frame'), delta=vector(row, 'delta'),
                                  frame3=number(row, 'camera3_frame'), center=vector(row, 'center'),
                                  heading=number(row, 'table_yaw_deg'),
                                  used_slots=None if mask is None else [s for s in slots if int(mask) & (1 << (s-1))],
                                  rotation=readout.update(rotation) if None not in rotation else None,
-                                 segment=segment, segment_id=segment_id))
+                                 segment=segment, segment_id=segment_id, source=source,
+                                 output_age_ms=number(row, 'output_age_ms')))
         if segment_start is not None and reference is None:
             raise ValueError('CAM 01 기준 회전이 측정된 시점을 선택하세요.')
         camera_times = []

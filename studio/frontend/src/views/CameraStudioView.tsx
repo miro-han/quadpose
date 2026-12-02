@@ -212,7 +212,7 @@ export function CameraStudioView({ defaultRecordingsDir, onAnalyze }: {
           <button aria-pressed={raw} onClick={() => setRaw(true)}>원본 영상</button></div>
         <a href={API_BASE + "/api/stereo/stream"} target="_blank" rel="noreferrer">송출 열기 <ExternalLink/></a></div>}
       {showTrackingStream ? <div className="demo-overlay"><img src={API_BASE + "/api/stereo/stream"} alt="세 카메라 영상과 측정한 상자 모서리"/>
-        <span>{stereo?.pose ? "측정 CAM " + (stereo.pose.used_slots ?? stereo.slots).map(s => String(s).padStart(2,"0")).join(" · ") : "측정 보류 · 실시간 원본"}</span></div>
+        <span>{stereo?.pose ? (stereo.pose.source === "assist" ? "보조 융합 CAM " : "측정 CAM ") + (stereo.pose.used_slots ?? stereo.slots).map(s => String(s).padStart(2,"0")).join(" · ") : "측정 보류 · 실시간 원본"}</span></div>
         : <div className="demo-views">{views.map((info, i) => <CameraPreview key={i} slot={i+1} info={info} revision={revision}/>)}</div>}
       {stereo ? <StereoControls stereo={stereo} ready={ready || Boolean(stereo.calibration_id && inputCount >= 2)} recording={recording} refresh={poll}
         recordButton={recordButton}/>
@@ -280,6 +280,9 @@ export function CameraStudioView({ defaultRecordingsDir, onAnalyze }: {
           <button disabled={!ready || busy} onClick={() => void act("stereo.calibrate")}>{stereo.calibration_id ? "체커보드 다시 보정" : "세 카메라 보정 시작"}</button>}
         {tracking && stereo.pose && <small>롤·피치·요 {stereo.pose.rotation_deg?.map(v => v.toFixed(1)).join(" / ") ?? "—"}° ·
           책상 요 {stereo.pose.table_yaw_deg?.toFixed(1) ?? "—"}° · {stereo.pose.turns}바퀴 · 프레임 시차 {stereo.pose.skew_ms.toFixed(1)} ms</small>}
+        {tracking && stereo.assist_supported && <small>기본 회전 {stereo.primary_count}회 · 보조 {stereo.assist_enabled
+          ? `채택 ${stereo.assist_count}회 / 후보 ${stereo.assist_status?.candidates ?? 0}회 · 축·중심 일치 ${stereo.assist_status?.agreements ?? 0}회`
+          : "꺼짐"}{stereo.assist_status?.error && ` · 보조 처리 오류: ${stereo.assist_status.error}`}</small>}
       </div>}
     </section>
   </div></main>;

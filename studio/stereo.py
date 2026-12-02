@@ -14,14 +14,16 @@ from capture.calibration_video import STATIC_BOARD_SKEW_NS, VideoSampler
 from capture.edge_preview import EdgePreview
 from capture.live_board import calibration_views, inspect_views, synchronized_views, tracking_view_sets
 from capture.motion_take import MotionTake
+from experiments.async_pose.fusion import Result
 from rig.box_motion import TrackingGap
 from rig.box_pair import MIN_PAIRS, PLAIN_BOARD, pair_info, solve_pair
 from rig.common import load_json, write_json
 from rig.live_cuboid import CuboidMotion, table_heading
 from rig.face_recognition import front_faces
 from rig.frame_motion import FrameMotion
-from rig.rotation_angles import RotationReadout, camera1_rotation_vector
+from rig.rotation_angles import RotationReadout, camera1_motion_rpy, camera1_rotation_vector
 from rig.turn_counter import TurnCounter
+from studio.pose_assist import LivePoseAssist
 
 
 MAX_TRAINING_SETS = 24
@@ -48,6 +50,9 @@ class StereoSession:
         self.history = deque(maxlen=600)
         self.first_stamp = None
         self.last_measurement_stamp = 0
+        self.assist = None
+        self.primary_count = self.assist_count = 0
+        self.last_primary_stamp = self.last_primary_ready = 0
         self.observation = None
         self.consumed = {}
         self.counter = TurnCounter()
@@ -72,6 +77,11 @@ class StereoSession:
 
     def reset(self):
         with self.lock:
+            if self.assist:
+                self.assist.closed.set()
+                self.assist = None
+            self.primary_count = self.assist_count = 0
+            self.last_primary_stamp = self.last_primary_ready = 0
             self.last_measurement_stamp = 0
             self.readout = RotationReadout()
             self.segment_origin = None
@@ -97,6 +107,9 @@ class StereoSession:
             return dict(phase=self.phase, message=self.message, samples=len(self.samples),
                         minimum=MIN_PAIRS, calibration_id=(self.rig or {}).get('calibration_id'),
                         continuous_preview=True, pose_frame_slot=1, segment_readout=True,
+                        assist_supported=True, assist_enabled=self.assist is not None,
+                        primary_count=self.primary_count, assist_count=self.assist_count,
+                        assist_status=self.assist.status() if self.assist else None,
                         frame_detection=True,
                         tracking_method='current_frame' if isinstance(self.tracker, FrameMotion) else None,
                         needs_rotation_reference=bool(getattr(self.tracker, 'needs_rotation_reference', False)),
@@ -106,7 +119,8 @@ class StereoSession:
     def attach_take(self, recording):
         with self.lock:
             if self.phase == 'tracking':
-                write_json(recording.folder / 'calibration.json', dict(meta=self.meta, rig=self.rig))
+                write_json(recording.folder / 'calibration.json', dict(meta=self.meta, rig=self.rig,
+                           assist_enabled=self.assist is not None))
                 self.take = MotionTake(recording)
                 self.take.slots = tuple(self.workers)
                 recording.motion_status = '영상·자세 녹화 중'
@@ -192,7 +206,7 @@ class StereoSession:
             self.phase, self.message = 'selecting', '인식한 상자 앞면을 확인하세요.'
             return reply
 
-    def start_automatic(self):
+    def start_automatic(self, assist=True):
         with self.lock:
             if self.phase == 'tracking' and isinstance(self.tracker, FrameMotion):
                 return
@@ -201,6 +215,8 @@ class StereoSession:
             tracker = FrameMotion(self.rig)
             self.reset()
             self.tracker = tracker
+            if assist:
+                self.assist = LivePoseAssist(self.rig, self.workers, self.closed)
             self.phase, self.message = 'tracking', '현재 영상에서 상자의 면과 모서리를 찾는 중'
 
     def reset_rotation_reference(self):
@@ -208,6 +224,9 @@ class StereoSession:
             if self.phase != 'tracking' or not isinstance(self.tracker, FrameMotion):
                 raise ValueError('자동 추적 중에 회전 기준을 설정하세요.')
             self.tracker.reset_rotation()
+            if self.assist:
+                self.assist.closed.set()
+                self.assist = LivePoseAssist(self.rig, self.workers, self.closed)
             self.readout = RotationReadout()
             self.segment_origin = None
             self.segment_id += 1
@@ -248,12 +267,15 @@ class StereoSession:
             self.phase = 'tracking'
             self.measured(views, result)
 
-    def measured(self, views, result):
+    def measured(self, views, result, *, assisted=None):
         overlays, delta, angles = result
         self.observation = (views, overlays)
         self.observation_ready_ns = time.perf_counter_ns()
         first = min(views)
-        stamp = views[first].data[2]
+        stamp = assisted.result.stamp if assisted else views[first].data[2]
+        pose = assisted.result.pose if assisted else self.tracker.last
+        source = 'assist' if assisted else 'position_only' if angles is None else 'primary'
+        age_ms = (self.observation_ready_ns - stamp)/1e6
         self.last_measurement_stamp = stamp
         if self.first_stamp is None:
             self.first_stamp = stamp
@@ -266,20 +288,33 @@ class StereoSession:
             reference = getattr(self.tracker, 'rotation_origin', self.tracker.origin)
             if self.segment_origin is None:
                 self.segment_origin = reference.rotation.copy()
-            segment = camera1_rotation_vector(self.segment_origin, self.tracker.last.rotation).tolist()
-            heading = table_heading(reference.rotation, self.tracker.last.rotation)
-            self.counter.update(self.tracker.last.rotation, stamp)
-        self.pose = dict(delta_mm=delta.tolist(), center_mm=(self.tracker.last.translation * 1000).tolist(),
-                         object_to_cam1_rotation=None if angles is None else self.tracker.last.rotation.tolist(),
+            segment = camera1_rotation_vector(self.segment_origin, pose.rotation).tolist()
+            heading = table_heading(reference.rotation, pose.rotation)
+            self.counter.update(pose.rotation, stamp)
+        self.pose = dict(delta_mm=delta.tolist(), center_mm=(pose.translation * 1000).tolist(),
+                         object_to_cam1_rotation=None if angles is None else pose.rotation.tolist(),
+                         source=source, output_age_ms=age_ms,
                          time_s=seconds, rotation_deg=self.readout.update(angles), segment_deg=segment,
                          measured_rotation_deg=None if angles is None else list(angles),
                          table_yaw_deg=float(heading) if np.isfinite(heading) else None,
                          turns=self.counter.completed, frame=views[first].data[1], frame_slot=first,
                          used_slots=sorted(views),
                          skew_ms=(max(v.data[2] for v in views.values()) - min(v.data[2] for v in views.values()))/1e6)
-        self.history.append(dict(t=seconds, delta=self.pose['delta_mm'], rotation=self.pose['rotation_deg'],
+        if self.history and self.history[-1]['delta'] is None and self.history[-1]['t'] >= seconds:
+            self.history.pop()
+        self.history.append(dict(t=seconds, delta=self.pose['delta_mm'], rotation=self.pose['rotation_deg'], source=source,
                                  segment=segment, segment_id=self.segment_id,
                                  heading=self.pose['table_yaw_deg'], used_slots=sorted(views)))
+        if self.take:
+            self.take.add_sample(stamp, {s:v.data[2] for s,v in views.items()}, delta, angles, heading,
+                                 pose.translation*1000, segment, self.segment_id, source, age_ms,
+                                 assisted.brackets if assisted else None)
+        if assisted:
+            self.assist_count += 1
+            self.message = '보조 융합 · CAM ' + '·'.join(f'{s:02}' for s in sorted(views))
+            return
+        if angles is not None:
+            self.primary_count += 1
         self.message = f'{len(views)}개 시점에서 자세를 확인했습니다.'
         if isinstance(self.tracker, FrameMotion):
             source = {'face': '면', 'edges': '선분', 'silhouette': '외곽·모서리',
@@ -289,6 +324,19 @@ class StereoSession:
             self.message = f'CAM {cameras} {source} 일치 · {quantity}'
             if angles is not None and abs(90-abs(angles[1])) < 8:
                 self.message += ' · 피치 수직 부근, 롤·요 분리 정밀도 낮음'
+
+    def publish_assist(self, now):
+        # Called under the session lock. The primary tracker retains its own pose and image history.
+        if self.assist is None or self.tracker.rotation_origin is None:
+            return False
+        packet = self.assist.candidate(now, self.last_measurement_stamp)
+        if packet is None:
+            return False
+        pose = packet.result.pose
+        angles = camera1_motion_rpy(self.tracker.rotation_origin.rotation, pose.rotation, self.tracker.last_angles)
+        delta = (pose.translation - self.tracker.origin.translation)*1000
+        self.measured(packet.views, ([None]*len(packet.views), delta, angles), assisted=packet)
+        return True
 
     def _camera_preview(self, previous, *, live_without_tracking=False):
         with self.lock:
@@ -348,6 +396,7 @@ class StereoSession:
 
     def mark_gap(self, stamp):
         if self.pose and self.first_stamp is not None:
+            stamp = max(stamp, self.last_measurement_stamp + 1)
             self.history.append(dict(t=(stamp - self.first_stamp) / 1e9, delta=None, rotation=None))
         self.pose = None
 
@@ -371,11 +420,16 @@ class StereoSession:
                         continue
                     views, skew_ms = calibration_views(self.workers, consumed, now)
                 elif isinstance(tracker, FrameMotion):
-                    choices = tracking_view_sets(self.workers, consumed, now, self.last_measurement_stamp)
+                    choices = tracking_view_sets(self.workers, consumed, now, self.last_primary_stamp)
                     views = choices[0] if choices else {}
                 else:
                     views = synchronized_views(self.workers, consumed, now)
                 if not views:
+                    if phase == 'tracking' and isinstance(tracker, FrameMotion):
+                        with self.lock:
+                            if (self.epoch == epoch and now-self.last_primary_ready >= 66_666_667
+                                    and self.publish_assist(now)):
+                                continue
                     if phase == 'calibrating' and (skew_ms is not None or
                                                    now - consumed.get(1, 0) > 650_000_000):
                         with self.lock:
@@ -383,7 +437,7 @@ class StereoSession:
                                 self.calibration_progress = dict(self.calibration_progress,
                                                                  stage='sync', skew_ms=skew_ms)
                                 self.message = '모든 카메라에서 함께 사용할 수 있는 새 영상을 기다립니다.'
-                    elif phase == 'tracking' and now - max(consumed.values(), default=0) > 650_000_000:
+                    elif phase == 'tracking' and now - max(self.last_measurement_stamp, max(consumed.values(), default=0)) > 650_000_000:
                         with self.lock:
                             if self.epoch == epoch:
                                 self.mark_gap(now)
@@ -418,15 +472,24 @@ class StereoSession:
                             result = tracker.measure_views(frames, edges_only=tracker.segmenter is None)
                         with self.lock:
                             if self.epoch == epoch:
-                                self.measured(views, result)
-                                if self.take:
-                                    self.take.add_result(tracker, views, result, self.pose['segment_deg'], self.segment_id)
+                                stamp = views[min(views)].data[2]
+                                self.last_primary_stamp = stamp
+                                if result[2] is not None:
+                                    self.last_primary_ready = time.perf_counter_ns()
+                                    if self.assist:
+                                        self.assist.primary(Result(stamp, tracker.last, tuple(sorted(views))))
+                                elif self.publish_assist(time.perf_counter_ns()):
+                                    continue
+                                if stamp > self.last_measurement_stamp:
+                                    self.measured(views, result)
                 else:
                     last_inspection = now
                     self.calibration_step(views, epoch)
             except (ValueError, OSError, RuntimeError, cv2.error, KeyError) as exc:
                 with self.lock:
                     if self.epoch == epoch:
+                        if isinstance(exc, TrackingGap) and self.publish_assist(time.perf_counter_ns()):
+                            continue
                         self.mark_gap(max(self.consumed.values(), default=time.perf_counter_ns()))
                         self.counter.interrupt()
                         self.message = str(exc) if not isinstance(exc, TrackingGap) else '측정 보류 · ' + str(exc)

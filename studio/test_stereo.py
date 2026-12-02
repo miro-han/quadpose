@@ -189,6 +189,101 @@ class StudioStereoTests(unittest.TestCase):
         self.assertIn('측정 보류', session.status()['message'])
         self.assertIsNone(session.status()['history'][-1]['delta'])
 
+    def test_assist_records_interpolation_frames_and_keeps_the_primary_reference(self):
+        from experiments.async_pose.fusion import Result
+        from rig.rotation_angles import rpy_matrix
+        from studio.pose_assist import AssistSample
+        session = self.connect()
+        session.closed.set()
+        session.thread.join(3)
+        session.start_automatic()
+        tracker = session.tracker
+        tracker.last = tracker.origin = tracker.rotation_origin = Pose(np.eye(3), np.array([.01, .02, .7]))
+        cameras = {s:dict(device=w.device, actual=w.actual) for s,w in self.workers.items()}
+        rec = Recording(self.folder/'recordings', cameras, 30)
+        rec.begin()
+        try:
+            session.attach_take(rec)
+            stamp = time.perf_counter_ns()
+            times = {1:(stamp, stamp+20_000_000), 2:(stamp+10_000_000,)}
+            views = {}
+            for slot, stamps in times.items():
+                w = self.workers[slot]
+                for i,t in enumerate(stamps):
+                    rec.push(slot, i+1, t, time.time_ns(), w.frame)
+                w.stamp = stamps[0]
+                views[slot] = BoardFrame(w.device, w.actual, 0, w.snapshot())
+            base = Result(stamp, tracker.last, (1,2))
+            candidate = Result(stamp+10_000_000, Pose(rpy_matrix([12,0,0]), tracker.last.translation+.001), (1,2))
+            packet = AssistSample(candidate, views, {1:times[1], 2:(times[2][0],)*2})
+            session.assist.primary(base)
+            session.assist.gate.observe(base, primary=False)
+            session.assist.latest = packet
+            with patch('studio.stereo.time.perf_counter_ns', return_value=stamp+30_000_000):
+                self.assertTrue(session.publish_assist(stamp+30_000_000))
+                self.assertFalse(session.publish_assist(stamp+30_000_000))
+            np.testing.assert_allclose(tracker.last.rotation, np.eye(3))
+            np.testing.assert_allclose(session.pose['rotation_deg'], [12.,0.,0.], atol=1e-6)
+            self.assertEqual(session.pose['source'], 'assist')
+        finally:
+            rec.finish()
+            session.detach_take()
+        self.wait_for(lambda: '완료' in rec.motion_status)
+        library = MotionLibrary(self.folder)
+        row, = [r for r in library.samples(library.list()[0]['id'])['rows'] if r['source']]
+        self.assertEqual(row['source'], 'assist')
+        self.assertEqual(row['output_age_ms'], 20.)
+        self.assertAlmostEqual(row['t'], (candidate.stamp-rec.start_ns)/1e9, places=6)
+        data = np.atleast_1d(np.genfromtxt(rec.folder/'motion_pose.csv', names=True, delimiter=','))
+        event, = data[data['pose_source']==2]
+        self.assertEqual((event['camera1_before_frame'], event['camera1_after_frame']), (0,1))
+        from tools.inspect_assisted_take import summarize
+        report = summarize(rec.folder)
+        self.assertTrue(report['assist_enabled'])
+        self.assertEqual((report['primary'], report['assist']), (0,1))
+
+    def test_tracking_loop_hands_over_on_primary_failure_and_returns_to_primary(self):
+        from experiments.async_pose.fusion import Result
+        from rig.box_motion import TrackingGap
+        from rig.frame_motion import FrameMotion
+        from studio.pose_assist import AssistSample, LivePoseAssist
+        session = self.connect()
+        mode = 'primary'
+        pose = Pose(np.eye(3), np.array([0., 0., .7]))
+        def measure(tracker, frames, stamps, history):
+            if mode == 'gap':
+                raise TrackingGap('test occlusion')
+            tracker.origin = tracker.rotation_origin = tracker.last = pose
+            tracker.used_slots, tracker.source = (1,2), 'face'
+            return [None, None], np.zeros(3), None if mode == 'position_only' else [0., 0., 0.]
+        def deliver():
+            stamp = time.perf_counter_ns()
+            for w in self.workers.values():
+                w.stamp = stamp
+            return stamp
+        def observed(source):
+            return (session.status()['pose'] or {}).get('source') == source
+        with patch.object(LivePoseAssist, 'run', lambda self, rig: None), patch.object(FrameMotion, 'measure', measure):
+            session.start_automatic()
+            first = deliver()
+            self.wait_for(lambda: observed('primary'))
+            with session.lock:
+                session.assist.gate.observe(Result(first,pose,(1,2)), primary=False)
+                mode = 'gap'
+                stamp = deliver()
+                views = {s: BoardFrame(w.device, w.actual, 0, w.snapshot()) for s,w in self.workers.items()}
+                session.assist.latest = AssistSample(Result(stamp,pose,(1,2)), views,
+                                                     {s:(stamp,stamp) for s in views})
+            self.wait_for(lambda: observed('assist'))
+            mode = 'position_only'
+            deliver()
+            self.wait_for(lambda: observed('position_only'))
+            mode = 'primary'
+            deliver()
+            self.wait_for(lambda: observed('primary'))
+            self.assertEqual(session.status()['assist_count'], 1)
+            self.assertEqual(session.status()['primary_count'], 2)
+
     def test_archived_displacement_and_missing_pair(self):
         take = self.folder / 'recordings' / 'legacy'
         write_json(take / 'session.json', dict(status='completed', start_monotonic_ns=0,

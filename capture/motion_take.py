@@ -21,11 +21,14 @@ class MotionTake:
         _,delta,angles = result
         reference = getattr(tracker, 'rotation_origin', tracker.origin)
         heading = table_heading(reference.rotation, tracker.last.rotation) if angles is not None else np.nan
-        if angles is None:
-            angles = (np.nan, np.nan, np.nan)
         stamps = {i: v.data[2] for i, v in views.items()}
-        self.samples[stamps[min(stamps)]] = (stamps, delta, angles, heading, tracker.last.translation * 1000,
-                                             segment, segment_id)
+        self.add_sample(stamps[min(stamps)], stamps, delta, angles, heading, tracker.last.translation * 1000,
+                        segment, segment_id, 'primary' if angles is not None else 'position_only')
+
+    def add_sample(self, stamp, stamps, delta, angles, heading, center, segment, segment_id,
+                   source, age_ms=None, brackets=None):
+        self.samples[stamp] = (stamps, delta, angles if angles is not None else (np.nan,)*3,
+                               heading, center, segment, segment_id, source, age_ms, brackets or {})
 
     def finish(self):
         rec = self.recording
@@ -35,22 +38,31 @@ class MotionTake:
         times = {s: timestamps(rec.folder,s) for s in self.slots}
         lookup = {s: {t:i for i,t in enumerate(ts)} for s,ts in times.items()}
         fields = (*FIELDS, *(('camera3_frame',) if 3 in times else ()),
-                  'segment_x_deg', 'segment_y_deg', 'segment_z_deg', 'segment_id', 'used_camera_mask')
+                  'segment_x_deg', 'segment_y_deg', 'segment_z_deg', 'segment_id', 'pose_source',
+                  'output_age_ms', *(f'camera{s}_{side}_frame' for s in times for side in ('before','after')),
+                  'used_camera_mask')
         segment_col = fields.index('segment_x_deg')
         columns = {s:fields.index(f'camera{s}_frame') for s in times}
         rows, pair_times = {}, []
-        for stamp, (sources, delta, angles, heading, center, segment, segment_id) in self.samples.items():
-            if not all(t in lookup[s] for s,t in sources.items()):
+        for stamp, (sources, delta, angles, heading, center, segment, segment_id, source, age, brackets) in self.samples.items():
+            if (not all(t in lookup[s] for s,t in sources.items()) or
+                    not all(t in lookup[s] for s,pair in brackets.items() for t in pair)):
                 continue
             row = np.full(len(fields),np.nan)
             row[3:len(FIELDS)] = (*delta,*angles,heading,*center)
             if segment is not None:
                 row[segment_col:segment_col+4] = (*segment, segment_id)
+            row[fields.index('pose_source')] = {'primary':1, 'assist':2, 'position_only':3}[source]
+            if age is not None:
+                row[fields.index('output_age_ms')] = age
             for s,t in sources.items():
                 row[columns[s]] = lookup[s][t]
+                before, after = brackets.get(s, (t,t))
+                j = fields.index(f'camera{s}_before_frame')
+                row[j:j+2] = lookup[s][before], lookup[s][after]
             row[-1] = sum(1 << (s-1) for s in sources)
             rows[stamp] = row
-            if 1 not in sources:
+            if sources.get(1) != stamp:
                 pair_times.append(stamp)
         # Keep unmeasured CAM 01 ticks as gaps, without introducing a false
         # gap next to a genuine 02+03 event. All raw clocks remain in their CSVs.

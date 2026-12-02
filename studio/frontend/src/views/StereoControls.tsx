@@ -32,6 +32,11 @@ export interface StereoStatus {
   calibration_id: string | null;
   pose_frame_slot?: number;
   segment_readout?: boolean;
+  assist_supported?: boolean;
+  assist_enabled?: boolean;
+  primary_count?: number;
+  assist_count?: number;
+  assist_status?: { candidates: number; agreements: number; disagreements: number; skipped_frames: number; error: string | null } | null;
   continuous_preview?: boolean;
   frame_detection?: boolean;
   tracking_method?: "current_frame" | null;
@@ -44,6 +49,8 @@ export interface StereoStatus {
     center_mm: number[];
     rotation_deg: number[] | null;
     segment_deg?: number[] | null;
+    source?: "primary" | "assist" | "position_only";
+    output_age_ms?: number;
     table_yaw_deg: number | null;
     turns: number;
     used_slots?: number[];
@@ -73,6 +80,7 @@ export function StereoControls({ stereo, ready, recording, refresh, recordButton
     setPoints(view.candidates[0] ?? []);
   }
   const [useSam, setUseSam] = useState(false);
+  const [assist, setAssist] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => {
@@ -89,7 +97,9 @@ export function StereoControls({ stereo, ready, recording, refresh, recordButton
         selectView(snapshot.sources.find(view => view.slot === snapshot.source_slot)!);
         setSelection(snapshot);
       } else {
-        await rpc("stereo." + action, action === "start" ? { points, token: selection?.token, use_sam: useSam, source_slot: sourceSlot } : {});
+        const params = action === "start" ? { points, token: selection?.token, use_sam: useSam, source_slot: sourceSlot }
+          : action === "autotrack" ? { assist } : {};
+        await rpc("stereo." + action, params);
         setSelection(null);
       }
       await refresh();
@@ -143,6 +153,8 @@ export function StereoControls({ stereo, ready, recording, refresh, recordButton
     <section className="demo-actionbar" aria-label="추적 제어">
       <div aria-live={calibrating ? "polite" : undefined}><h2>{title}</h2><p>{hint}</p></div>
       <div className="demo-actions">
+        {phase === "ready" && calibrated && stereo.assist_supported && !recording &&
+          <label><input type="checkbox" checked={assist} disabled={busy} onChange={e => setAssist(e.target.checked)}/> 보조 융합</label>}
         {(calibrating || selecting || tracking) && !recording &&
           <button disabled={busy} onClick={() => void act("stop")}>
             {tracking ? "추적 종료" : calibrating ? (stereo.samples > 0 ? "표본 지우고 보정 취소" : "보정 취소") : "취소"}
