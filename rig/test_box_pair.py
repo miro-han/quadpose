@@ -4,7 +4,7 @@ import unittest
 import cv2
 import numpy as np
 
-from rig.box_pair import board, candidate_region, detect_pair, solve_pair, transfer
+from rig.box_pair import PLAIN_BOARD, align_plain_target, board, candidate_region, detect_pair, solve_pair, transfer
 
 
 class PairTests(unittest.TestCase):
@@ -37,6 +37,31 @@ class PairTests(unittest.TestCase):
         bad[5]['xy']=[samples[5]['xy'][0],(np.array(samples[5]['xy'][1])+15).tolist()]
         with self.assertRaises(ValueError):
             solve_pair(bad,meta)
+
+    def test_plain_pair_orientation_and_metric_scale(self):
+        checks = (np.indices((7, 9)).sum(axis=0) % 2 * 255).astype(np.uint8)
+        checks = cv2.resize(checks, (360, 280), interpolation=cv2.INTER_NEAREST)
+        checks = cv2.copyMakeBorder(checks, 40, 40, 40, 40, cv2.BORDER_CONSTANT, value=255)
+        image = cv2.cvtColor(checks, cv2.COLOR_GRAY2BGR)
+        first, second = detect_pair([image, cv2.flip(image, -1)], PLAIN_BOARD)['xy']
+        target = np.array([image.shape[1]-1, image.shape[0]-1]) - first
+        aligned = [align_plain_target(second, (r,c)) for r in (0,-1) for c in (0,-1)]
+        self.assertLess(min(np.max(np.abs(target-p)) for p in aligned), .2)
+        with self.assertRaises(ValueError):
+            detect_pair([image, image[:, :250]], PLAIN_BOARD)
+        xyz = np.float32([[x*.025, y*.025, 0] for y in range(6) for x in range(8)])
+        rng = np.random.default_rng(18)
+        samples = []
+        for _ in range(18):
+            rv = rng.uniform(-.5, .5, 3)
+            tv = rng.uniform([-.23,-.16,.63],[.14,.13,.94])
+            r2 = cv2.Rodrigues(self.R @ cv2.Rodrigues(rv)[0])[0]
+            xy = [cv2.projectPoints(xyz,r,t,self.K,None)[0].reshape(-1,2).tolist()
+                  for r,t in [(rv,tv),(r2,self.R @ tv + self.t)]]
+            samples.append(dict(ids=list(range(48)), xy=xy))
+        fitted = solve_pair(samples, dict(size=[1280,720], devices=['a','b'], board=PLAIN_BOARD))
+        np.testing.assert_allclose(fitted['t'], self.t, atol=.001)
+        self.assertLess(max(fitted['held_out_rms_px']), .1)
 
     def test_match_and_reject(self):
         xyz=np.float64([[-.05,-.025,.80],[.05,-.025,.80],[.05,.025,.80],[-.05,.025,.80]])

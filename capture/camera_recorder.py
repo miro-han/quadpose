@@ -14,10 +14,14 @@ from PIL import Image, ImageTk
 
 from capture.camera_core import CameraWorker, CaptureGroup, discover
 from capture.edge_preview import CANNY, LINES, OBJECT, RAW, EdgePreview
-from rig.box_pair import MIN_PAIRS, detect_pair, pair_info, solve_pair, transfer
+from capture.live_board import LiveBoardPair, store_pair_images
+from rig.box_pair import (MIN_PAIRS, PLAIN_BOARD, align_plain_target, detect_pair,
+                          pair_info, plain_grid, solve_pair, transfer)
 from rig.common import load_json, write_json
 
 BASE = Path(__file__).resolve().parent.parent
+PLAIN_LABEL = '일반 체커보드 · 25 mm (8×6 교점)'
+CHARUCO_LABEL = 'ChArUco · 25 mm'
 
 
 def configure_display():
@@ -32,7 +36,7 @@ def configure_display():
 
 
 class RecorderApp:
-    def __init__(self, root, auto_preview=False, auto_stills=False):
+    def __init__(self, root, auto_preview=False, auto_stills=False, auto_board=False):
         self.root = root
         self.group = CaptureGroup()
         self.events = queue.Queue()
@@ -56,7 +60,8 @@ class RecorderApp:
         self.disconnecting = self.closing = False
         self.auto_preview = auto_preview
         self.auto_stills = auto_stills
-        root.title('Team 7 · 두 카메라 보정 및 엣지 추적')
+        self.auto_board = auto_board
+        root.title('Team 7 · 체커보드 보정 및 엣지 추적')
         width = min(1180, root.winfo_screenwidth()-60)
         height = min(840, root.winfo_screenheight()-100)
         root.geometry(f'{width}x{height}+20+20')
@@ -108,8 +113,11 @@ class RecorderApp:
                   style='Hint.TLabel').pack(side='left')
         pair_bar = ttk.Frame(outer)
         pair_bar.pack(fill='x', pady=(4, 0))
-        ttk.Button(pair_bar, text='A4 보정판 열기', command=lambda: os.startfile(BASE/'rig'/'charuco_pair_A4.pdf')).pack(side='left')
-        self.board_button = ttk.Button(pair_bar, text='보정 1쌍 촬영', command=lambda: self.take_stills(board_pair=True))
+        saved_meta = self.pair_data.get('meta', {})
+        self.board_type = tk.StringVar(value=CHARUCO_LABEL if saved_meta and 'board' not in saved_meta else PLAIN_LABEL)
+        ttk.Combobox(pair_bar, textvariable=self.board_type, values=[PLAIN_LABEL, CHARUCO_LABEL],
+                     width=30, state='readonly').pack(side='left')
+        self.board_button = ttk.Button(pair_bar, text='실시간 보정 촬영', command=lambda: self.take_stills(board_pair=True))
         self.board_button.pack(side='left', padx=3)
         self.solve_button = ttk.Button(pair_bar, text='보정 계산', command=self.solve_calibration)
         self.solve_button.pack(side='left')
@@ -238,8 +246,12 @@ class RecorderApp:
                 self.status.set('보정할 카메라를 1번과 2번 슬롯에 지정하세요.')
                 return
             selected = {i:selected[i] for i in (1,2)}
+            pattern = PLAIN_BOARD if self.board_type.get() == PLAIN_LABEL else None
+            if self.pair_data and pattern != self.pair_data['meta'].get('board'):
+                self.status.set('보정판 종류가 달라졌습니다. [새 보정]을 눌러 이전 세션을 보관하세요.')
+                return
         self.pending_stills = (selected, tuple(map(int, self.resolution.get().split('x'))),
-                               int(self.fps.get()), board_pair)
+                               int(self.fps.get()), board_pair, pattern if board_pair else None)
         if self.group.workers:
             self.group.disconnect()
             self.disconnecting = True
@@ -264,7 +276,7 @@ class RecorderApp:
         self.save_pair_data({})
         self.clear_region(0)
         self.auto_pair.set(False)
-        self.status.set('새 보정 · 카메라를 고정하고 [보정 1쌍 촬영]을 누르세요.')
+        self.status.set('새 보정 · 카메라를 고정하고 [실시간 보정 촬영]을 누르세요.')
 
     def solve_calibration(self):
         if len(self.pair_data.get('samples', [])) < MIN_PAIRS:
@@ -272,22 +284,58 @@ class RecorderApp:
             return
         self.task('pair_solve', lambda: solve_pair(self.pair_data['samples'], self.pair_data['meta']))
 
-    def capture_board(self, selected, size, fps):
+    def capture_board(self, selected, size, fps, pattern):
         stills = self.capture_stills(selected, size, fps)
         frames, meta = pair_info(stills)
+        if pattern:
+            meta['board'] = pattern
         if self.pair_data and meta != self.pair_data['meta']:
             raise ValueError('장치 순서 또는 해상도가 달라졌습니다. [새 보정]을 누르세요.')
-        sample = detect_pair(frames)
-        folder = self.pair_dir / 'captures' / str(time.time_ns())
-        folder.mkdir(parents=True)
-        sample['images'] = []
-        for i, frame in enumerate(frames, 1):
-            path = folder / f'camera_{i}.png'
-            ok, encoded = cv2.imencode('.png', frame)
-            if not ok:
-                raise ValueError('보정판 PNG 저장 실패')
-            path.write_bytes(encoded.tobytes())
-            sample['images'].append(str(path.relative_to(self.pair_dir)))
+        return stills, meta, detect_pair(frames, pattern)
+
+    def confirm_checker_corner(self, frames, sample):
+        dialog = tk.Toplevel(self.root)
+        dialog.title('일반 체커보드 · 교점 방향 맞추기')
+        dialog.transient(self.root)
+        ttk.Label(dialog, text='왼쪽 1번 사진의 노란 원을 찾고, 오른쪽 2번 사진에서 같은 실제 교점의 파란 원을 클릭하세요.',
+                  padding=10).pack()
+        panel = ttk.Frame(dialog)
+        panel.pack()
+        chosen = []
+        images = []
+        max_width = min(600, (dialog.winfo_screenwidth()-80)//2)
+        for cam, frame in enumerate(frames):
+            img = Image.fromarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
+            img.thumbnail((max_width, dialog.winfo_screenheight()//2), Image.Resampling.LANCZOS)
+            images.append(ImageTk.PhotoImage(img))
+            canvas = tk.Canvas(panel, width=img.width, height=img.height, highlightthickness=0)
+            canvas.pack(side='left')
+            canvas.create_image(0, 0, anchor='nw', image=images[-1])
+            grid = plain_grid(sample['xy'][cam])
+            corners = [(0, 0)] if cam == 0 else [(0, 0), (0, -1), (-1, 0), (-1, -1)]
+            color = '#ffdc31' if cam == 0 else '#29dfff'
+            targets = {}
+            for corner in corners:
+                x, y = grid[corner] * [img.width/frame.shape[1], img.height/frame.shape[0]]
+                canvas.create_oval(x-9, y-9, x+9, y+9, outline=color, width=3)
+                targets[corner] = (x, y)
+            if cam == 1:
+                def clicked(event):
+                    hits = [c for c, (x, y) in targets.items() if (event.x-x)**2 + (event.y-y)**2 <= 12**2]
+                    if len(hits) == 1:
+                        chosen.append(hits[0])
+                        dialog.destroy()
+                canvas.bind('<Button-1>', clicked)
+        ttk.Button(dialog, text='이 쌍 건너뛰기', command=dialog.destroy).pack(pady=6)
+        dialog.grab_set()
+        self.root.wait_window(dialog)
+        if chosen:
+            sample['xy'][1] = align_plain_target(sample['xy'][1], chosen[0])
+        return bool(chosen)
+
+    def store_board_pair(self, stills, meta, sample):
+        frames, _ = pair_info(stills)
+        store_pair_images(self.pair_dir, frames, sample)
         return stills, meta, sample
 
     def pair_option_changed(self):
@@ -475,7 +523,10 @@ class RecorderApp:
                     combo.configure(values=values)
                     combo.set(preferred[i] if i < min(4, len(preferred)) else '사용 안 함')
                 self.status.set(f'{len(result)}대 발견 · 사용할 카메라를 선택하고 [선택 카메라 켜기]를 누르세요.')
-                if self.auto_stills and result and not self.closing:
+                if self.auto_board and result and not self.closing:
+                    self.auto_board = False
+                    self.take_stills(board_pair=True)
+                elif self.auto_stills and result and not self.closing:
                     self.auto_stills = False
                     self.take_stills()
                 elif self.auto_preview and result and not self.closing:
@@ -488,6 +539,15 @@ class RecorderApp:
                 self.stills = result
                 self.status.set('순차 정지 화면 · 다시 촬영하려면 [순차 스냅샷], 실시간으로 보려면 [선택 카메라 켜기]')
             elif kind == 'board_pair':
+                self.stills, meta, sample = result
+                if self.closing:
+                    continue
+                frames, _ = pair_info(self.stills)
+                if meta.get('board') and not self.confirm_checker_corner(frames, sample):
+                    self.status.set('교점 확인을 취소했습니다. 다음 자세에서 다시 촬영하세요.')
+                    continue
+                self.task('pair_saved', lambda args=result: self.store_board_pair(*args))
+            elif kind == 'pair_saved':
                 self.stills, meta, sample = result
                 samples = self.pair_data.get('samples', []) + [sample]
                 self.save_pair_data(dict(meta=meta, samples=samples))
@@ -542,7 +602,7 @@ class RecorderApp:
             self.disconnecting = False
             self.status.set('카메라 연결을 해제했습니다.')
         if self.pending_stills and not self.disconnecting and not self.closing:
-            *params, board_pair = self.pending_stills
+            *params, board_pair, pattern = self.pending_stills
             self.pending_stills = None
             self.stills.clear()
             self.regions.clear()
@@ -551,8 +611,24 @@ class RecorderApp:
             self.drag = None
             self.status.set('순차 촬영 중 · 카메라를 한 대씩 여는 중입니다.')
             self.transfer_epoch += 1
-            if board_pair:
-                self.task('board_pair', lambda: self.capture_board(*params))
+            if board_pair and pattern == PLAIN_BOARD:
+                live = LiveBoardPair(self.root, *params)
+                self.root.wait_window(live.win)
+                if live.result:
+                    stills, sample = live.result
+                    try:
+                        _, meta = pair_info(stills)
+                        meta['board'] = pattern
+                        if self.pair_data and meta != self.pair_data['meta']:
+                            raise ValueError('장치 순서 또는 해상도가 달라졌습니다. [새 보정]을 누르세요.')
+                        self.events.put(('board_pair', (stills, meta, sample), None))
+                        self.busy = True
+                    except ValueError as exc:
+                        self.status.set(str(exc))
+                else:
+                    self.status.set('보정 촬영을 닫았습니다. [실시간 보정 촬영]으로 다시 열 수 있습니다.')
+            elif board_pair:
+                self.task('board_pair', lambda: self.capture_board(*params, pattern))
             else:
                 self.task('stills', lambda: self.capture_stills(*params))
         for i, canvas in enumerate(self.canvases):
@@ -630,10 +706,11 @@ def main():
     startup = parser.add_mutually_exclusive_group()
     startup.add_argument('--preview', action='store_true', help='Open selected cameras after discovery; do not record.')
     startup.add_argument('--snapshots', action='store_true', help='Capture one still per camera sequentially.')
+    startup.add_argument('--board-live', action='store_true', help='Open the live calibration view after discovery.')
     args = parser.parse_args()
     configure_display()
     root = tk.Tk()
-    RecorderApp(root, args.preview, args.snapshots)
+    RecorderApp(root, args.preview, args.snapshots, args.board_live)
     root.mainloop()
 
 

@@ -1,0 +1,175 @@
+"""Plot the measured 6-DoF motion from the two AVI files of a QuadPose take."""
+import argparse
+import csv
+import os
+from contextlib import ExitStack
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+from rig.box_motion import TrackingGap
+from rig.common import load_json
+from rig.live_cuboid import CuboidMotion, table_heading
+
+
+ROOT = Path(__file__).resolve().parents[1]
+FIELDS = ('time_s', 'camera1_frame', 'camera2_frame', 'delta_x_mm', 'delta_y_mm',
+          'delta_z_mm', 'roll_deg', 'pitch_deg', 'yaw_deg','table_yaw_deg')
+
+
+def pick_folder():
+    from tkinter import Tk, filedialog
+    root = Tk()
+    root.withdraw()
+    try:
+        name = filedialog.askopenfilename(title='촬영 결과 PNG 또는 촬영 정보 session.json 선택',
+            initialdir=ROOT/'outputs/motion_takes', parent=root,
+            filetypes=[('촬영 결과 및 정보','motion_result.png session.json'),('모든 파일','*.*')])
+        return Path(name).parent if name else None
+    finally:
+        root.destroy()
+
+
+def pick_face(frame):
+    import matplotlib.pyplot as plt
+    fig,ax = plt.subplots(figsize=(11,7))
+    ax.imshow(cv2.cvtColor(frame,cv2.COLOR_BGR2RGB))
+    ax.set_title('세워 둔 100×100 mm 앞면을 왼쪽 위부터 시계 방향으로 네 번 클릭하세요')
+    ax.axis('off')
+    points = fig.ginput(4,timeout=0)
+    plt.close(fig)
+    if len(points)!=4:
+        raise ValueError('네 꼭짓점 선택을 완료해야 그래프를 계산할 수 있습니다.')
+    return np.asarray(points)
+
+
+def timestamps(folder, slot):
+    with (folder/f'camera_{slot}_timestamps.csv').open(encoding='utf8',newline='') as stream:
+        return np.array([int(row['host_monotonic_ns']) for row in csv.DictReader(stream)],dtype=np.int64)
+
+
+def measure(folder, calibration, face):
+    session = load_json(folder/'session.json')
+    cams = session['cameras']
+    rig = calibration['rig']
+    if session['status']!='completed' or not all(str(i) in cams for i in (1,2)):
+        raise ValueError('녹화가 완료된 카메라 1·2 촬영 폴더를 선택하세요.')
+    if any(cams[str(i)]['device']['path']!=calibration['meta']['devices'][i-1] or
+           cams[str(i)]['actual']['size_px']!=rig['size'] for i in (1,2)):
+        raise ValueError('촬영에 사용한 카메라 순서와 해상도에 맞는 보정 파일이 필요합니다.')
+    tracker = CuboidMotion(rig,None)
+    t1,t2 = (timestamps(folder,i) for i in (1,2))
+    rows = []
+    with ExitStack() as stack:
+        left,right = [cv2.VideoCapture(str(folder/f'camera_{i}.avi')) for i in (1,2)]
+        for cap in (left,right):
+            stack.callback(cap.release)
+        next_right = 0
+        initialized = False
+        for j,stamp in enumerate(t1):
+            ok,frame = left.read()
+            if not ok:
+                raise ValueError('1번 영상 파일과 타임스탬프 길이가 다릅니다.')
+            row = [(stamp-session['start_monotonic_ns'])/1e9,j,np.nan,*([np.nan]*7)]
+            rows.append(row)
+            nearest = np.searchsorted(t2,stamp)
+            candidates = [i for i in (nearest-1, max(nearest,next_right)) if next_right<=i<len(t2)]
+            if not candidates:
+                continue
+            k = min(candidates,key=lambda i:abs(t2[i]-stamp))
+            if abs(t2[k]-stamp)>40_000_000:
+                continue
+            while next_right<k:
+                right.grab()
+                next_right+=1
+            ok,other = right.read()
+            next_right+=1
+            if not ok:
+                raise ValueError('2번 영상 파일과 타임스탬프 길이가 다릅니다.')
+            row[2] = k
+            initial = None
+            if not initialized:
+                initial = face if face is not None else pick_face(frame)
+                initialized = True
+            try:
+                _,delta,angles = tracker.measure(frame,other,initial=initial,edges_only=True)
+                row[3:] = [*delta,*angles,table_heading(tracker.origin.rotation,tracker.last.rotation)]
+            except TrackingGap:
+                pass
+    if not rows or not np.isfinite(np.array(rows)[:,3]).any():
+        raise ValueError('이 촬영에서 자세를 확인할 수 없습니다. 카메라 보정과 첫 면 지정을 확인하세요.')
+    return np.array(rows)
+
+
+def save(folder, data, duration=None):
+    from matplotlib.figure import Figure
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib import rc_context
+    with rc_context({'font.family':'Malgun Gothic','axes.unicode_minus':False}):
+        fig = Figure(figsize=(9,8 if data.shape[1]>9 else 7),layout='constrained')
+        FigureCanvasAgg(fig)
+        draw_chart(fig, folder, data, duration)
+        fig.savefig(folder/'motion_result.png',dpi=145)
+    np.savetxt(folder/'motion_pose.csv',data,delimiter=',',header=','.join(FIELDS[:data.shape[1]]),comments='',fmt='%.6f')
+
+
+def draw_chart(fig, folder, data, duration):
+    t = data[:,0]
+    xyz = data[:,3:6]
+    distance = np.linalg.norm(xyz,axis=1)
+    valid = np.isfinite(distance)
+    axes = fig.subplots(4 if data.shape[1]>9 else 3,1,sharex=True)
+    fig.suptitle(f'실제 상자 추적   |   {folder.name}',fontsize=14)
+    axes[0].set_title(f'첫 자세 기준   ·   1번 영상 {len(t)}프레임 중 {valid.sum()}회 측정',fontsize=10)
+    for ax,values,labels in ((axes[0],xyz,('ΔX','ΔY','ΔZ')),
+                             (axes[2],data[:,6:9],('롤','피치','요'))):
+        for y,label,color in zip(values.T,labels,('#b94439','#177153','#306eac')):
+            ax.plot(t,y,'.-',markersize=3,linewidth=1.2,label=label,color=color)
+        ax.legend(loc='upper right',ncol=3)
+    axes[1].plot(t,distance,'.-',markersize=3,color='#594e85')
+    axes[1].set_ylim(bottom=0)
+    if len(axes)==4:
+        axes[3].plot(t,data[:,9],'.',markersize=3,color='#724189')
+        axes[3].axhline(0,color='.5',linewidth=.5)
+    for ax,title in zip(axes,('축별 변위 (mm)','원점에서의 거리 (mm)','상자 축 회전 (°)','책상 요 (°)')):
+        ax.set_ylabel(title)
+        ax.grid(alpha=.2)
+    axes[-1].set_xlabel('녹화 시작 이후 시간 (초)')
+    if duration is not None and duration>0:
+        axes[-1].set_xlim(0,duration)
+    if not valid.any():
+        axes[1].text(.5,.5,'유효한 두 카메라 자세 측정이 없습니다',transform=axes[1].transAxes,ha='center')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('folder',nargs='?')
+    parser.add_argument('--face',nargs=8,type=float,metavar='PX')
+    parser.add_argument('--calibration',type=Path)
+    parser.add_argument('--open',action='store_true')
+    args = parser.parse_args()
+    source = args.folder or pick_folder()
+    if not source:
+        return
+    folder = Path(source).resolve()
+    chart = folder/'motion_result.png'
+    if not (args.open and chart.exists() and args.face is None):
+        face = None if args.face is None else np.array(args.face).reshape(4,2)
+        calibration = args.calibration or folder/'calibration.json'
+        if not calibration.exists() and not args.calibration:
+            calibration = ROOT/'outputs/pair_calibration/active.json'
+        session = load_json(folder/'session.json')
+        save(folder,measure(folder,load_json(calibration),face),
+             (session['stop_monotonic_ns']-session['start_monotonic_ns'])/1e9)
+    if args.open:
+        os.startfile(chart)
+
+
+if __name__=='__main__':
+    try:
+        main()
+    except (ValueError,OSError,RuntimeError,KeyError,cv2.error) as exc:
+        from tkinter import messagebox
+        messagebox.showerror('결과 열기 실패',str(exc))
+        raise SystemExit(1)

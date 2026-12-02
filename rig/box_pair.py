@@ -6,6 +6,7 @@ import numpy as np
 
 BOX_M = np.array([.100, .100, .050])
 MIN_PAIRS = 12
+PLAIN_BOARD = dict(kind='checkerboard', inner_cols=8, inner_rows=6, square_m=.025)
 
 
 def board():
@@ -30,7 +31,34 @@ def pair_info(workers):
     return frames, dict(devices=devices, size=sizes[0])
 
 
-def detect_pair(frames):
+def checker_corners(frame, exhaustive=False):
+    cols, rows = PLAIN_BOARD['inner_cols'], PLAIN_BOARD['inner_rows']
+    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+    ok, corners, meta = cv2.findChessboardCornersSBWithMeta(
+        gray, (cols, rows), cv2.CALIB_CB_NORMALIZE_IMAGE | cv2.CALIB_CB_LARGER)
+    if ok and meta.shape == (rows, cols):
+        return corners.reshape(-1, 2)
+    if ok and meta.shape == (cols, rows):
+        return corners.reshape(cols, rows, 2).transpose(1, 0, 2).reshape(-1, 2)
+    if exhaustive:
+        ok, corners = cv2.findChessboardCornersSB(gray,(cols,rows),cv2.CALIB_CB_EXHAUSTIVE)
+        if ok:
+            return corners.reshape(-1,2)
+    return None
+
+
+def detect_pair(frames, pattern=None):
+    if pattern == PLAIN_BOARD:
+        cols, rows = pattern['inner_cols'], pattern['inner_rows']
+        views = []
+        for i, frame in enumerate(frames, 1):
+            corners = checker_corners(frame)
+            if corners is None:
+                raise ValueError(f'{i}번에서 8×6 교점을 찾지 못했습니다. 판 전체를 선명하게 보여 주세요.')
+            views.append(corners.reshape(-1, 2).tolist())
+        return dict(ids=list(range(rows*cols)), xy=views)
+    if pattern is not None:
+        raise ValueError('지원하지 않는 보정판입니다.')
     detector = cv2.aruco.CharucoDetector(board())
     views = []
     for i, frame in enumerate(frames, 1):
@@ -44,13 +72,81 @@ def detect_pair(frames):
     return dict(ids=ids, xy=[[v[i] for i in ids] for v in views])
 
 
+def plain_grid(pixels):
+    return np.asarray(pixels).reshape(PLAIN_BOARD['inner_rows'], PLAIN_BOARD['inner_cols'], 2)
+
+
+def align_plain_target(pixels, corner):
+    # With unequal side lengths, one common endpoint determines both axis directions.
+    row, col = corner
+    grid = plain_grid(pixels)
+    if row == -1:
+        grid = grid[::-1]
+    if col == -1:
+        grid = grid[:, ::-1]
+    return grid.reshape(-1, 2).tolist()
+
+
+def grid_orders(pixels):
+    grid = plain_grid(pixels)
+    return np.ascontiguousarray([g.reshape(-1,2) for g in
+                                (grid, grid[::-1], grid[:,::-1], grid[::-1,::-1])], dtype=np.float32)
+
+
+def grid_distance(first, second):
+    return float(np.sqrt(np.min(np.mean(np.sum((grid_orders(first)-second)**2, axis=2), axis=1))))
+
+
+def orient_training_pairs(samples, xyz, cameras):
+    # A plain grid has four index conventions. Only the physical correspondence
+    # yields one fixed camera-to-camera transform across diverse board poses.
+    k1,d1 = cameras[0]
+    k2,d2 = cameras[1]
+    scenes, choices, hypotheses = [], [], []
+    for sample in samples:
+        first,second = np.float32(sample['xy'])
+        ok,rv,tv = cv2.solvePnP(xyz,first,k1,d1)
+        if not ok:
+            raise ValueError('1번 영상의 판 자세를 확인할 수 없습니다.')
+        r1 = cv2.Rodrigues(rv)[0]
+        scenes.append(xyz @ r1.T + tv.ravel())
+        alternatives = grid_orders(second) if sample.get('auto_order') else second[None]
+        choices.append(alternatives)
+        for pattern in alternatives:
+            ok,rv2,t2 = cv2.solvePnP(xyz,pattern,k2,d2)
+            if ok:
+                r = cv2.Rodrigues(rv2)[0] @ r1.T
+                hypotheses.append((cv2.Rodrigues(r)[0], t2-r@tv))
+    best_score, indices = float('inf'), None
+    for rv,t in hypotheses:
+        errors, selected = [], []
+        for world, options in zip(scenes, choices):
+            uv = cv2.projectPoints(world,rv,t,k2,d2)[0].reshape(-1,2)
+            rms = np.sqrt(np.mean(np.sum((options-uv)**2,axis=2),axis=1))
+            errors.append(np.min(rms))
+            selected.append(np.argmin(rms))
+        score = np.median(errors)
+        if score < best_score:
+            best_score, indices = score, selected
+    if indices is None:
+        raise ValueError('공통 교점 방향을 추정할 수 없습니다.')
+    return [options[i] for options,i in zip(choices,indices)]
+
+
 def solve_pair(samples, meta):
     if len(samples) < MIN_PAIRS:
         raise ValueError(f'현재 {len(samples)}쌍 / 최소 {MIN_PAIRS}쌍. 판 위치와 기울기를 바꿔 더 찍으세요.')
     # Reserve every sixth pair for a cross-camera check outside the fit.
     train = [s for i, s in enumerate(samples) if i % 6 != 5]
     held = [s for i, s in enumerate(samples) if i % 6 == 5]
-    xyz = board().getChessboardCorners()
+    if meta.get('board') == PLAIN_BOARD:
+        cols, rows = PLAIN_BOARD['inner_cols'], PLAIN_BOARD['inner_rows']
+        xyz = np.zeros((cols*rows, 3), np.float32)
+        xyz[:, :2] = np.mgrid[:cols, :rows].T.reshape(-1, 2) * PLAIN_BOARD['square_m']
+    elif meta.get('board') is None:
+        xyz = board().getChessboardCorners()
+    else:
+        raise ValueError('지원하지 않는 보정판입니다.')
     world = [xyz[s['ids']] for s in train]
     size = tuple(meta['size'])
     cameras, images = [], []
@@ -68,8 +164,17 @@ def solve_pair(samples, meta):
             raise ValueError(f'{cam+1}번 내부 보정이 불안정합니다. 흐린 표본을 확인하세요.')
         cameras.append((K, D))
         images.append(points)
+    flags = cv2.CALIB_FIX_INTRINSIC
+    if any(s.get('auto_order') for s in train):
+        images[1] = orient_training_pairs(train,xyz,cameras)
+        flags = cv2.CALIB_USE_INTRINSIC_GUESS
     rms, k1, d1, k2, d2, R, t, _, _ = cv2.stereoCalibrate(
-        world, *images, *cameras[0], *cameras[1], size, flags=cv2.CALIB_FIX_INTRINSIC)
+        world, *images, *cameras[0], *cameras[1], size, flags=flags)
+    for k,d in ((k1,d1),(k2,d2)):
+        if (not np.isfinite(k).all() or not np.isfinite(d).all() or
+                not (.2*size[0]<k[0,0]<5*size[0] and .2*size[1]<k[1,1]<5*size[1]
+                     and 0<k[0,2]<size[0] and 0<k[1,2]<size[1])):
+            raise ValueError('보정값이 불안정합니다. 화면 전체에 걸쳐 다른 자세를 추가하세요.')
     if not np.isfinite(rms) or rms > 2 or np.linalg.norm(t) < .03:
         raise ValueError('두 카메라 사이 보정이 불안정합니다. 쌍을 찍는 동안 판을 고정하세요.')
     errors = []
@@ -80,7 +185,10 @@ def solve_pair(samples, meta):
             raise ValueError('독립 검사용 보드 자세를 계산할 수 없습니다.')
         rr = R @ cv2.Rodrigues(rv)[0]
         projected = cv2.projectPoints(obj, cv2.Rodrigues(rr)[0], R @ tv + t, k2, d2)[0].reshape(-1,2)
-        errors.append(float(np.sqrt(np.mean(np.sum((projected-s['xy'][1])**2, axis=1)))))
+        if s.get('auto_order'):
+            errors.append(grid_distance(s['xy'][1], projected))
+        else:
+            errors.append(float(np.sqrt(np.mean(np.sum((projected-s['xy'][1])**2, axis=1)))))
     if not np.isfinite(errors).all() or max(errors) > 3:
         raise ValueError(f'독립 검증 오차 {max(errors):.1f} px. 보정판 고정과 촬영 범위를 확인하세요.')
     return dict(**meta, calibration_id=uuid.uuid4().hex, K=[k1.tolist(), k2.tolist()],
