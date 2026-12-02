@@ -8,6 +8,7 @@ from pose.fusion import BoxModel, Camera, Detections, EDGES, EDGE_AXES, Pose, vi
 from pose.refinement import Config, refine_frame
 from rig.box_motion import FACE, TrackingGap, pose_from_face
 from rig.box_pair import BOX_M
+from rig.rotation_angles import relative_rpy
 
 
 @dataclass
@@ -50,6 +51,7 @@ class CuboidMotion:
         self.last = None
         self.rotation_step = None
         self.search_rotation = False
+        self.last_angles = None
 
     def pixels(self, pose, i):
         cam = self.views[i]
@@ -255,6 +257,7 @@ class CuboidMotion:
             self.origin = None
             self.rotation_step = None
             self.search_rotation = False
+            self.last_angles = None
         if not self.seeds:
             raise ValueError('100×100 mm 면의 네 꼭짓점을 선택하세요.')
         if len(frames) != len(self.views) or any(image is None for image in frames):
@@ -323,5 +326,5 @@ class CuboidMotion:
         self.seeds = [pose]
         if self.origin is None:
             self.origin = pose
-        angles = cv2.RQDecomp3x3(self.origin.rotation.T@pose.rotation)[0]
+        angles = self.last_angles = relative_rpy(self.origin.rotation.T@pose.rotation, self.last_angles)
         return overlays,(pose.translation-self.origin.translation)*1000,angles

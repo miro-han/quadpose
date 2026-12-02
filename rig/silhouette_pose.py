@@ -326,13 +326,13 @@ def single_outline(detector, contours, gradients, edges, scale, images, upright=
     return best
 
 
-def locate(detector, contours, small, edges, scale, *, extended=False):
+def locate(detector, contours, small, edges, scale, *, extended=False, closed_only=False, single_only=False):
     if not any(contours):
         return None
     gradients = [(cv2.Sobel(im,cv2.CV_32F,1,0), cv2.Sobel(im,cv2.CV_32F,0,1), edge)
                  for im, edge in zip(small, edges)]
-    if extended:
-        return single_outline(detector, contours, gradients, edges, scale, small)
+    if extended or single_only:
+        return single_outline(detector, contours, gradients, edges, scale, small, upright=single_only)
     proposals = outline_seeds(detector, contours)
     best = None
     for _, references, seeds in proposals[:6]:
@@ -356,6 +356,6 @@ def locate(detector, contours, small, edges, scale, *, extended=False):
             if best is not None:
                 raise TrackingGap('여러 위치에서 같은 크기의 상자가 검출됐습니다.')
             best = result
-    if best is None:
+    if best is None and not closed_only:
         return single_outline(detector, contours, gradients, edges, scale, small, upright=True)
     return best

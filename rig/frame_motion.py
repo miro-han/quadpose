@@ -8,6 +8,8 @@ import numpy as np
 from pose.fusion import Pose, SIGNS, visible
 from rig.frame_detector import FrameDetector, SCALE, protrudes_into_background
 from rig.box_motion import TrackingGap
+from rig.rotation_angles import relative_rpy
+from rig.surface_pose import surface_fit
 
 
 # A 100 x 100 x 50 cuboid has eight indistinguishable rotations by shape.
@@ -32,6 +34,7 @@ MAX_UNVERIFIED_FLOW_NS = 1_200_000_000
 class CornerTracks:
     local: np.ndarray
     points: np.ndarray
+    surface: np.ndarray
     image: np.ndarray
     stamp: int
     measured: int
@@ -47,7 +50,7 @@ class CornerTracks:
         good &= np.linalg.norm(back-self.points, axis=1) < 1.5
         if good.sum() < 3 or cv2.contourArea(cv2.convexHull(points[good])) < 35:
             return None
-        return CornerTracks(self.local[good], points[good], image, stamp, self.measured)
+        return CornerTracks(self.local[good], points[good], self.surface[good], image, stamp, self.measured)
 
 
 @dataclass
@@ -64,6 +67,7 @@ class FrameMotion:
         self.used_slots = ()
         self.origin = self.last = self.rotation_origin = None
         self.last_label = None
+        self.last_angles = None
         self.last_outline_stamp = None
         self.anchors = {}
         self.source = None
@@ -76,6 +80,7 @@ class FrameMotion:
         self.anchors.clear()
         self.rotation_origin = None
         self.last_label = None
+        self.last_angles = None
         self.needs_rotation_reference = False
         self.appearance.clear()
 
@@ -128,6 +133,7 @@ class FrameMotion:
         corners = visible(geometry.box, pose, geometry.views[i])[0]
         uv = (geometry.pixels(pose,i).astype(np.float32) + .5)*SCALE - .5
         local, points = self.detector.vertices[corners], uv[corners]
+        on_surface = np.zeros(len(points), dtype=bool)
         hull = cv2.convexHull(np.int32(np.rint(uv)))
         left, top, width, height = cv2.boundingRect(hull)
         x, y = max(0,left), max(0,top)
@@ -136,6 +142,7 @@ class FrameMotion:
             mask = np.zeros_like(crop)
             cv2.fillConvexPoly(mask, hull-np.int32([x,y]), 255)
             mask = cv2.erode(mask, np.ones((9,9),np.uint8), borderType=cv2.BORDER_CONSTANT, borderValue=0)
+            solid = np.count_nonzero((mask != 0) & (crop < 95)) > .5*np.count_nonzero(mask)
             mask[crop >= 95] = 0
             extra = cv2.goodFeaturesToTrack(crop, 16, .025, 10, mask=mask)
             if extra is not None:
@@ -143,7 +150,8 @@ class FrameMotion:
                 good, surface = self.surface_coordinates(pose, i, xy.astype(float))
                 local = np.vstack((local,surface))
                 points = np.vstack((points,xy[good]))
-        return CornerTracks(local, points, gray, stamp, stamp) if len(points) >= 3 else None
+                on_surface = np.r_[on_surface, np.full(len(surface), solid)]
+        return CornerTracks(local, points, on_surface, gray, stamp, stamp) if len(points) >= 3 else None
 
     def appearance_orientation(self, pose, current):
         """Match distinctive points on labelled surfaces, even across a tracking gap."""
@@ -229,6 +237,9 @@ class FrameMotion:
             prepared = self.prepare_views(frames)
         available = tuple(prepared)
         contradicted = False
+        complete_outlines = set()
+        recently_seen = (stamps and self.last_outline_stamp is not None and
+                         0 < max(stamps.values()) - self.last_outline_stamp <= 350_000_000)
 
         def detect(detector, ids, stage):
             nonlocal contradicted
@@ -239,18 +250,51 @@ class FrameMotion:
                 raise TrackingGap('검출한 상자 외곽 안에 배경이 넓게 들어왔습니다.')
             if stamps is not None and sum(err.min() > 14 for err in self.flow_costs(fit[0], ids, stamps)) >= 2:
                 contradicted = True
+                # Closed silhouettes in both views justify trying the unrestricted
+                # 3D orientations even when the quicker fit chose the wrong face.
+                if stage in ('closed','single','outline') and all(
+                        self.closed_outline_matches(fit[0], i, prepared[i][3]) for i in ids):
+                    complete_outlines.add(ids)
                 raise TrackingGap('두 영상에서 관측한 모서리 이동이 검출된 자세와 다릅니다.')
             return fit
-        for stage in ('outline', 'extended', 'lines'):
+        full_stage = 'outline'
+        if self.anchors and stamps and len(available) >= 2:
+            closed = None
             if len(available) == len(self.detector.cameras):
                 try:
-                    return available, detect(self.detector, available, stage)
+                    closed = detect(self.detector, available, 'closed')
+                except TrackingGap:
+                    full_stage = 'single'
+                if closed is not None:
+                    costs = self.flow_costs(closed[0], available, stamps)
+                    if sum(c.min() > 3 for c in costs) < 2:
+                        return available, closed
+            surface = surface_fit(self.detector, self.pairs, prepared, self.anchors, stamps)
+            if surface is not None:
+                if closed is None:
+                    return surface
+                # Compare on the same sensors. A closed outline can still give
+                # a tilted pose inconsistent with the motion inside that outline.
+                ids, fit = surface
+                before = self.flow_costs(closed[0], ids, stamps)
+                after = self.flow_costs(fit[0], ids, stamps)
+                if sum(b.min() < min(3., a.min()-1.) for a,b in zip(before,after)) >= 2:
+                    return surface
+            if closed is not None:
+                return available, closed
+        for stage in ('outline', 'extended', 'lines'):
+            restrict = stage != 'outline' and recently_seen and contradicted
+            if restrict and (stage == 'lines' or not complete_outlines):
+                break
+            if len(available) == len(self.detector.cameras) and (not restrict or available in complete_outlines):
+                try:
+                    return available, detect(self.detector, available, full_stage if stage == 'outline' else stage)
                 except TrackingGap:
                     pass
             candidates = []
             for ids in combinations(available, 2):
                 detector = self.pairs.get(ids)
-                if detector is None:
+                if detector is None or (restrict and ids not in complete_outlines):
                     continue
                 try:
                     fit = detect(detector, ids, stage)
@@ -265,12 +309,16 @@ class FrameMotion:
                     candidates.append((support+.2*baseline, ids, fit))
             if candidates:
                 return self.select_pair(candidates)
-            if (stage == 'extended' and contradicted and stamps and self.last_outline_stamp is not None and
-                    0 < max(stamps.values()) - self.last_outline_stamp <= 350_000_000):
-                # A recently seen solid body gets a fresh frame before running
-                # a scene-wide line search on contradicted silhouette evidence.
-                break
         raise TrackingGap('두 카메라 이상에서 같은 상자의 모서리를 기다립니다.')
+
+    def closed_outline_matches(self, pose, i, contours):
+        hull = cv2.convexHull(np.float32(self.detector.geometry.pixels(pose,i)))
+        area = cv2.contourArea(hull)
+        for _, contour, _ in contours:
+            intersection, _ = cv2.intersectConvexConvex(hull, np.float32(contour))
+            if intersection > .9 * (area + cv2.contourArea(contour) - intersection):
+                return True
+        return False
 
     @staticmethod
     def select_pair(candidates):
@@ -324,6 +372,9 @@ class FrameMotion:
             # reading, so an upright box has a horizontal X and downward Y.
             labels = max((pose.rotation @ s for s, _ in SYMMETRIES), key=np.trace)
             self.rotation_origin = aligned = Pose(labels, pose.translation)
+        elif self.source == 'surface':
+            # Its labelled 3D-to-2D correspondences were verified in two or more current images.
+            aligned = pose
         else:
             costs = self.flow_costs(pose, ids, stamps)
             aligned = self.match_orientation(pose, costs, min(stamps[i] for i in ids))
@@ -345,5 +396,5 @@ class FrameMotion:
                 track = self.image_tracks(aligned, i, images[i], stamps[i])
                 if track is not None:
                     self.anchors[i] = track
-            angles = cv2.RQDecomp3x3(self.rotation_origin.rotation.T @ aligned.rotation)[0]
+            angles = self.last_angles = relative_rpy(self.rotation_origin.rotation.T @ aligned.rotation, self.last_angles)
         return overlays, (pose.translation-self.origin.translation)*1000, angles

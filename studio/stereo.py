@@ -20,6 +20,7 @@ from rig.common import load_json, write_json
 from rig.live_cuboid import CuboidMotion, table_heading
 from rig.face_recognition import front_faces
 from rig.frame_motion import FrameMotion
+from rig.rotation_angles import RotationReadout
 from rig.turn_counter import TurnCounter
 
 
@@ -72,6 +73,7 @@ class StereoSession:
     def reset(self):
         with self.lock:
             self.last_measurement_stamp = 0
+            self.readout = RotationReadout()
             self.epoch += 1
             self.tracker = self.frozen = self.pose = None
             self.history.clear()
@@ -204,6 +206,7 @@ class StereoSession:
             if self.phase != 'tracking' or not isinstance(self.tracker, FrameMotion):
                 raise ValueError('자동 추적 중에 회전 기준을 설정하세요.')
             self.tracker.reset_rotation()
+            self.readout = RotationReadout()
             self.counter = TurnCounter()
 
     def start(self, token, points, use_sam=False, source_slot=1):
@@ -248,7 +251,8 @@ class StereoSession:
             heading = table_heading(reference.rotation, self.tracker.last.rotation)
             self.counter.update(self.tracker.last.rotation, stamp)
         self.pose = dict(delta_mm=delta.tolist(), center_mm=(self.tracker.last.translation * 1000).tolist(),
-                         time_s=seconds, rotation_deg=None if angles is None else list(angles),
+                         time_s=seconds, rotation_deg=self.readout.update(angles),
+                         measured_rotation_deg=None if angles is None else list(angles),
                          table_yaw_deg=float(heading) if np.isfinite(heading) else None,
                          turns=self.counter.completed, frame=views[first].data[1], frame_slot=first,
                          used_slots=sorted(views),
@@ -257,10 +261,13 @@ class StereoSession:
                                  heading=self.pose['table_yaw_deg'], used_slots=sorted(views)))
         self.message = f'{len(views)}개 시점에서 자세를 확인했습니다.'
         if isinstance(self.tracker, FrameMotion):
-            source = {'face': '면', 'edges': '선분', 'silhouette': '외곽·모서리'}[self.tracker.source]
+            source = {'face': '면', 'edges': '선분', 'silhouette': '외곽·모서리',
+                      'surface': '표면점·모서리'}[self.tracker.source]
             cameras = '·'.join(f'{s:02}' for s in sorted(views))
             quantity = '위치·회전' if angles is not None else '위치 · 회전 방향 미확인'
             self.message = f'CAM {cameras} {source} 일치 · {quantity}'
+            if angles is not None and abs(90-abs(angles[1])) < 8:
+                self.message += ' · 피치 수직 부근, 롤·요 분리 정밀도 낮음'
 
     def _camera_preview(self, previous, *, live_without_tracking=False):
         with self.lock:

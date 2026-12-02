@@ -227,12 +227,13 @@ class FrameDetector:
             raise TrackingGap('참여 카메라에서 모서리를 기다리는 중')
         fit = None
         if stage != 'lines':
-            fit = silhouette_pose.locate(self, contours, small, outlines, SCALE, extended=stage == 'extended')
+            fit = silhouette_pose.locate(self, contours, small, outlines, SCALE, extended=stage == 'extended',
+                                         closed_only=stage == 'closed', single_only=stage == 'single')
             if fit is None and stage == 'all':
                 fit = silhouette_pose.locate(self, contours, small, outlines, SCALE, extended=True)
         if fit is not None:
             return *fit, small, 'silhouette'
-        if stage in ('outline', 'extended'):
+        if stage in ('outline', 'closed', 'single', 'extended'):
             raise TrackingGap('두 시점에서 확인되는 상자 외곽을 기다리는 중')
         distances = [cv2.distanceTransform(255-edge, cv2.DIST_L2, 3) for edge in outlines]
         faces = [p for i, (frame, gray) in enumerate(zip(frames, grays))

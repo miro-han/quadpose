@@ -12,6 +12,7 @@ import numpy as np
 from rig.box_motion import TrackingGap
 from rig.common import load_json
 from rig.live_cuboid import CuboidMotion, table_heading
+from rig.rotation_angles import RotationReadout
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -139,7 +140,7 @@ def draw_chart(fig, folder, data, duration):
     fig.suptitle(f'실제 상자 추적   |   {folder.name}',fontsize=14)
     axes[0].set_title(f'첫 자세 기준   ·   1번 영상 {len(t)}프레임 중 {valid.sum()}회 측정',fontsize=10)
     for ax,values,labels in ((axes[0],xyz,('ΔX','ΔY','ΔZ')),
-                             (axes[2],data[:,6:9],('롤','피치','요'))):
+                             (axes[2],RotationReadout().series(data[:,6:9]),('롤','피치','요'))):
         for y,label,color in zip(values.T,labels,('#b94439','#177153','#306eac')):
             ax.plot(t,y,'.-',markersize=3,linewidth=1.2,label=label,color=color)
         ax.legend(loc='upper right',ncol=3)

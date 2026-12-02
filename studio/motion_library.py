@@ -8,6 +8,7 @@ from pathlib import Path
 
 import cv2
 from rig.common import load_json, write_json
+from rig.rotation_angles import RotationReadout
 
 
 def number(row, field):
@@ -91,6 +92,7 @@ class MotionLibrary:
     def samples(self, key):
         take, folder, _ = self.entry(key)
         rows = []
+        readout = RotationReadout()
         with (folder / 'motion_pose.csv').open(encoding='utf-8-sig', newline='') as src:
             reader = csv.DictReader(src)
             slots = [1, 2, 3] if 'camera3_frame' in (reader.fieldnames or []) else [1, 2]
@@ -105,7 +107,7 @@ class MotionLibrary:
                                  frame3=number(row, 'camera3_frame'), center=vector(row, 'center'),
                                  heading=number(row, 'table_yaw_deg'),
                                  used_slots=None if mask is None else [s for s in slots if int(mask) & (1 << (s-1))],
-                                 rotation=rotation if None not in rotation else None))
+                                 rotation=readout.update(rotation) if None not in rotation else None))
         camera_times = []
         for slot in slots:
             path = take / f'camera_{slot}_timestamps.csv'
@@ -123,7 +125,9 @@ class MotionLibrary:
         result = folder / 'motion_replay.mp4'
         with (folder / 'motion_pose.csv').open(encoding='utf-8-sig', newline='') as src:
             slots = (1, 2, 3) if 'camera3_frame' in next(csv.reader(src), []) else (1, 2)
-        inputs = [Path(__file__).resolve().parents[1] / 'tools' / 'motion_replay.py', folder / 'motion_pose.csv', take / 'session.json',
+        project = Path(__file__).resolve().parents[1]
+        inputs = [project / 'tools' / 'motion_replay.py', project / 'rig' / 'rotation_angles.py',
+                  folder / 'motion_pose.csv', take / 'session.json',
                   *(take / f'camera_{i}{suffix}' for i in slots for suffix in ('.avi', '_timestamps.csv'))]
         with self.lock:
             state = self.jobs.get(key)

@@ -4,7 +4,7 @@ from unittest.mock import patch
 import cv2
 import numpy as np
 
-from pose.fusion import EDGES, Pose, visible
+from pose.fusion import EDGES, SIGNS, Pose, visible
 from rig.box_motion import TrackingGap
 from rig.frame_detector import FrameDetector, SCALE, protrudes_into_background
 from rig.frame_motion import FrameMotion, SYMMETRIES
@@ -59,6 +59,55 @@ class FrameMotionTests(unittest.TestCase):
         self.assertIsNotNone(angles)
         self.assertGreater(np.linalg.norm(angles), 1)
         self.assertLess(np.linalg.norm(angles), 8)
+
+    def test_tilted_textured_box_remains_measurable_without_a_closed_outline(self):
+        from rig.surface_pose import surface_fit
+        geo = self.motion.detector.geometry
+        half = self.motion.detector.sizes/2
+        def render(rotation, center):
+            images = []
+            pose = Pose(rotation, center)
+            for i,cam in enumerate(geo.views):
+                frame = np.full((600,800,3), 220, np.uint8)
+                uv = geo.pixels(pose,i)
+                eye = rotation.T @ (cam.center-center)
+                for axis in range(3):
+                    side = np.sign(eye[axis])
+                    if abs(eye[axis]) <= half[axis]:
+                        continue
+                    corners = uv[SIGNS[:,axis] == side]
+                    cv2.fillConvexPoly(frame, cv2.convexHull(np.int32(np.rint(corners))), (18+axis*14,)*3)
+                    points = []
+                    for a in (-.55,0,.55):
+                        for b in (-.6,-.1,.45):
+                            local = np.roll([side,a,b],axis)*half
+                            points.append(rotation@local+center)
+                    pixels = cv2.projectPoints(np.array(points),cv2.Rodrigues(cam.rotation)[0],
+                                               -cam.rotation@cam.center,cam.intrinsic,geo.dist[i])[0]
+                    for pixel in pixels.reshape(-1,2):
+                        cv2.circle(frame,tuple(np.int32(pixel.round())),2,(78,)*3,-1)
+                images.append(frame)
+            return images
+
+        self.motion.measure(render(self.rotation, self.center), 1_000_000_000)
+        initial = self.motion.rotation_origin.rotation
+        with patch.object(self.motion.detector, 'detect', side_effect=TrackingGap('no closed outline')):
+            for step in range(1,10):
+                turn = cv2.Rodrigues(np.float64([np.deg2rad(3*step),0,0]))[0]
+                movement = np.array([.0008*step,0,0])
+                frames = render(turn @ self.rotation, self.center+movement)
+                _, delta, angles = self.motion.measure(frames, 1_000_000_000+step*50_000_000)
+                self.assertEqual(self.motion.source, 'surface')
+                self.assertIsNotNone(angles)
+                error = self.motion.last.rotation.T @ turn @ initial
+                self.assertLess(np.rad2deg(np.arccos(np.clip((np.trace(error)-1)/2,-1,1))), 6)
+                np.testing.assert_allclose(delta, movement*1000, atol=4)
+        # Matches on the previous frames alone cannot authorize a new pose
+        # when the current images contain no cuboid edges.
+        blank = np.full_like(frames[0], 55)
+        prepared = {i:self.motion.detector.prepare(blank) for i in self.motion.anchors}
+        stamps = {i:t.stamp for i,t in self.motion.anchors.items()}
+        self.assertIsNone(surface_fit(self.motion.detector,self.motion.pairs,prepared,self.motion.anchors,stamps))
 
     def test_coloured_occluder_touching_black_box_keeps_its_outline(self):
         image = np.full((400,500,3), 215, np.uint8)

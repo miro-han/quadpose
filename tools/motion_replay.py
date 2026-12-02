@@ -16,6 +16,7 @@ from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
 
 from rig.common import load_json
+from rig.rotation_angles import RotationReadout
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -60,6 +61,7 @@ class Plots:
         self.time = data['time_s']
         xyz = np.column_stack([data['delta_'+k+'_mm'] for k in 'xyz'])
         rpy = np.column_stack([data[k+'_deg'] for k in ('roll','pitch','yaw')])
+        rpy = RotationReadout().series(rpy)
         groups = [('상자 중심 변위 (mm)',xyz,['X','Y','Z']),
                   ('원점에서의 거리 (mm)',np.linalg.norm(xyz,axis=1)[:,None],['거리']),
                   ('처음 상자 축 기준 회전 (°)',rpy,['롤','피치','요'])]
