@@ -82,11 +82,12 @@ def synchronized_views(workers, consumed, now, max_skew_ns=40_000_000):
     return _select_views(workers, consumed, now, max_skew_ns, max_skew_ns)[0]
 
 
-def tracking_view_sets(workers, consumed, now, last_stamp=0):
+def tracking_view_sets(workers, consumed, now, last_stamp=0, *, max_skew_ns=40_000_000):
     # All participating timestamps move forward, including across a change
     # of the reference camera. Allow the third camera one sync window to arrive.
     after = {slot: max(consumed.get(slot, 0), last_stamp) for slot in workers}
-    full = synchronized_views(workers, after, now)
+    target = min(40_000_000, max_skew_ns)
+    full, _ = _select_views(workers, after, now, target, max_skew_ns)
     if full:
         return [full]
     pairs = []
@@ -94,7 +95,7 @@ def tracking_view_sets(workers, consumed, now, last_stamp=0):
         remaining = [w.snapshot()[2] for s,w in workers.items() if s not in ids]
         cutoff = now-40_000_000 if any(now-t <= 80_000_000 for t in remaining) else None
         pair, _ = _select_views({i: workers[i] for i in ids}, after, now,
-                                40_000_000, 40_000_000, subset=True, oldest_before=cutoff)
+                                target, max_skew_ns, subset=True, oldest_before=cutoff)
         if pair:
             stamps = [v.data[2] for v in pair.values()]
             pairs.append((min(stamps), max(stamps)-min(stamps), pair))
