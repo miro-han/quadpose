@@ -2,7 +2,6 @@
 import cv2
 import numpy as np
 
-from pose.fusion import Pose
 from rig.frame_detector import FrameDetector, SCALE, protrudes_into_background
 from rig.frame_motion import CornerTracks
 from rig.silhouette_pose import fit_edges, observed_edges
@@ -68,7 +67,7 @@ class CameraTracker:
             return None
         ids = inliers.ravel()
         rv, tv = cv2.solvePnPRefineLM(track.local[ids], pixels[ids], cam.intrinsic, distortion, rv, tv)
-        pose = Pose(cam.rotation.T @ cv2.Rodrigues(rv)[0], cam.center + cam.rotation.T @ tv.ravel())
+        pose = cam.pose_to_world(cv2.Rodrigues(rv)[0], tv)
         if point_residuals(self.detector, pose, 0, track) is None:
             return None
         fit = fit_edges(self.detector, pose, [grad], SCALE)

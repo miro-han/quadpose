@@ -70,9 +70,10 @@ class FusionTests(unittest.TestCase):
     def test_independent_labelled_starts_share_object_and_world_axes(self):
         k = np.float64([[760,0,400],[0,760,300],[0,0,1]])
         engine = AsyncPose(dict(size=[800,600], K=[k]*3, D=[np.zeros(5)]*3,
-                                R=np.eye(3), t=[-.12,0,0], third=dict(R=np.eye(3),t=[.1,-.035,0])),
-                           anchors={1:{},3:{}})
-        for s, turn, x in ((1,.1,.04),(3,.8,-.07)):
+                                R=cv2.Rodrigues(np.array([.04,.13,-.03]))[0], t=[-.12,0,0],
+                                third=dict(R=cv2.Rodrigues(np.array([-.06,-.15,.05]))[0],t=[.1,-.035,0])),
+                           anchors={2:{},3:{}})
+        for s, turn, x in ((2,.1,.04),(3,.8,-.07)):
             pose = Pose(cv2.Rodrigues(np.array([turn,.2,-.03]))[0],np.array([x,0,.68]))
             geo = engine.cameras[s].detector.geometry
             pixels = geo.pixels(pose,0)

@@ -143,7 +143,7 @@ def replay(args):
         if args.csv:
             writer = csv.writer(stack.enter_context(args.csv.open('x', newline='', encoding='utf8')))
             fields = ['time_s','slots','x_mm','y_mm','z_mm','rx_deg','ry_deg','rz_deg']
-            writer.writerow(['tick_s']+[p+'_'+f for p in ('fusion','studio') for f in fields])
+            writer.writerow(['tick_s']+[p+'_'+f for p in ('fusion','studio') for f in fields]+['pose_frame_slot'])
         streams = [arrivals(folder,s,times[s],first,last,args.stride,args.phase[s-1],stack,
                             (anchors or {}).get(s), round(args.warmup*1e9)) for s in slots]
         events = heapq.merge(*streams, key=lambda e:e[:2])
@@ -181,8 +181,8 @@ def replay(args):
                     distance.append(1000*np.linalg.norm(result.pose.translation-studio.pose.translation))
                     rotation.append(angle(result.pose.rotation,studio.pose.rotation))
             if writer:
-                writer.writerow([(tick-origin)/1e9]+columns(result,origin)+columns(studio,origin))
-    return dict(outputs=dict(outputs), camera=counts, fusion_slots=dict(pairs),
+                writer.writerow([(tick-origin)/1e9]+columns(result,origin)+columns(studio,origin)+[1])
+    return dict(pose_frame_slot=1, outputs=dict(outputs), camera=counts, fusion_slots=dict(pairs),
                 initial_pair=engine.seed_slots, initialized=sorted(engine.initialized),
                 studio_positions=control.positions if control else None, longest_empty_ticks=longest,
                 output_age_ms_p50_p95=stats(latency), camera_compute_ms_p50_p95=stats(timing),

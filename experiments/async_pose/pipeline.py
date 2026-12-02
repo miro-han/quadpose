@@ -4,7 +4,6 @@ from itertools import combinations
 import cv2
 import numpy as np
 
-from pose.fusion import Pose
 from rig.box_motion import TrackingGap
 from rig.frame_motion import FrameMotion
 
@@ -46,7 +45,7 @@ class AsyncPose:
         projected = cv2.projectPoints(xyz, rotation, translation, cam.intrinsic, dist)[0].reshape(-1, 2)
         if np.min((xyz @ r.T + translation.ravel())[:,2]) <= 0 or np.max(np.linalg.norm(projected-pixels, axis=1)) > 5:
             raise ValueError(f'labelled corners fail reprojection on CAM {slot}')
-        return Pose(cam.rotation.T @ r, cam.center + cam.rotation.T @ translation.ravel())
+        return cam.pose_to_world(r, translation)
 
     def initialize(self, slot, index, frame, stamp):
         if self.anchors is not None:
