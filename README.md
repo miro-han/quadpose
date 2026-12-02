@@ -1,84 +1,73 @@
 # Computer Vision Term Project - Team 7: RGB 카메라로 상자의 자세 추적하기
 
-움직이는 물체의 자세를 추적하는 솔루션 중 Optitrack이 있다. Optitrack은 매우 정확하지만 비용이 비싸다는 단점이 있다. 일반적인 RGB카메라를 여러 대 이용하여 움직이는 물체의 자세를 얼마나 정확하게 측정할 수 있을까? 본 프로젝트에서는 알려진 치수의 직육면체를 영상에 투영해 코너와 모서리에 물리 ID를 붙이고, 여러 시점에서 관측에 맞는 하나의 6DoF 자세를 추정한다.
+QuadPose는 여러 RGB 카메라로 손에 든 상자의 3차원 위치와 회전(6DoF)을 추정한다. 치수를 아는 상자의 꼭짓점 8개와 모서리 12개를 각 영상에 투영하고, 실제로 보이는 선분에 가장 잘 맞는 자세를 구한다. 한 카메라에서 손이 모서리를 가릴 때 다른 시점이 얼마나 도움이 되는지가 프로젝트의 연구 질문이다. [프로젝트 개요](docs/guide/01_PROJECT_OVERVIEW.md) · [시스템 구조](docs/guide/03_SYSTEM_ARCHITECTURE.md)
 
----
+## 구현 현황
 
-## 빠른 시작 (Quick Start)
+- **기존 기반 (`0c514ee`)** — 카메라 보정·점멸 동기화, Canny 경계·LSD 선분·SAM 2.1 마스크 추출, 여러 시점의 관측을 하나의 자세에 맞추는 코드를 갖췄다. 합성 벤치마크에서 시점 간 교차 검증은 전체 시점을 한꺼번에 사용한 방법보다 잘못 채택한 자세가 적었고, 측정을 보류한 프레임은 많았다. [영상 처리](docs/guide/05_IMAGE_PROCESSING.md) · [실험 결과와 판정 기준](docs/guide/10_EXPERIMENTAL_RESULTS.md)
+- **이번 작업 (`0c514ee` → `79d2942`)** — 기존 자세 추정기를 두 카메라 통합 UI에 연결했다. 체커보드 보정부터 상자의 실시간 이동·회전 측정, 원본 영상과 그래프의 MP4 재생까지 이어진다. 점멸로 정렬한 4대 녹화 세션은 별도 도구로 3D 궤적을 재생하고 카메라 조합별 결과를 비교할 수 있다. [커밋별 변경 내역](docs/guide/14_DEVELOPMENT_HISTORY.md) · [오프라인 3D 재생](docs/MULTIVIEW_TRACKING_KO.md)
 
-### 체커보드 영상 한 번으로 보정하고 상자 이동 측정하기
+## 프로젝트 로드맵
 
-**촬영 영상과 그래프를 함께 재생하려면** [05_Motion_Replay.cmd](05_Motion_Replay.cmd)를 열고 촬영 폴더의 `motion_pose.csv`를 선택한다. 두 원본 영상과 프레임별 측정값을 수신 시각에 맞춰 `motion_replay.mp4`로 저장하고 재생한다. 다음부터는 MP4를 더블클릭하면 된다. 재분석한 회전 데이터는 해당 재분석 폴더의 CSV를 선택한다. 자세를 측정하지 못한 시점은 그래프에 빈 구간으로 남는다. 새 PC에서 재생 파일을 생성할 때는 프로젝트의 `replay` 추가 의존성을 설치한다.
+- [x] **자세 추정 기반** — 상자 모델과 영상 모서리를 대응시키고 합성 데이터로 다중 시점 자세 추정·복구를 평가한다.
+- [x] **두 카메라 실험 도구** — 보정, 이동·회전 추적, 자세 CSV·그래프 저장, 동기화 MP4 재생을 연결한다.
+- [x] **카메라 조합 비교 도구** — 같은 녹화 관측으로 고정 1대, 고정 3대 네 조합, 가용 시점 전체와 교차 검증 결과를 비교한다.
+- [ ] **실물 정확도 검증** — 보드와 상자의 치수를 재고 허용 오차를 정한다. 자로 표시한 거리와 눈금 회전판을 기준으로 변위, ±90° 회전의 부호, 한 바퀴 판정을 확인한다.
+- [ ] **가림과 시간 검증** — 손 가림 뒤 잘못된 자세와 복구 시간을 기록한다. 공통 점멸로 노출 시차를 측정하고, 결측 프레임이 CSV·영상·그래프에서 일치하는지 대조한다. [현장 검토 목록](docs/guide/15_PHYSICAL_VALIDATION.md)
+- [ ] **실촬영 1·3·4대 비교** — 동일 세션과 독립 지그 정답으로 조합별 위치·회전 오차, 유효 측정률과 오답률을 비교한다.
+- [ ] **네 카메라 실시간 추적** — GPU 분할을 통합하고 실제 입력에서 측정 빈도와 표시 지연(p95)을 확인한다.
+- [ ] **L자 강체 확장** — 예제 메시의 오목한 모서리까지 가시성을 계산하고, 실물의 투영·자세·복구 결과를 검증한다. [다중 카메라와 강체 확장 계획](docs/NEXT_MULTICAMERA_KO.md)
 
-**책상 위 90° 회전 측정.** 100×100 mm 앞면을 수직으로 세우고, 1번 화면에서 왼쪽 위 → 오른쪽 위 → 오른쪽 아래 → 왼쪽 아래 순으로 지정한다. 첫 자세에서 1→4의 반대 방향을 책상의 위쪽으로 가정하고, 1→2 모서리의 수평 투영 방향이 얼마나 바뀌었는지 표시한다. 위에서 보아 반시계방향이 양수이고 범위는 ±180°다. UI의 **책상 요**와 결과 그래프의 마지막 패널, CSV의 `table_yaw_deg`가 같은 값이다. 독립적인 수평면 측정은 수행하지 않으므로 처음 상자를 기울여 놓으면 기준축도 기울어진다. 기존 롤·피치·요 세 값은 처음 상자 축 기준이다.
+## 빠른 시작 (Windows, Python 3.10+)
 
-**이동 실험을 저장할 때** [통합 UI](01_Camera_Recorder.cmd)에서 면을 지정하고 녹색 모서리가 뜨면 상단의 **이동 녹화 시작**을 누른다. 두 카메라의 원본 영상과 그동안 계산한 자세를 함께 기록한다. 실험이 끝나면 **녹화 중단 · 그래프 보기**를 누른다. 전체 녹화 시간의 그래프가 자동으로 열리며, **최근 결과 그래프**로 다시 볼 수 있다. 영상, 프레임 시각, 자세 CSV, 결과 PNG는 `outputs/motion_takes/촬영시각_식별자`에 있다. 과거 촬영은 [결과 열기](04_Motion_Results.cmd)에서 해당 폴더의 `motion_result.png` 또는 `session.json`을 선택한다.
+처음 사용하는 PC에서는 `Setup_Project.cmd`를 실행한다. 결과 그래프와 MP4를 만들려면 프로젝트 루트의 PowerShell에서 재생용 의존성도 설치한다. [환경 설치](Setup_Project.cmd)
 
-1. [QuadPose 단일 화면](01_Camera_Recorder.cmd)을 열고 **영상 보정 시작**을 누른다. 포트를 바꾸면 **현재 연결로 영상 보정 시작**이 표시된다. 누르면 이전 세션을 보관한다. 카메라는 고정하고 한 칸 25 mm, 내부 교점 8×6의 체커보드 전체가 보이도록 한다.
-2. 판을 화면 중앙과 가장자리로 천천히 옮기고 거리와 좌우·앞뒤 기울기를 바꾼다. 두 영상의 수신 시각 차가 35 ms 이하인 관측에서 선명하고 서로 다른 자세를 자동 선택한다. 동시 수신이 끊기면 화면의 고정 안내에 따라 한 자세로 멈춘다. 이때 1번→2번→1번 순서로 판 위치를 다시 확인한 뒤 다음 자세로 넘어간다.
-3. 12쌍부터 저장한 카메라별 영상을 다시 읽어 교점을 추출한다. 일반 체커보드의 교점 순서는 여러 자세에서 일관된 카메라 간 변환으로 정한다. 6번째마다 학습에서 제외하고 독립 투영 오차를 검사한다. 검증을 통과하면 같은 창에서 상자 측정을 시작한다. 자세가 부족하면 화면 안내에 맞춰 추가 촬영한다.
-4. 1번 화면에서 100×100×50 mm 상자의 **100×100 mm 면** 네 꼭짓점을 둘레 순서로 클릭한다. 기본 모드에서는 두 카메라의 수신 시각이 40 ms 이내인 쌍을 골라, 예측한 상자 주변에서 OpenCV LSD로 찾은 선분에 직육면체 모델을 맞춘다. 오른쪽에는 두 영상이 지지하는 3D 자세가 뜬다. 녹색은 한 곳 이상의 영상에서 확인한 모서리, 점선은 모델 형상, 파란 경로는 상자 중심의 이동이다. 어느 한 영상의 지지가 부족하면 마지막 자세를 표시하고 경로를 끊는다. **SAM2 + 두 영상 보기**를 누르면 두 영상에 SAM 2 윤곽과 선분을 함께 사용한다.
-
-카메라별 AVI와 프레임 시각 CSV는 `outputs/pair_calibration/videos`에, 선택 사진과 결과는 `outputs/pair_calibration`에 저장된다. 영상에서 해당 프레임을 복원할 수 없으면 같은 시각의 무손실 사진을 사용하며 결과의 `calibration_sources`에 수를 기록한다. [팀 영상 선택·복원](capture/calibration_video.py) · [팀 스테레오 보정](rig/box_pair.py) · [OpenCV 교점 검출·스테레오 보정](https://docs.opencv.org/4.x/d9/d0c/group__calib3d.html)
-
-실시간 추적의 모서리 대응, 자세 검증과 3D 표시는 팀 코드에서 담당한다. 선분 검출과 평면 초기 자세는 OpenCV를 사용하고, 마스크를 쓰는 모드에서는 Meta의 SAM 2를 사용한다. [팀의 두 영상 관측](rig/live_cuboid.py) · [자세 최적화](pose/refinement.py) · [3D 표시](capture/wireframe.py) · [OpenCV LSD](https://docs.opencv.org/4.x/db/d73/classcv_1_1LineSegmentDetector.html) · [OpenCV PnP](https://docs.opencv.org/4.x/d5/d1f/calib3d_solvePnP.html) · [SAM 2 사용 버전](models/sam2_source.json). 기존 4분할 녹화와 수동 엣지 미리보기는 [녹화기](capture/Start_Camera_UI.cmd)에서 실행한다.
-
-**좌표 읽기.** 처음 검증된 상자 중심이 화면상 이동 원점이다. ΔXYZ는 그 중심에서 현재 중심까지의 벡터를 1번 카메라 축으로 표시한 mm 값이다. +X는 영상 오른쪽, +Y는 아래, +Z는 렌즈에서 멀어지는 방향이다. 롤·피치·요의 기준은 처음 상자 자세다. 선택한 면에서 첫 점→둘째 점이 물체 +X, 첫 점→넷째 점이 +Y이고 +Z는 오른손 법칙으로 정한다. 상대 회전은 `R₀ᵀ R = Rz(요) Ry(피치) Rx(롤)`이다. 바닥에 놓고 돌릴 때 변하는 각도는 처음에 어느 면을 골랐는지에 따라 달라진다. 대칭인 상자는 추적이 끊긴 사이 90° 돌아가도 다시 같은 모양이 될 수 있다.
-
-**검증 실험.** 프로젝트 폴더에서 `.\.venv\Scripts\python.exe -m tools.validate_edge_motion`을 실행하면 저장된 카메라 보정값으로 정답 궤적을 두 영상에 투영하고 화면과 동일한 선분 추적기를 실행한다. 처음에만 투영한 네 꼭짓점을 제공하며, 선분 끝점에는 표준편차 0.55 px의 난수를 더한다. 49프레임 중 한쪽을 비운 1프레임은 측정 보류 여부를 검사한다. 위치 오차는 첫 자세 대비 중심 변위의 거리이고 회전 오차는 정답과 추정 상대 회전 사이의 각도이다. 두 RMSE는 측정에 성공한 프레임을 대상으로 한다. 실제 정확도는 자로 표시한 거리나 눈금 회전판처럼 별도로 측정한 값과 비교한다. [팀의 검증 스크립트](tools/validate_edge_motion.py) · [최근 실험 그래프](outputs/edge_virtual_check/motion.png)
-
-이 로컬 브랜치에서 세 카메라 이상으로 상자의 이동과 회전을 재생하려면 [3D 재생 예제와 실촬영 입력 안내](docs/MULTIVIEW_TRACKING_KO.md)를 참고한다.
-
-다음 촬영의 배치, 동일 세션에서의 1·3·4대 비교 명령, GPU 실시간화와 L자 강체 확장 순서는 [다중 카메라 실험 계획](docs/NEXT_MULTICAMERA_KO.md)에 있다.
-
-### 1. 환경 설치 (Windows, Python 3.10+)
-처음 받은 PC에서는 루트의 [Setup_Project.cmd](Setup_Project.cmd)를 실행하거나, 기존 `.venv`에 패키지를 editable 모드로 설치한다:
 ```powershell
-.\.venv\Scripts\python.exe -m pip install -e . -r capture\requirements.txt -r perception\segmentation\requirements.txt
-.\.venv\Scripts\python.exe -m perception.segmentation.setup_sam2
+.\.venv\Scripts\python.exe -m pip install -e ".[replay]"
 ```
 
-### 2. 전체 단위 테스트 실행
+1. **보정** — 두 카메라를 고정하고 통합 UI에서 **영상 보정 시작**을 누른다. 한 칸 25 mm, 내부 교점 8×6인 체커보드를 거리와 기울기를 바꿔 보여 준다. 서로 다른 자세 12쌍 이상을 모으면 보정과 검증을 진행한다. [통합 UI](01_Camera_Recorder.cmd) · [보정 기준](docs/guide/04_CAMERA_GEOMETRY.md)
+2. **측정·녹화** — 100×100×50 mm 상자의 정사각형 앞면을 수직으로 세운다. 1번 영상에서 왼쪽 위부터 시계 방향으로 네 꼭짓점을 클릭한다. 녹색 모서리가 보이면 **이동 녹화 시작**, 마칠 때 **녹화 중단 · 그래프 보기**를 누른다. 변위는 첫 유효 자세의 중심을 원점으로 삼아 1번 카메라 축 기준 mm로 표시한다. [촬영 절차](docs/guide/13_IMPLEMENTATION_GUIDE.md)
+3. **결과·재생** — `outputs/motion_takes/<촬영 폴더>/`에 두 원본 AVI, 프레임 시각, `motion_pose.csv`, `motion_result.png`가 저장된다. 결과 열기에서 그래프를 다시 보거나, 재생기에서 자세 CSV를 선택해 두 영상과 그래프를 담은 `motion_replay.mp4`를 만든다. 측정을 보류한 구간은 그래프에 비워 둔다. [그래프 열기](04_Motion_Results.cmd) · [MP4 재생](05_Motion_Replay.cmd)
+
+기존 4분할 녹화기에서는 카메라별로 선분을 미리 볼 수 있다. 녹화 영상에서 물체를 지정해 SAM 2.1로 분할하려면 물체 추적기를 연다. [4분할 녹화기](capture/Start_Camera_UI.cmd) · [SAM 2.1 물체 추적기](02_Object_Tracking.cmd)
+
+### 테스트와 CLI
+
 ```powershell
+# 전체 단위 테스트
 .\.venv\Scripts\python.exe -B -m unittest discover -s . -p "test_*.py" -v
-```
 
-### 3. GUI 실행기 (더블클릭 또는 터미널)
-- **보정과 상자 이동 측정** [01_Camera_Recorder.cmd](01_Camera_Recorder.cmd)
-- **SAM 2.1 물체 추적기**: [02_Object_Tracking.cmd](02_Object_Tracking.cmd)
+# 저장된 두 카메라 보정값으로 합성 궤적과 측정 보류 검증
+.\.venv\Scripts\python.exe -m tools.validate_edge_motion
 
-### 4. 주요 CLI 모듈 실행 예시
-```powershell
-# 실영상 단일 프레임 관측 추출 및 자세 적합 데모
-.\.venv\Scripts\python.exe -m perception.observations.demo_single
+# 인계본의 원본 영상·SAM·LSD 결과로 단일 프레임 분석 (새 출력 폴더 지정)
+.\.venv\Scripts\python.exe -m perception.observations.demo_single --output outputs/single_frame_demo
 
-# 보정·동기화 CLI 도움말 (인계 영역)
+# 리그 보정·점멸 동기화 도움말과 자세 추정 벤치마크 예제
 .\.venv\Scripts\python.exe -m rig.calibrate --help
 .\.venv\Scripts\python.exe -m rig.synchronize --help
-
-# 자세 추정 벤치마크 (smoke 실행)
 .\.venv\Scripts\python.exe -m evaluation.pose_benchmark.benchmark --suite selection --smoke --output outputs/smoke_selection
 ```
-
----
 
 ## 디렉터리 구조
 
 | 폴더 | 역할 | 담당 / 비고 |
 | :--- | :--- | :--- |
-| [capture/](capture/) | 다중 카메라 녹화 UI, 수신 스레드, AVI/CSV 기록 | **인계 영역** (촬영·장치 검증) |
-| [rig/](rig/) | 카메라 내부/외부 보정, 점멸 시간 동기화, 프레임 추출, 마운트 검증 | **인계 영역** (캘리브레이션·동기화) |
+| [capture/](capture/) | 두 카메라 통합 UI, 4분할 녹화기, 프레임 수신과 AVI/CSV 기록 | 촬영·장치 검증 |
+| [rig/](rig/) | 카메라 내부·외부 보정, 점멸 동기화, 두 영상의 상자 자세 추적 | 카메라 배치·기하 검증 |
 | [perception/](perception/) | Canny/LSD 에지(`edges/`), SAM 2.1 분할(`segmentation/`), 관측 어댑터(`observations/`) | 영상 관측 파이프라인 |
 | [pose/](pose/) | 6DoF 다중 시점 융합(`fusion.py`), 3-뷰 가설(`hypotheses.py`), 재추정(`refinement.py`), 복구(`recovery.py`) | 핵심 자세 추정 코어 |
 | [evaluation/](evaluation/) | 배치 가시성/자세 평가, 동일 모서리 검증, 독립 벤치마크(`pose_benchmark/`), 자원 제한 실행기 | 실험·재현·감사 |
 | [experiments/](experiments/) | 초기 PoC(`fusion/`, `mount_occlusion/`) 및 중단된 AMD 실험(`amd/`) | 참고/보관 |
-| [tools/](tools/) | 회귀 테스트(`run_handoff_regression.py`), SAM 벤치마크, 패키징 스크립트 | 유틸리티 |
+| [tools/](tools/) | 결과 그래프·동기화 MP4, 오프라인 3D 재생, 카메라 조합 비교, 회귀 테스트 | 결과 분석·재현 |
 | [docs/](docs/) | [기술 가이드](docs/guide/INDEX.md), [환경 보고서](docs/ENVIRONMENT_REPORT.md), [과거 단계별 기록](docs/archive/) | 문서 일체 |
 
 ---
 
 ## 문서 안내
 
+- **두 카메라 측정값을 읽을 때** — XYZ 변위는 1번 카메라 축으로, 롤·피치·요는 첫 상자 자세를 기준으로 표시한다. 책상 위에서 돌린 각도는 `table_yaw_deg`로 확인한다. 현장 가이드에는 실제 촬영에서 자세가 비었던 세 프레임과 원본 영상 대조 방법이 있다. [좌표·각도 정의](docs/guide/04_CAMERA_GEOMETRY.md) · [촬영 예와 검토 항목](docs/guide/15_PHYSICAL_VALIDATION.md)
 - **처음 프로젝트를 이해하려면**: [팀 요약과 요구사항](docs/guide/01_PROJECT_OVERVIEW.md) → [기술 가이드 목차](docs/guide/INDEX.md) → [시스템 구조](docs/guide/03_SYSTEM_ARCHITECTURE.md)
 - **카메라 녹화·보정·실물 검증을 맡았다면**: [실물 검증 순서](docs/guide/15_PHYSICAL_VALIDATION.md) · [카메라 녹화 안내](capture/README.txt) · [보정·동기화 도구](rig/README.md) · [마운트 검증 절차](rig/MOUNT_VALIDATION.md)
 - **자세 추정 알고리즘·결과를 보려면**: [관측 어댑터](perception/observations/README.md) · [6DoF 융합](pose/README.md) · [알고리즘 설계](evaluation/pose_benchmark/ALGORITHM_DESIGN.md) · [단계별 효과](evaluation/pose_benchmark/ABLATION_STUDY.md) · [실패 사례](evaluation/pose_benchmark/FAILURE_ANALYSIS.md)

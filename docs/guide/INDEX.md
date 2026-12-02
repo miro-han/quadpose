@@ -6,6 +6,8 @@
 
 | 읽는 목적 | 권장 경로 |
 |---|---|
+| 두 카메라로 상자를 측정하거나 결과를 검토할 때 | [촬영·그래프·재생](13_IMPLEMENTATION_GUIDE.md) → [변위와 책상 요 읽기](04_CAMERA_GEOMETRY.md) → [사람이 검토할 항목과 촬영 예](15_PHYSICAL_VALIDATION.md) |
+| 최초 복제본과 구현을 비교할 때 | [기준 커밋과 변경 내역](14_DEVELOPMENT_HISTORY.md) · [다중 시점 3D 재생](../MULTIVIEW_TRACKING_KO.md) |
 | Quick Overview · 회의 전에 | [팀 요약과 요구사항](01_PROJECT_OVERVIEW.md) → [시스템 그림](03_SYSTEM_ARCHITECTURE.md) → [실험 해석](10_EXPERIMENTAL_RESULTS.md) → [현장 검증](15_PHYSICAL_VALIDATION.md) |
 | Mathematical Study · 수식을 설명하려면 | [좌표와 보정](04_CAMERA_GEOMETRY.md) → [대응과 삼각측량](06_FEATURE_CORRESPONDENCE.md) → [강체 적합](07_POSE_ESTIMATION.md) → [부분집합 평가](08_MULTI_VIEW_FUSION.md) |
 | Implementation & Reproduction · 실험을 인수하면 | [입력 영상](05_IMAGE_PROCESSING.md) → [실행 순서](13_IMPLEMENTATION_GUIDE.md) → [IV 설계](../../evaluation/pose_benchmark/ALGORITHM_DESIGN.md) → [원시 결과로 가는 길](../../evaluation/pose_benchmark/ABLATION_STUDY.md) → [성능 계측](11_REALTIME_PERFORMANCE.md) |
