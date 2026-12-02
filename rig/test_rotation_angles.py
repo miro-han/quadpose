@@ -3,7 +3,7 @@ import unittest
 import cv2
 import numpy as np
 
-from rig.rotation_angles import RotationReadout, camera1_motion_rpy, relative_rpy
+from rig.rotation_angles import RotationReadout, camera1_motion_rpy, camera1_rotation_vector, relative_rpy
 
 
 def matrix(angles):
@@ -12,6 +12,20 @@ def matrix(angles):
 
 
 class RotationAngleTests(unittest.TestCase):
+    def test_external_x_after_vertical_pitch_uses_fixed_camera_axes(self):
+        for pitch in (-90, -89.99, 90):
+            start = matrix([0., pitch, 0.]) @ matrix([23., -37., 16.])
+            for angle in (-40, 0, 24.7, 130):
+                current = matrix([angle, 0., 0.]) @ start
+                np.testing.assert_allclose(camera1_rotation_vector(start, current),
+                                           [angle, 0., 0.], atol=1e-7)
+
+    def test_near_pole_crossing_old_yaw_threshold_keeps_display_continuous(self):
+        display = RotationReadout()
+        display.update([0., 0., 0.])
+        shown = np.array([display.update([a, -86., -a]) for a in range(106)])
+        self.assertLess(np.abs(np.diff(shown[:, 0])).max(), 1.01)
+
     def test_tilted_start_keeps_all_three_motion_axes_in_cam01(self):
         initial = matrix([28., -35., 44.])
         for delta in ([36,0,0], [0,-31,0], [0,0,52], [14,-26,18]):

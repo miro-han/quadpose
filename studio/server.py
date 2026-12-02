@@ -423,6 +423,9 @@ class StudioState:
             stereo = self.stereo
             if stereo is None:
                 raise ValueError("CAM 01·02·03에 서로 다른 카메라를 연결하세요.")
+            if action == "segment_reference":
+                stereo.start_rotation_segment()
+                return stereo.status()
             if self.group.recording:
                 raise ValueError("녹화를 마친 후 보정이나 추적 설정을 변경하세요.")
             if action == "freeze":
@@ -978,12 +981,13 @@ class StudioState:
             "camera.disconnect": lambda p: self.camera_disconnect(),
             "camera.status": lambda p: self.camera_status(),
             "motion.list": lambda p: self.motion.list(),
-            "motion.samples": lambda p: self.motion.samples(str(p.get("id", ""))),
+            "motion.samples": lambda p: self.motion.samples(str(p.get("id", "")), p.get("segment_start")),
             "motion.replay": lambda p: self.motion.build_replay(str(p.get("id", ""))),
             "motion.replay_status": lambda p: self.motion.replay_status(str(p.get("id", ""))),
             "stereo.calibrate": lambda p: self.stereo_action("calibrate", p),
             "stereo.autotrack": lambda p: self.stereo_action("autotrack", p),
             "stereo.rotation_reference": lambda p: self.stereo_action("rotation_reference", p),
+            "stereo.segment_reference": lambda p: self.stereo_action("segment_reference", p),
             "stereo.freeze": lambda p: self.stereo_action("freeze", p),
             "stereo.recognize": lambda p: self.stereo_action("recognize", p),
             "stereo.start": lambda p: self.stereo_action("start", p),

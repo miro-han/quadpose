@@ -20,7 +20,7 @@ from rig.common import load_json, write_json
 from rig.live_cuboid import CuboidMotion, table_heading
 from rig.face_recognition import front_faces
 from rig.frame_motion import FrameMotion
-from rig.rotation_angles import RotationReadout
+from rig.rotation_angles import RotationReadout, camera1_rotation_vector
 from rig.turn_counter import TurnCounter
 
 
@@ -74,6 +74,8 @@ class StereoSession:
         with self.lock:
             self.last_measurement_stamp = 0
             self.readout = RotationReadout()
+            self.segment_origin = None
+            self.segment_id = 0
             self.epoch += 1
             self.tracker = self.frozen = self.pose = None
             self.history.clear()
@@ -94,7 +96,7 @@ class StereoSession:
         with self.lock:
             return dict(phase=self.phase, message=self.message, samples=len(self.samples),
                         minimum=MIN_PAIRS, calibration_id=(self.rig or {}).get('calibration_id'),
-                        continuous_preview=True, pose_frame_slot=1,
+                        continuous_preview=True, pose_frame_slot=1, segment_readout=True,
                         frame_detection=True,
                         tracking_method='current_frame' if isinstance(self.tracker, FrameMotion) else None,
                         needs_rotation_reference=bool(getattr(self.tracker, 'needs_rotation_reference', False)),
@@ -207,7 +209,20 @@ class StereoSession:
                 raise ValueError('자동 추적 중에 회전 기준을 설정하세요.')
             self.tracker.reset_rotation()
             self.readout = RotationReadout()
+            self.segment_origin = None
+            self.segment_id += 1
+            self.pose = None
             self.counter = TurnCounter()
+
+    def start_rotation_segment(self):
+        with self.lock:
+            rotation = (self.pose or {}).get('object_to_cam1_rotation')
+            if (self.phase != 'tracking' or rotation is None or
+                    time.perf_counter_ns() - self.last_measurement_stamp > 350_000_000):
+                raise ValueError('현재 회전이 측정된 시점에서 구간을 시작하세요.')
+            self.segment_origin = np.array(rotation)
+            self.segment_id += 1
+            self.pose['segment_deg'] = [0., 0., 0.]
 
     def start(self, token, points, use_sam=False, source_slot=1):
         with self.lock:
@@ -244,21 +259,26 @@ class StereoSession:
             self.first_stamp = stamp
         seconds = (stamp - self.first_stamp) / 1e9
         heading = np.nan
+        segment = None
         if angles is None:
             self.counter.interrupt()
         else:
             reference = getattr(self.tracker, 'rotation_origin', self.tracker.origin)
+            if self.segment_origin is None:
+                self.segment_origin = reference.rotation.copy()
+            segment = camera1_rotation_vector(self.segment_origin, self.tracker.last.rotation).tolist()
             heading = table_heading(reference.rotation, self.tracker.last.rotation)
             self.counter.update(self.tracker.last.rotation, stamp)
         self.pose = dict(delta_mm=delta.tolist(), center_mm=(self.tracker.last.translation * 1000).tolist(),
                          object_to_cam1_rotation=None if angles is None else self.tracker.last.rotation.tolist(),
-                         time_s=seconds, rotation_deg=self.readout.update(angles),
+                         time_s=seconds, rotation_deg=self.readout.update(angles), segment_deg=segment,
                          measured_rotation_deg=None if angles is None else list(angles),
                          table_yaw_deg=float(heading) if np.isfinite(heading) else None,
                          turns=self.counter.completed, frame=views[first].data[1], frame_slot=first,
                          used_slots=sorted(views),
                          skew_ms=(max(v.data[2] for v in views.values()) - min(v.data[2] for v in views.values()))/1e6)
         self.history.append(dict(t=seconds, delta=self.pose['delta_mm'], rotation=self.pose['rotation_deg'],
+                                 segment=segment, segment_id=self.segment_id,
                                  heading=self.pose['table_yaw_deg'], used_slots=sorted(views)))
         self.message = f'{len(views)}개 시점에서 자세를 확인했습니다.'
         if isinstance(self.tracker, FrameMotion):
@@ -400,7 +420,7 @@ class StereoSession:
                             if self.epoch == epoch:
                                 self.measured(views, result)
                                 if self.take:
-                                    self.take.add_result(tracker, views, result)
+                                    self.take.add_result(tracker, views, result, self.pose['segment_deg'], self.segment_id)
                 else:
                     last_inspection = now
                     self.calibration_step(views, epoch)

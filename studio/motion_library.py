@@ -8,7 +8,7 @@ from pathlib import Path
 
 import cv2
 from rig.common import load_json, write_json
-from rig.rotation_angles import RotationReadout
+from rig.rotation_angles import RotationReadout, camera1_rotation_vector, rpy_matrix
 
 
 def number(row, field):
@@ -89,10 +89,13 @@ class MotionLibrary:
             raise ValueError('촬영 목록을 새로고침한 뒤 다시 선택하세요.')
         return entry
 
-    def samples(self, key):
+    def samples(self, key, segment_start=None):
         take, folder, _ = self.entry(key)
         rows = []
         readout = RotationReadout()
+        reference = None
+        if segment_start is not None and (not isinstance(segment_start, (int,float)) or not math.isfinite(segment_start)):
+            raise ValueError('유효한 구간 시작 시각을 선택하세요.')
         with (folder / 'motion_pose.csv').open(encoding='utf-8-sig', newline='') as src:
             reader = csv.DictReader(src)
             rotation_frame_slot = 1 if 'rotation_frame_slot' in (reader.fieldnames or []) else None
@@ -102,13 +105,29 @@ class MotionLibrary:
                 if t is None:
                     continue
                 rotation = [number(row, k) for k in ('roll_deg','pitch_deg','yaw_deg')]
+                segment = None
+                segment_id = number(row, 'segment_id')
+                if rotation_frame_slot == 1 and None not in rotation:
+                    if segment_start is None and segment_id is not None:
+                        values = [number(row, f'segment_{axis}_deg') for axis in 'xyz']
+                        segment = values if None not in values else None
+                    else:
+                        matrix = rpy_matrix(rotation)
+                        if reference is None and (segment_start is None or t == segment_start):
+                            reference = matrix
+                        if reference is not None:
+                            segment = camera1_rotation_vector(reference, matrix).tolist()
+                        segment_id = 0
                 mask = number(row, 'used_camera_mask')
                 rows.append(dict(t=t, frame1=number(row, 'camera1_frame'),
                                  frame2=number(row, 'camera2_frame'), delta=vector(row, 'delta'),
                                  frame3=number(row, 'camera3_frame'), center=vector(row, 'center'),
                                  heading=number(row, 'table_yaw_deg'),
                                  used_slots=None if mask is None else [s for s in slots if int(mask) & (1 << (s-1))],
-                                 rotation=readout.update(rotation) if None not in rotation else None))
+                                 rotation=readout.update(rotation) if None not in rotation else None,
+                                 segment=segment, segment_id=segment_id))
+        if segment_start is not None and reference is None:
+            raise ValueError('CAM 01 기준 회전이 측정된 시점을 선택하세요.')
         camera_times = []
         for slot in slots:
             path = take / f'camera_{slot}_timestamps.csv'

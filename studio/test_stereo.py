@@ -103,6 +103,14 @@ class StudioStereoTests(unittest.TestCase):
             self.wait_for(lambda: stamp in session.take.samples)
             self.assertEqual(session.status()['pose']['used_slots'], [2,3])
             self.assertEqual(session.status()['pose_frame_slot'], 1)
+            np.testing.assert_allclose(session.status()['pose']['segment_deg'], 0, atol=1e-7)
+            with session.lock, patch('studio.stereo.time.perf_counter_ns', return_value=stamp+100_000_000):
+                session.start_rotation_segment()
+                self.assertEqual(session.status()['phase'], 'tracking')
+                self.assertEqual(session.segment_id, 1)
+            with session.lock, patch('studio.stereo.time.perf_counter_ns', return_value=stamp+400_000_000):
+                with self.assertRaises(ValueError):
+                    session.start_rotation_segment()
             np.testing.assert_allclose(session.status()['pose']['object_to_cam1_rotation'], truth.rotation, atol=.08)
             self.assertEqual(session.preview().shape[1],1080)
         finally:
@@ -114,6 +122,8 @@ class StudioStereoTests(unittest.TestCase):
         self.assertEqual(payload['camera_times'][0], [])
         self.assertEqual(payload['rotation_frame_slot'], 1)
         row, = payload['rows']
+        self.assertEqual(row['segment_id'], 0)
+        np.testing.assert_allclose(row['segment'], 0, atol=1e-7)
         self.assertEqual((row['frame1'],row['frame2'],row['frame3']), (None,0,0))
         self.assertEqual(row['used_slots'], [2,3])
         np.testing.assert_allclose(row['center'],truth.translation*1000,atol=4)
@@ -192,12 +202,41 @@ class StudioStereoTests(unittest.TestCase):
             'seconds_from_record_start\n0.080\n0.148\n0.211\n', encoding='utf8')
         result = library.samples(key)
         self.assertIsNone(result['rotation_frame_slot'])
+        self.assertIsNone(result['rows'][0]['segment'])
+        with self.assertRaises(ValueError):
+            library.samples(key, segment_start=.1)
         self.assertEqual(result['rows'][0]['delta'], [0., 2., -3.])
         self.assertIsNone(result['rows'][0]['center'])
         self.assertIsNone(result['rows'][1]['delta'])
         self.assertIsNone(result['rows'][1]['frame2'])
         self.assertEqual(result['camera_times'], [None, [.08, .148, .211]])
         self.assertEqual(result['replay']['phase'], 'unavailable')
+
+    def test_rebase_recorded_rotation_across_vertical_pitch_and_a_gap(self):
+        take = self.folder / 'recordings' / 'rotation'
+        write_json(take / 'session.json', dict(status='completed', start_monotonic_ns=0,
+                                               stop_monotonic_ns=2_000_000_000))
+        from rig.rotation_angles import relative_rpy, rpy_matrix
+        pivot = rpy_matrix([0, -90, 0])
+        moved = relative_rpy(rpy_matrix([25, 0, 0]) @ pivot, None)
+        table = take / 'motion_pose.csv'
+        table.write_text('time_s,roll_deg,pitch_deg,yaw_deg,rotation_frame_slot,'
+                         'segment_x_deg,segment_y_deg,segment_z_deg,segment_id\n'
+                         '0,0,0,0,1,0,0,0,0\n0.5,0,-90,0,1,0,-90,0,0\n'
+                         '0.6,nan,nan,nan,1,nan,nan,nan,nan\n'
+                         f'1,{moved[0]},{moved[1]},{moved[2]},1,25,0,0,1\n', encoding='utf8')
+        library = MotionLibrary(self.folder)
+        key = library.list()[0]['id']
+        rows = library.samples(key, segment_start=.5)['rows']
+        self.assertIsNone(rows[0]['segment'])
+        np.testing.assert_allclose(rows[1]['segment'], 0, atol=1e-7)
+        self.assertIsNone(rows[2]['segment'])
+        np.testing.assert_allclose(rows[3]['segment'], [25, 0, 0], atol=1e-7)
+        with self.assertRaises(ValueError):
+            library.samples(key, segment_start=.6)
+        saved = library.samples(key)['rows']
+        self.assertEqual([row['segment_id'] for row in saved], [0, 0, None, 1])
+        self.assertEqual(saved[1]['segment'], [0, -90, 0])
 
     def test_calibrate_from_two_checkerboard_images(self):
         self.check_board_fit(2)

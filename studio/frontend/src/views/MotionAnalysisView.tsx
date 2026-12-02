@@ -72,11 +72,13 @@ function SourceFrame({ url, slot, index }: { url: string; slot: number; index: n
 }
 
 function MeasurementPlayer({ take, data }: { take: Take; data: Data }) {
-  const { rows } = data;
+  const [rows, setRows] = useState(data.rows);
+  const [segmentBusy, setSegmentBusy] = useState(false);
+  const hasSegment = React.useMemo(() => data.rotation_frame_slot === 1 && data.rows.some(r => r.segment != null), [data]);
   const [replay, setReplay] = useState(data.replay);
   const [mode, setMode] = useState<"replay" | "raw">(!data.cameras.some(Boolean) && data.replay.phase === "ready" ? "replay" : "raw");
   const [details, setDetails] = useState(false);
-  const [graph, setGraph] = useState<Quantity>(() => rows.some(row => row.heading != null) ? "heading" : "rotation");
+  const [graph, setGraph] = useState<Quantity>(() => hasSegment ? "segment" : rows.some(row => row.heading != null) ? "heading" : "rotation");
   const [t, setTime] = useState(rows[0]?.t ?? 0);
   const [playing, setPlaying] = useState(false);
   const [basis, setBasis] = useState<"delta" | "center">(() => rows.some(r => r.center != null) ? "center" : "delta");
@@ -92,6 +94,15 @@ function MeasurementPlayer({ take, data }: { take: Take; data: Data }) {
   const row = rows[index] && t - rows[index].t <= .35 ? rows[index] : undefined;
   const xyz = row?.[basis];
   const hasCenter = React.useMemo(() => rows.some(row => row.center !== null), [rows]);
+  async function startSegment() {
+    if (!row?.rotation || segmentBusy) return;
+    stop(); setSegmentBusy(true); setError("");
+    try {
+      const updated = await rpc<Data>("motion.samples", { id: take.id, segment_start: row.t });
+      setRows(updated.rows); setGraph("segment");
+    } catch (err) { setError(errorText(err)); }
+    finally { setSegmentBusy(false); }
+  }
   const valid = React.useMemo(() => rows.filter(row => row.delta !== null).length, [rows]);
   const lastFrame = Math.max(0, Math.ceil(take.duration * replayFps) - 1);
   const replayTime = (frame: number) => frame >= lastFrame ? take.duration : frame / replayFps;
@@ -246,6 +257,10 @@ function MeasurementPlayer({ take, data }: { take: Take; data: Data }) {
           <div className="sample-stamp"><span>측정 시각</span><b>{row ? timeLabel(row.t) : "—"}</b></div>
           {!!row?.used_slots?.length && <div className="sample-stamp"><span>측정 카메라</span><b>CAM {row.used_slots.map(s => String(s).padStart(2,"0")).join(" · ")}</b></div>}
           <div className="sample-stamp"><span>책상 위 회전</span><b>{row?.heading == null ? "—" : row.heading.toFixed(1)+"°"}</b></div>
+          {hasSegment && <>
+            <div className="sample-stamp"><span>구간 회전벡터 · CAM 01 X/Y/Z</span><b>{row?.segment?.map(v => v.toFixed(1)+"°").join(" / ") ?? "—"}</b></div>
+            <button className="coordinate-copy" disabled={segmentBusy || !row?.rotation} onClick={() => void startSegment()}>이 시점에서 구간 시작</button>
+          </>}
           <button className="coordinate-copy" disabled={!xyz} onClick={() => void copy()}><Copy/>선택 좌표 복사</button>
           {notice && <small role="status"><Check size={13}/> {notice}</small>}
           <details className="result-details" onToggle={e => setDetails(e.currentTarget.open)}>
@@ -260,6 +275,7 @@ function MeasurementPlayer({ take, data }: { take: Take; data: Data }) {
       <section className="motion-card chart-card">
         <header className="motion-head"><label><select aria-label="촬영 자세 그래프" value={graph} onChange={e => setGraph(e.target.value as typeof graph)}>
           <option value="heading">책상 위 회전 · °</option><option value="rotation">롤·피치·요 · {rotationBasis} · °</option><option value="delta">변위 그래프 · mm</option>
+          {hasSegment && <option value="segment">구간 회전벡터 · CAM 01 · °</option>}
         </select></label><AxisLegend quantity={graph}/></header>
         <MotionChart rows={rows} quantity={graph} end={end} cursor={t} onSeek={value => {
           const i = sampleIndex(rows, value);

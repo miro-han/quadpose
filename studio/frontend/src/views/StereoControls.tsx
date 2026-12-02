@@ -31,6 +31,7 @@ export interface StereoStatus {
   minimum: number;
   calibration_id: string | null;
   pose_frame_slot?: number;
+  segment_readout?: boolean;
   continuous_preview?: boolean;
   frame_detection?: boolean;
   tracking_method?: "current_frame" | null;
@@ -42,6 +43,7 @@ export interface StereoStatus {
     delta_mm: number[];
     center_mm: number[];
     rotation_deg: number[] | null;
+    segment_deg?: number[] | null;
     table_yaw_deg: number | null;
     turns: number;
     used_slots?: number[];

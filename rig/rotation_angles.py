@@ -1,6 +1,4 @@
 """Exact ZYX Euler coordinates and the Studio readout near vertical pitch."""
-from collections import deque
-
 import cv2
 import numpy as np
 
@@ -23,6 +21,16 @@ def camera1_motion_rpy(reference, current, previous=None):
     return relative_rpy(current @ reference.T, previous)
 
 
+def camera1_rotation_vector(reference, current):
+    """Shortest net rotation from reference to current, in degrees about fixed CAM 01 axes."""
+    return np.rad2deg(cv2.Rodrigues(current @ reference.T)[0].ravel())
+
+
+def rpy_matrix(angles):
+    x, y, z = (cv2.Rodrigues(axis * theta)[0] for axis, theta in zip(np.eye(3), np.deg2rad(angles)))
+    return z @ y @ x
+
+
 def relative_rpy(rotation, previous):
     horizontal = np.hypot(rotation[0,0], rotation[1,0])
     pitch = np.arctan2(-rotation[2,0], horizontal)
@@ -39,30 +47,20 @@ def relative_rpy(rotation, previous):
 class RotationReadout:
     def __init__(self):
         self.previous = None
-        self.reference_yaw = None
-        self.reliable_yaws = deque(maxlen=7)
 
     def update(self, angles):
         if angles is None or not np.isfinite(angles).all():
             return None
         exact = nearest_rpy(angles, self.previous)
         from_pole = abs(90-abs(exact[1]))
-        if self.reference_yaw is None:
-            self.reference_yaw = exact[2]
-        if from_pole >= 12:
-            self.reliable_yaws.append(exact[2])
-            offsets = wrap(np.asarray(self.reliable_yaws)-self.reference_yaw)
-            self.reference_yaw = wrap(self.reference_yaw+np.median(offsets))
         if self.previous is not None and from_pole < 8:
-            # Reference the last well-conditioned yaw so pole jitter cannot
-            # accumulate. Taper the 2-degree SO(3) tolerance to zero at 8°.
-            if abs(wrap(exact[2]-self.reference_yaw)) > 90:
-                exact = wrap([exact[0]+180,180-exact[1],exact[2]+180])
+            # Stay on the nearest Euler branch and minimize the change from the last
+            # displayed yaw within this sample's angular error budget.
             roll, pitch, yaw = np.deg2rad(exact)
             tolerance = np.deg2rad(2 * min(1., (8-from_pole)/3))
             horizontal = max(abs(np.cos(pitch)), 1e-12)
             limit = np.arcsin(min(1., np.sin(tolerance)/horizontal))
-            change = np.deg2rad(wrap(self.reference_yaw-exact[2]))
+            change = np.deg2rad(wrap(self.previous[2]-exact[2]))
             shift = np.clip(change, -limit, limit)
             # Remove the selected yaw, then fit pitch to the first column and
             # roll to the remaining two columns of the measured rotation.

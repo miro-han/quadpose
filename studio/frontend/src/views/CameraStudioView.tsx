@@ -77,7 +77,7 @@ function displacementAxis(stereo: StereoStatus): AxisRange | null {
   return { min: Math.min(-100,100*Math.floor(min/100)), max: Math.max(100,100*Math.ceil(max/100)) };
 }
 
-function LivePlots({ stereo }: { stereo: StereoStatus }) {
+function LivePlots({ stereo, segment }: { stereo: StereoStatus; segment: boolean }) {
   // The origin is invariant as the box moves. Retain its axis during tracking gaps.
   const bounds = displacementAxis(stereo);
   const [savedBounds, setSavedBounds] = useState(bounds);
@@ -87,10 +87,13 @@ function LivePlots({ stereo }: { stereo: StereoStatus }) {
   }, [min, max]);
   const { history } = stereo;
   const start = history[0]?.t ?? 0, end = history.at(-1)?.t ?? start;
-  return <div className="demo-plots">{livePlots.map(({quantity, title, unit}) => {
+  return <div className="demo-plots">{livePlots.map(plot => {
+    const quantity = plot.quantity === "rotation" && segment ? "segment" : plot.quantity;
+    const title = quantity === "segment" ? "구간 회전벡터" : plot.title;
+    const unit = plot.unit;
     const range = quantity === "delta" ? savedBounds : angleAxis;
     return <section className="demo-plot" key={quantity} aria-label={title}>
-      <header><h3>{title} <small>{quantity === "rotation" && stereo.pose_frame_slot === 1 ? "CAM 01 고정축 · " : ""}{unit}</small></h3>{quantity !== "heading" && <AxisLegend quantity={quantity}/>}</header>
+      <header><h3>{title} <small>{(quantity === "segment" || quantity === "rotation") && stereo.pose_frame_slot === 1 ? "CAM 01 고정축 · " : ""}{unit}</small></h3>{quantity !== "heading" && <AxisLegend quantity={quantity}/>}</header>
       {range ? <MotionChart rows={history} quantity={quantity} start={start} end={end} fixedAxis={range} showTime={quantity === "delta"}/>
         : <p>첫 위치 측정을 기다립니다.</p>}
     </section>;
@@ -123,6 +126,7 @@ export function CameraStudioView({ defaultRecordingsDir, onAnalyze }: {
   const [revision, setRevision] = useState(0);
   const [settings, setSettings] = useState(false);
   const [raw, setRaw] = useState(false);
+  const [rotationView, setRotationView] = useState("segment");
   const lastSelection = useRef<Record<number, string> | null>(null);
 
   async function scan(target: string, previous: Record<number, string> | null = null) {
@@ -163,6 +167,8 @@ export function CameraStudioView({ defaultRecordingsDir, onAnalyze }: {
   const rec = status?.recording;
   const recording = Boolean(rec?.active);
   const stereo = status?.stereo;
+  const hasSegment = stereo?.segment_readout === true;
+  const showSegment = hasSegment && rotationView === "segment";
   const tracking = stereo?.phase === "tracking";
   const views = slots.map(n => status?.slots.find(s => s.slot === n));
   const ready = views.every(receiving);
@@ -226,10 +232,14 @@ export function CameraStudioView({ defaultRecordingsDir, onAnalyze }: {
         <div className="demo-axis-row">{axes.map((axis,i) => <div key={axis}>
           <b style={{color: colors[i]}}>{axis}</b><strong>{stereo.pose?.center_mm[i]?.toFixed(1) ?? "—"}</strong></div>)}</div>
         <small>+X 오른쪽 · +Y 아래 · +Z 카메라 앞쪽</small>
-        <h2>상자 회전 <small>{stereo.pose_frame_slot === 1 ? "CAM 01 고정축 · 영점 대비" : "기준 자세 대비"} · °</small></h2>
-        <div className="demo-axis-row">{["롤","피치","요"].map((a,i) => <div key={a}><b style={{color:colors[i]}}>{a}</b>
-          <strong>{stereo.pose?.rotation_deg?.[i]?.toFixed(1) ?? "—"}</strong></div>)}</div></div>
-      <LivePlots key={stereo.calibration_id} stereo={stereo}/></section>}
+        <h2>상자 회전 <small>{stereo.pose_frame_slot === 1 ? "CAM 01" : "기준 자세 대비"} · °</small></h2>
+        {hasSegment && <select aria-label="회전 표시 방식" value={rotationView} onChange={e => setRotationView(e.target.value)}>
+          <option value="segment">구간 회전벡터</option><option value="euler">영점 대비 롤·피치·요</option>
+        </select>}
+        <div className="demo-axis-row">{(showSegment ? axes : ["롤","피치","요"]).map((a,i) => <div key={a}><b style={{color:colors[i]}}>{a}</b>
+          <strong>{(showSegment ? stereo.pose?.segment_deg : stereo.pose?.rotation_deg)?.[i]?.toFixed(1) ?? "—"}</strong></div>)}</div>
+        {showSegment && <button disabled={busy || !stereo.pose?.segment_deg} onClick={() => void act("stereo.segment_reference")}>현재 자세에서 구간 시작</button>}
+      </div><LivePlots key={stereo.calibration_id} stereo={stereo} segment={showSegment}/></section>}
 
     <section className="demo-settings">
       <button className="demo-disclosure" aria-expanded={settings} aria-controls="capture-settings"

@@ -1,8 +1,9 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 
 export type XYZ = [number, number, number];
-export type ChartPoint = { t: number; delta: XYZ | null; rotation?: XYZ | null; heading?: number | null };
-export type Quantity = "delta" | "rotation" | "heading";
+export type ChartPoint = { t: number; delta: XYZ | null; rotation?: XYZ | null; heading?: number | null;
+  segment?: XYZ | null; segment_id?: number | null };
+export type Quantity = "delta" | "rotation" | "heading" | "segment";
 export type AxisRange = { min: number; max: number };
 const valuesAt = (row: ChartPoint, quantity: Quantity) => quantity === "heading"
   ? (row.heading == null ? null : [row.heading]) : row[quantity];
@@ -58,6 +59,8 @@ export function MotionChart({ rows, start = 0, end, cursor, onSeek, quantity="de
       const previous = rows[i - 1], next = rows[i + 1];
       const adjacent = (other?: ChartPoint) => {
         const neighbor = other && valuesAt(other, quantity);
+        if (quantity === "segment" && neighbor &&
+          (other?.segment_id !== row.segment_id || Math.hypot(...values.map((v,j) => v - neighbor[j])) > 180)) return false;
         return other && neighbor && Math.abs(other.t-row.t) <= .35 &&
           (quantity === "delta" || Math.abs(neighbor[axis]-values[axis]) <= 180);
       };
@@ -70,7 +73,7 @@ export function MotionChart({ rows, start = 0, end, cursor, onSeek, quantity="de
     return { paths, singles, ticks, overflow };
   }, [rows, start, end, width, quantity, fixedAxis, bottom]);
   return <div className="motion-chart" ref={plot}>
-    <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={{heading: "시간에 따른 책상 위 회전각", rotation: "시간에 따른 롤, 피치, 요 회전 그래프", delta: "시간에 따른 X, Y, Z 변위 그래프"}[quantity]}
+    <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={{heading: "시간에 따른 책상 위 회전각", rotation: "시간에 따른 롤, 피치, 요 회전 그래프", segment: "구간 시작 이후 CAM 01 회전벡터", delta: "시간에 따른 X, Y, Z 변위 그래프"}[quantity]}
       style={{ cursor: onSeek ? "crosshair" : undefined }}
       onClick={onSeek ? e => {
         const point = e.currentTarget.createSVGPoint();

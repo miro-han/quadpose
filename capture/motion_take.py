@@ -17,14 +17,15 @@ class MotionTake:
         self.add_result(tracker, views, result)
         return result
 
-    def add_result(self, tracker, views, result):
+    def add_result(self, tracker, views, result, segment=None, segment_id=None):
         _,delta,angles = result
         reference = getattr(tracker, 'rotation_origin', tracker.origin)
         heading = table_heading(reference.rotation, tracker.last.rotation) if angles is not None else np.nan
         if angles is None:
             angles = (np.nan, np.nan, np.nan)
         stamps = {i: v.data[2] for i, v in views.items()}
-        self.samples[stamps[min(stamps)]] = (stamps, delta, angles, heading, tracker.last.translation * 1000)
+        self.samples[stamps[min(stamps)]] = (stamps, delta, angles, heading, tracker.last.translation * 1000,
+                                             segment, segment_id)
 
     def finish(self):
         rec = self.recording
@@ -33,14 +34,18 @@ class MotionTake:
             raise OSError(rec.error)
         times = {s: timestamps(rec.folder,s) for s in self.slots}
         lookup = {s: {t:i for i,t in enumerate(ts)} for s,ts in times.items()}
-        fields = (*FIELDS, *(('camera3_frame',) if 3 in times else ()), 'used_camera_mask')
+        fields = (*FIELDS, *(('camera3_frame',) if 3 in times else ()),
+                  'segment_x_deg', 'segment_y_deg', 'segment_z_deg', 'segment_id', 'used_camera_mask')
+        segment_col = fields.index('segment_x_deg')
         columns = {s:fields.index(f'camera{s}_frame') for s in times}
         rows, pair_times = {}, []
-        for stamp, (sources, delta, angles, heading, center) in self.samples.items():
+        for stamp, (sources, delta, angles, heading, center, segment, segment_id) in self.samples.items():
             if not all(t in lookup[s] for s,t in sources.items()):
                 continue
             row = np.full(len(fields),np.nan)
             row[3:len(FIELDS)] = (*delta,*angles,heading,*center)
+            if segment is not None:
+                row[segment_col:segment_col+4] = (*segment, segment_id)
             for s,t in sources.items():
                 row[columns[s]] = lookup[s][t]
             row[-1] = sum(1 << (s-1) for s in sources)
