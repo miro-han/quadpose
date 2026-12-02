@@ -7,7 +7,7 @@
 ## 빠른 시작 (Quick Start)
 
 ### 1. 환경 설치 (Windows, Python 3.10+)
-처음 받은 PC에서는 루트의 [Setup_Project.cmd](Setup_Project.cmd)를 실행하거나, 기존 `.venv`에 패키지를 editable 모드로 설치한다:
+처음 받은 PC에서는 루트의 [Setup_Project.cmd](Setup_Project.cmd)를 실행하거나, 기존 `.venv`에 패키지를 editable 모드로 설치한다.
 ```powershell
 .\.venv\Scripts\python.exe -m pip install -e . -r capture\requirements.txt -r perception\segmentation\requirements.txt
 .\.venv\Scripts\python.exe -m perception.segmentation.setup_sam2
