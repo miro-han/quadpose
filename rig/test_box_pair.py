@@ -63,6 +63,32 @@ class PairTests(unittest.TestCase):
         np.testing.assert_allclose(fitted['t'], self.t, atol=.001)
         self.assertLess(max(fitted['held_out_rms_px']), .1)
 
+    def test_long_capture_checks_all_holdouts_after_bounding_training(self):
+        xyz = np.float32([[x*.025, y*.025, 0] for y in range(6) for x in range(8)])
+        rng = np.random.default_rng(22)
+        samples = []
+        for i in range(99):
+            rv = rng.uniform(-.5, .5, 3)
+            tv = rng.uniform([-.23,-.16,.63],[.14,.13,.94])
+            r2 = cv2.Rodrigues(self.R @ cv2.Rodrigues(rv)[0])[0]
+            xy = [cv2.projectPoints(xyz, r, t, self.K, None)[0].reshape(-1, 2)
+                  for r, t in [(rv, tv), (r2, self.R @ tv + self.t)]]
+            xy[1] = align_plain_target(xy[1], (-(i % 2), -((i // 2) % 2)))
+            samples.append(dict(ids=list(range(48)), xy=xy, auto_order=True))
+        # The first 24 training poses alone cannot calibrate either camera.
+        # Newly observed poses later in the capture must enter the selection.
+        samples[:30] = [samples[0]] * 30
+        meta = dict(size=[1280, 720], devices=['a', 'b'], board=PLAIN_BOARD)
+        fitted = solve_pair(samples, meta, max_train=24)
+        self.assertEqual(fitted['training_count'], 24)
+        self.assertEqual(fitted['held_out_count'], 16)
+        self.assertEqual(len(fitted['held_out_rms_px']), 16)
+        np.testing.assert_allclose(fitted['t'], self.t, atol=.001)
+        self.assertLess(max(fitted['held_out_rms_px']), .1)
+        samples[95]['xy'][1] = np.array(samples[95]['xy'][1]) + [12, 0]
+        with self.assertRaisesRegex(ValueError, r'12\.0 px .*표본 96'):
+            solve_pair(samples, meta, max_train=24)
+
     def test_match_and_reject(self):
         xyz=np.float64([[-.05,-.025,.80],[.05,-.025,.80],[.05,.025,.80],[-.05,.025,.80]])
         frames=[]

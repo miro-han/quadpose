@@ -5,6 +5,7 @@ import numpy as np
 
 from pose.fusion import Pose, SIGNS
 from rig.box_motion import TrackingGap
+from rig.face_recognition import front_faces
 from rig.live_cuboid import CuboidMotion, table_heading
 from rig.turn_counter import TurnCounter
 
@@ -15,6 +16,15 @@ class Mask:
 
 
 class CuboidTests(unittest.TestCase):
+    def test_dark_front_face_with_an_incomplete_edge_outline(self):
+        frame = np.full((360, 640, 3), 145, np.uint8)
+        cv2.rectangle(frame, (330, 140), (440, 250), (24, 24, 24), -1)
+        frame = cv2.GaussianBlur(frame, (0, 0), 4.5)
+        expected = [[330, 140], [440, 140], [440, 250], [330, 250]]
+        candidates = front_faces(frame)
+        self.assertEqual(len(candidates), 1)
+        np.testing.assert_allclose(candidates[0], expected, atol=6)
+
     def test_table_heading_is_about_initial_vertical_in_a_tilted_camera(self):
         initial = cv2.Rodrigues(np.array([.37,-.25,.16]))[0]
         for angle in (-135,-90,0,65,90,135):

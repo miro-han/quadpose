@@ -24,15 +24,15 @@ FPS = 24
 
 
 class Stream:
-    def __init__(self, folder, slot, stack):
+    def __init__(self, folder, slot, stack, width=WIDTH//2):
         self.cap = cv2.VideoCapture(str(folder/f'camera_{slot}.avi'))
         stack.callback(self.cap.release)
-        if not self.cap.isOpened():
-            raise ValueError(f'{slot}번 영상을 열 수 없습니다.')
         with (folder/f'camera_{slot}_timestamps.csv').open(encoding='utf8',newline='') as src:
             self.times = np.array([float(row['seconds_from_record_start']) for row in csv.DictReader(src)])
+        if len(self.times) and not self.cap.isOpened():
+            raise ValueError(f'{slot}번 영상을 열 수 없습니다.')
         self.index = -1
-        self.frame = np.zeros((CAMERA_HEIGHT,WIDTH//2,3),dtype=np.uint8)
+        self.frame = np.zeros((CAMERA_HEIGHT,width,3),dtype=np.uint8)
 
     def read(self, index):
         if index<0 or index>=len(self.times):
@@ -44,10 +44,11 @@ class Stream:
             if not ok:
                 raise ValueError(f'원본 영상에서 프레임 {index}을 읽지 못했습니다.')
             h,w = raw.shape[:2]
-            scale = min((WIDTH//2)/w,CAMERA_HEIGHT/h)
+            width = self.frame.shape[1]
+            scale = min(width/w,CAMERA_HEIGHT/h)
             size = (max(1,round(w*scale)),max(1,round(h*scale)))
             small = cv2.cvtColor(cv2.resize(raw,size,interpolation=cv2.INTER_AREA),cv2.COLOR_BGR2RGB)
-            x,y = (WIDTH//2-size[0])//2,(CAMERA_HEIGHT-size[1])//2
+            x,y = (width-size[0])//2,(CAMERA_HEIGHT-size[1])//2
             self.frame.fill(0)
             self.frame[y:y+size[1],x:x+size[0]] = small
             self.index = index
@@ -117,13 +118,14 @@ def export(source):
         raise ValueError('녹화가 끝나고 저장이 완료된 촬영을 선택하세요.')
     duration = (session['stop_monotonic_ns']-session['start_monotonic_ns'])/1e9
     result = folder/'motion_replay.mp4'
-    inputs = [table,take/'session.json',
-              *(take/f'camera_{s}{suffix}' for s in (1,2) for suffix in ('.avi','_timestamps.csv'))]
+    slots = (1,2,3) if 'camera3_frame' in data.dtype.names else (1,2)
+    inputs = [Path(__file__),table,take/'session.json',
+              *(take/f'camera_{s}{suffix}' for s in slots for suffix in ('.avi','_timestamps.csv'))]
     if result.is_file() and result.stat().st_mtime>=max(p.stat().st_mtime for p in inputs):
         return result
     with ExitStack() as stack, rc_context({'font.family':'Malgun Gothic','axes.unicode_minus':False}):
-        left,right = [Stream(take,i,stack) for i in (1,2)]
-        frame_rows = {int(v):i for i,v in enumerate(data['camera1_frame']) if np.isfinite(v)}
+        cuts = np.linspace(0, WIDTH, len(slots)+1, dtype=int)
+        streams = [Stream(take,i,stack,cuts[i]-cuts[i-1]) for i in slots]
         plots = Plots(data,duration)
         font = ImageFont.truetype(str(Path(os.environ['WINDIR'])/'Fonts/malgun.ttf'),20)
         header = Image.new('RGB',(WIDTH,HEADER),'#152836')
@@ -138,29 +140,24 @@ def export(source):
             count = math.ceil(duration*FPS)
             for n in range(count):
                 t = duration if n==count-1 else n/FPS
-                a = int(left.times.searchsorted(t,side='right'))-1
-                row = frame_rows.get(a)
-                measured = row is not None and np.isfinite(data['delta_x_mm'][row])
-                b = -1
-                if a>=0:
-                    if row is not None and np.isfinite(data['camera2_frame'][row]):
-                        b = int(data['camera2_frame'][row])
-                    elif len(right.times):
-                        j = int(right.times.searchsorted(left.times[a]))
-                        k = min((k for k in (j-1,j) if 0<=k<len(right.times)),key=lambda k:abs(right.times[k]-left.times[a]))
-                        if abs(right.times[k]-left.times[a])<=.040:
-                            b = k
-                fresh = a>=0 and t-left.times[a]<=.35
+                row = int(data['time_s'].searchsorted(t,side='right'))-1
+                fresh = row >= 0 and t-data['time_s'][row] <= .35
+                measured = fresh and np.isfinite(data['delta_x_mm'][row])
                 state = '자세 측정' if measured and fresh else '측정 대기'
+                if measured and 'used_camera_mask' in data.dtype.names:
+                    mask = int(data['used_camera_mask'][row])
+                    state += ' CAM ' + '·'.join(f'{s:02}' for s in slots if mask & (1 << (s-1)))
                 top = header.copy()
                 draw = ImageDraw.Draw(top)
-                draw.text((18,16),'카메라 1',font=font,fill='white')
-                draw.text((WIDTH//2+18,16),'카메라 2',font=font,fill='white')
+                for slot, stream in zip(slots, streams):
+                    idx = int(stream.times.searchsorted(t, side='right')) - 1
+                    if idx >= 0 and t - stream.times[idx] > .35:
+                        idx = -1
+                    canvas[HEADER:HEADER+CAMERA_HEIGHT,cuts[slot-1]:cuts[slot]] = stream.read(idx)
+                    draw.text((int(cuts[slot-1])+18,16),f'카메라 {slot}',font=font,fill='white')
                 draw.text((WIDTH-18,16),f'{state}     {t:05.2f} / {duration:.2f} 초',anchor='ra',font=font,
                           fill='#b9eed4' if measured and fresh else '#ffceb2')
                 canvas[:HEADER] = top
-                canvas[HEADER:HEADER+CAMERA_HEIGHT,:WIDTH//2] = left.read(a if fresh else -1)
-                canvas[HEADER:HEADER+CAMERA_HEIGHT,WIDTH//2:] = right.read(b if fresh else -1)
                 canvas[HEADER+CAMERA_HEIGHT:] = plots.draw(t)
                 proc.stdin.write(memoryview(canvas))
                 if n%(FPS*5)==0:

@@ -1,43 +1,82 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Activity, ArrowUpRight, Camera, Check, ChevronLeft, ChevronRight, Copy, Download,
+import { Activity, Camera, Check, ChevronLeft, ChevronRight, Copy, Download,
   Film, Focus, Pause, Play, RefreshCw, Video } from "lucide-react";
 import { API_BASE, rpc } from "../api";
-import { axes, AxisLegend, ChartPoint, colors, MotionChart, timeLabel, XYZ } from "./MotionChart";
+import { axes, AxisLegend, ChartPoint, colors, MotionChart, Quantity, timeLabel, XYZ } from "./MotionChart";
 
 type Take = { id: string; name: string; variant: string; created_at: string; duration: number };
-type Sample = ChartPoint & { frame1: number | null; frame2: number | null; center: XYZ | null };
+type Sample = ChartPoint & { frame1: number | null; frame2: number | null; frame3?: number | null; center: XYZ | null; used_slots?: number[] | null };
 type Replay = { phase: "ready" | "missing" | "building" | "error" | "unavailable"; message?: string };
-type Data = { rows: Sample[]; cameras: boolean[]; replay: Replay };
+type Data = { rows: Sample[]; cameras: boolean[]; camera_times?: (number[] | null)[]; replay: Replay };
 const errorText = (err: unknown) => err instanceof Error ? err.message : String(err);
 // tools.motion_replay exports at 24 Hz and renders the last frame at the take's end.
 const replayFps = 24;
 const takeLabel = (take: Take) => (take.created_at ? take.created_at.slice(0, 19).replace("T", " ") : take.name)
   + (take.variant ? " · " + take.variant : "");
 
-function sampleIndex(rows: Sample[], t: number) {
+function sampleIndex(rows: Sample[] | number[], t: number) {
   let lo = 0, hi = rows.length;
   while (lo < hi) {
     const mid = Math.floor((lo + hi) / 2);
-    if (rows[mid].t <= t + 1e-7) lo = mid + 1; else hi = mid;
+    const item = rows[mid];
+    if ((typeof item === "number" ? item : item.t) <= t + 1e-7) lo = mid + 1; else hi = mid;
   }
   return lo - 1;
 }
 
 function SourceFrame({ url, slot, index }: { url: string; slot: number; index: number | null }) {
-  const [failed, setFailed] = useState("");
-  const src = url + "/frame/" + slot + "/" + index + ".jpg";
+  const screen = useRef<HTMLDivElement>(null);
+  const request = useRef<(frame: number | null) => void>(() => {});
+  const [shown, setShown] = useState<number | null>(null);
+  const [failed, setFailed] = useState<number | null>(null);
+  useEffect(() => {
+    const target = screen.current!;
+    let desired: number | null = null, busy = false, active = true;
+    function load(frame: number) {
+      busy = true;
+      const img = new Image();
+      img.alt = `카메라 ${slot} 원본 프레임 ${frame}`;
+      const finish = (ok: boolean) => {
+        if (!active) return;
+        busy = false;
+        if (desired === null) return;
+        if (ok) {
+          target.replaceChildren(img);
+          setShown(frame);
+          setFailed(null);
+        } else if (frame === desired) {
+          target.replaceChildren();
+          setShown(null);
+          setFailed(frame);
+        }
+        if (desired !== frame) load(desired);
+      };
+      img.onload = () => finish(true);
+      img.onerror = () => finish(false);
+      img.src = url + "/frame/" + slot + "/" + frame + ".jpg";
+    }
+    request.current = frame => {
+      desired = frame;
+      if (frame === null) {
+        target.replaceChildren();
+        setShown(null);
+      } else if (!busy) load(frame);
+    };
+    return () => { active = false; };
+  }, [url, slot]);
+  useEffect(() => { request.current(index); }, [index, url, slot]);
   return <figure className="source-frame">
-    {index !== null && failed !== src
-      ? <img key={src} src={src} onError={() => setFailed(src)} alt={`카메라 ${slot} 원본 프레임 ${index}`}/>
-      : <span>원본 프레임 없음</span>}
-    <figcaption>CAM 0{slot}<b>{index == null ? "—" : "#" + index}</b></figcaption>
+    <div ref={screen}/>{shown === null && <span>{index === null ? "원본 프레임 없음" : failed === index ? "원본 프레임 읽기 실패" : "원본 프레임 불러오는 중"}</span>}
+    <figcaption>CAM 0{slot}<b>{shown == null ? "—" : "#" + shown}</b></figcaption>
   </figure>;
 }
 
 function MeasurementPlayer({ take, data }: { take: Take; data: Data }) {
   const { rows } = data;
   const [replay, setReplay] = useState(data.replay);
-  const [mode, setMode] = useState<"replay" | "raw">(data.replay.phase === "ready" ? "replay" : "raw");
+  const [mode, setMode] = useState<"replay" | "raw">(!data.cameras.some(Boolean) && data.replay.phase === "ready" ? "replay" : "raw");
+  const [details, setDetails] = useState(false);
+  const [graph, setGraph] = useState<Quantity>(() => rows.some(row => row.heading != null) ? "heading" : "rotation");
   const [t, setTime] = useState(rows[0]?.t ?? 0);
   const [playing, setPlaying] = useState(false);
   const [basis, setBasis] = useState<"delta" | "center">("delta");
@@ -142,30 +181,38 @@ function MeasurementPlayer({ take, data }: { take: Take; data: Data }) {
   async function copy() {
     if (!xyz || !row) return;
     const prefix = basis === "center" ? "center" : "delta";
-    const header = ["time_s", "camera1_frame", "camera2_frame", ...axes.map(a => prefix + "_" + a.toLowerCase() + "_mm")];
+    const frames = data.cameras.length === 3 ? [row.frame1, row.frame2, row.frame3] : [row.frame1, row.frame2];
+    const header = ["time_s", ...frames.map((_,i) => `camera${i+1}_frame`), ...axes.map(a => prefix + "_" + a.toLowerCase() + "_mm")];
     try {
       await navigator.clipboard.writeText(header.join("\t") + "\n"
-        + [row.t, row.frame1, row.frame2, ...xyz].join("\t"));
+        + [row.t, ...frames, ...xyz].join("\t"));
       setNotice("열 이름과 좌표를 복사했습니다.");
     } catch { setError("클립보드에 접근할 수 없습니다. 전체 CSV에서 선택한 프레임을 확인하세요."); }
   }
-  const rawFrames = <div className="source-pair">{[row?.frame1, row?.frame2].map((frame, i) =>
+  const frames = data.cameras.length === 3 ? [row?.frame1, row?.frame2, row?.frame3] : [row?.frame1, row?.frame2];
+  const raw = frames.map((matched, slot) => {
+    const times = data.camera_times?.[slot];
+    if (!times) return matched;
+    const i = sampleIndex(times, t);
+    return i >= 0 && t - times[i] <= .35 ? i : null;
+  });
+  const rawFrames = <div className="source-pair" style={{gridTemplateColumns:`repeat(${frames.length},minmax(0,1fr))`}}>{raw.map((frame, i) =>
     <SourceFrame key={i} url={url} slot={i + 1} index={data.cameras[i] ? frame ?? null : null} />)}</div>;
   return <>
     <div className="analysis-grid">
       <section className="motion-card video-card">
-        <header className="motion-head"><h2><Film/>영상 모니터</h2>
+        <header className="motion-head"><h2>촬영 영상</h2>
           <div className="motion-switch" aria-label="영상 선택">
-            <button aria-pressed={mode === "raw"} onClick={() => { stop(); setMode("raw"); }}>원본 2뷰</button>
+            <button aria-pressed={mode === "raw"} onClick={() => { stop(); setMode("raw"); }}>원본 {frames.length}대</button>
             <button aria-pressed={mode === "replay"} disabled={replay.phase !== "ready"}
               onClick={() => { stop(); setMode("replay"); }}>분석 영상</button>
           </div></header>
         {mode === "replay" ? <video ref={video} className="replay-screen" playsInline preload="auto"
-          aria-label="두 카메라와 측정 그래프를 합성한 분석 영상" src={url + "/motion_replay.mp4"}
+          aria-label="카메라 영상과 자세 그래프를 합성한 분석 영상" src={url + "/motion_replay.mp4"}
           onLoadedMetadata={() => alignReplay(current.current)}
           onEnded={() => { setPlaying(false); update(end); }}
           onError={() => { stop(); setMode("raw"); setError("분석 영상 재생에 실패했습니다. 원본 프레임을 표시합니다."); }}/>
-          : <div className="raw-screen">{rawFrames}</div>}
+          : <div className="raw-screen" style={{aspectRatio:`${16*frames.length}/9`}}>{rawFrames}</div>}
         <div className="transport">
           <button className="play-button" aria-label={playing ? "일시 정지" : "재생"} onClick={() => void togglePlay()}>
             {playing ? <Pause/> : <Play/>}</button>
@@ -181,7 +228,6 @@ function MeasurementPlayer({ take, data }: { take: Take; data: Data }) {
             : replay.phase === "unavailable" ? <span>분석 영상 생성에 필요한 원본 파일이 없습니다.</span>
             : <button disabled={requesting || replay.phase === "building"} onClick={() => void build()}><Film/>
               {replay.phase === "building" ? "분석 영상 생성 중…" : replay.phase === "error" ? "MP4 생성 다시 시도" : "분석 MP4 만들기"}</button>}
-          <span>카메라 1 수신 시각 기준</span>
         </div>
       </section>
       <section className="motion-card readout-card">
@@ -196,17 +242,25 @@ function MeasurementPlayer({ take, data }: { take: Take; data: Data }) {
           <div className="axis-values">{axes.map((axis, i) => <div key={axis}>
             <b style={{ color: colors[i] }}>{basis === "delta" ? "Δ" : ""}{axis}</b>
             <strong>{xyz ? xyz[i].toFixed(2) : "—"}</strong><small>mm</small></div>)}</div>
-          <p className="coordinate-note">카메라 1에서 본 오른쪽이 +X, 아래가 +Y, 렌즈에서 멀어지는 방향이 +Z입니다.</p>
           <div className="sample-stamp"><span>측정 시각</span><b>{row ? timeLabel(row.t) : "—"}</b></div>
-          <div className="sample-stamp"><span>CAM 01 / 02 프레임</span><b>{row?.frame1 ?? "—"} / {row?.frame2 ?? "—"}</b></div>
+          {!!row?.used_slots?.length && <div className="sample-stamp"><span>측정 카메라</span><b>CAM {row.used_slots.map(s => String(s).padStart(2,"0")).join(" · ")}</b></div>}
+          <div className="sample-stamp"><span>책상 위 회전</span><b>{row?.heading == null ? "—" : row.heading.toFixed(1)+"°"}</b></div>
           <button className="coordinate-copy" disabled={!xyz} onClick={() => void copy()}><Copy/>선택 좌표 복사</button>
           {notice && <small role="status"><Check size={13}/> {notice}</small>}
-          {mode === "replay" && <div className="source-inspect"><h3>같은 시점의 원본</h3>{rawFrames}</div>}
+          <details className="result-details" onToggle={e => setDetails(e.currentTarget.open)}>
+            <summary>측정 상세</summary>
+            <p className="coordinate-note">CAM 01 기준으로 +X는 오른쪽, +Y는 아래, +Z는 카메라에서 멀어지는 방향입니다.</p>
+            <div className="sample-stamp"><span>카메라별 프레임</span><b>{frames.map(f => f ?? "—").join(" / ")}</b></div>
+            <div className="sample-stamp"><span>롤 / 피치 / 요</span><b>{row?.rotation?.map(a => a.toFixed(1)+"°").join(" / ") ?? "—"}</b></div>
+            {details && mode === "replay" && <div className="source-inspect"><h3>같은 시점의 원본</h3>{rawFrames}</div>}
+          </details>
         </div>
       </section>
       <section className="motion-card chart-card">
-        <header className="motion-head"><h2><Activity/>변위 그래프 <small>mm</small></h2><AxisLegend/></header>
-        <MotionChart rows={rows} end={end} cursor={t} onSeek={value => {
+        <header className="motion-head"><label><select aria-label="촬영 자세 그래프" value={graph} onChange={e => setGraph(e.target.value as typeof graph)}>
+          <option value="heading">책상 위 회전 · °</option><option value="rotation">롤·피치·요 · °</option><option value="delta">변위 그래프 · mm</option>
+        </select></label><AxisLegend quantity={graph}/></header>
+        <MotionChart rows={rows} quantity={graph} end={end} cursor={t} onSeek={value => {
           const i = sampleIndex(rows, value);
           const nearest = i < 0 ? rows[0] : rows[i + 1] && rows[i + 1].t - value < value - rows[i].t ? rows[i + 1] : rows[i];
           if (nearest && Math.abs(nearest.t - value) <= .35) seek(nearest.t); else seek(value);
@@ -246,20 +300,19 @@ export function MotionAnalysisView({ initialFolder, onCapture }: { initialFolder
     return () => { active = false; };
   }, [selected, revision]);
   const take = takes.find(item => item.id === selected);
-  return <main className="motion-workspace"><div className="motion-content">
-    <header className="analysis-title"><div><h1>모션 분석</h1>
-      <p>두 카메라의 영상과 3차원 위치를 같은 시간축에서 확인합니다.</p></div>
-      <button className="capture-link" onClick={onCapture}><Camera/>실시간 촬영<ArrowUpRight/></button></header>
-    <div className="take-toolbar"><label><Video/><span>촬영 세션</span>
+  return <main className="motion-workspace demo-workspace result-workspace"><div className="motion-content">
+    <header className="demo-heading"><h1>촬영 결과</h1>
+    <div className="take-toolbar"><label><span>촬영 세션</span>
       <select aria-label="촬영 세션" disabled={!takes.length} value={selected}
         onChange={e => { setData(null); setError(""); setSelected(e.target.value); }}>
         {!takes.length && <option value="">선택 가능한 촬영 없음</option>}
         {takes.map(item => <option key={item.id} value={item.id}>{takeLabel(item)}</option>)}</select></label>
       <button aria-label="촬영 목록 새로고침" onClick={() => setRevision(n => n + 1)}><RefreshCw/></button>
       {take && <a className="csv-link" download href={API_BASE + "/api/motion/" + take.id + "/motion_pose.csv"}><Download/>전체 좌표 CSV</a>}
-    </div>
+    </div></header>
     {error && <div className="studio-error-banner" role="alert">{error}</div>}
-    {take && data?.rows.length ? <MeasurementPlayer key={take.id} take={take} data={data}/>
+    {take && data && (data.rows.length > 0 || data.camera_times?.some(times => times?.length))
+      ? <MeasurementPlayer key={take.id} take={take} data={data}/>
       : !error && <div className="motion-empty"><Focus/><h2>{loading || (take && !data) ? "측정 기록을 읽는 중…" :
         take ? "이 촬영에 저장된 프레임이 없습니다" : "분석할 촬영이 없습니다"}</h2>
         {!loading && (!take || data) && <><p>실시간 촬영에서 상자 추적을 시작하고 영상·자세를 녹화하세요.</p>

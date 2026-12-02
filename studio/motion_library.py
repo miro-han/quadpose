@@ -92,21 +92,39 @@ class MotionLibrary:
         take, folder, _ = self.entry(key)
         rows = []
         with (folder / 'motion_pose.csv').open(encoding='utf-8-sig', newline='') as src:
-            for row in csv.DictReader(src):
+            reader = csv.DictReader(src)
+            slots = [1, 2, 3] if 'camera3_frame' in (reader.fieldnames or []) else [1, 2]
+            for row in reader:
                 t = number(row, 'time_s')
                 if t is None:
                     continue
+                rotation = [number(row, k) for k in ('roll_deg','pitch_deg','yaw_deg')]
+                mask = number(row, 'used_camera_mask')
                 rows.append(dict(t=t, frame1=number(row, 'camera1_frame'),
                                  frame2=number(row, 'camera2_frame'), delta=vector(row, 'delta'),
-                                 center=vector(row, 'center')))
-        return dict(rows=rows, cameras=[(take / f'camera_{i}.avi').is_file() for i in (1, 2)],
+                                 frame3=number(row, 'camera3_frame'), center=vector(row, 'center'),
+                                 heading=number(row, 'table_yaw_deg'),
+                                 used_slots=None if mask is None else [s for s in slots if int(mask) & (1 << (s-1))],
+                                 rotation=rotation if None not in rotation else None))
+        camera_times = []
+        for slot in slots:
+            path = take / f'camera_{slot}_timestamps.csv'
+            if path.is_file():
+                with path.open(encoding='utf-8-sig', newline='') as src:
+                    times = [number(r, 'seconds_from_record_start') for r in csv.DictReader(src)]
+                camera_times.append(times if all(t is not None for t in times) else None)
+            else:
+                camera_times.append(None)
+        return dict(rows=rows, camera_times=camera_times, cameras=[(take / f'camera_{i}.avi').is_file() for i in slots],
                     replay=self.replay_status(key))
 
     def replay_status(self, key):
         take, folder, _ = self.entry(key)
         result = folder / 'motion_replay.mp4'
-        inputs = [folder / 'motion_pose.csv', take / 'session.json',
-                  *(take / f'camera_{i}{suffix}' for i in (1, 2) for suffix in ('.avi', '_timestamps.csv'))]
+        with (folder / 'motion_pose.csv').open(encoding='utf-8-sig', newline='') as src:
+            slots = (1, 2, 3) if 'camera3_frame' in next(csv.reader(src), []) else (1, 2)
+        inputs = [Path(__file__).resolve().parents[1] / 'tools' / 'motion_replay.py', folder / 'motion_pose.csv', take / 'session.json',
+                  *(take / f'camera_{i}{suffix}' for i in slots for suffix in ('.avi', '_timestamps.csv'))]
         with self.lock:
             state = self.jobs.get(key)
             if state:
@@ -140,7 +158,7 @@ class MotionLibrary:
 
     def frame(self, key, slot, index):
         take, _, _ = self.entry(key)
-        if slot not in (1, 2) or index < 0:
+        if slot not in (1, 2, 3) or index < 0:
             return None
         cap = cv2.VideoCapture(str(take / f'camera_{slot}.avi'))
         try:

@@ -14,11 +14,11 @@ def board():
                                  cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_50))
 
 
-def pair_info(workers):
-    if not {1, 2}.issubset(workers):
+def pair_info(workers, slots=(1, 2)):
+    if not set(slots).issubset(workers):
         raise ValueError('1번과 2번 카메라를 모두 선택하세요.')
     frames, devices, sizes = [], [], []
-    for slot in (1, 2):
+    for slot in slots:
         worker = workers[slot]
         image = worker.snapshot()[0]
         if image is None:
@@ -26,21 +26,42 @@ def pair_info(workers):
         frames.append(image)
         devices.append(worker.device['path'])
         sizes.append([image.shape[1], image.shape[0]])
-    if sizes[0] != sizes[1] or devices[0] == devices[1]:
-        raise ValueError('서로 다른 두 카메라와 동일한 촬영 해상도가 필요합니다.')
+    if any(size != sizes[0] for size in sizes) or len(set(devices)) != len(devices):
+        raise ValueError('각 슬롯에 서로 다른 카메라와 동일한 촬영 해상도가 필요합니다.')
     return frames, dict(devices=devices, size=sizes[0])
 
 
-def checker_corners(frame, exhaustive=False):
+def _checker_grid(gray):
     cols, rows = PLAIN_BOARD['inner_cols'], PLAIN_BOARD['inner_rows']
-    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
     ok, corners, meta = cv2.findChessboardCornersSBWithMeta(
         gray, (cols, rows), cv2.CALIB_CB_NORMALIZE_IMAGE | cv2.CALIB_CB_LARGER)
     if ok and meta.shape == (rows, cols):
         return corners.reshape(-1, 2)
     if ok and meta.shape == (cols, rows):
         return corners.reshape(cols, rows, 2).transpose(1, 0, 2).reshape(-1, 2)
+    return None
+
+
+def checker_corners(frame, exhaustive=False, *, fast=False):
+    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+    height, width = gray.shape
+    if fast and max(width, height) > 640:
+        scale = 640 / max(width, height)
+        small = cv2.resize(gray, (round(width * scale), round(height * scale)),
+                           interpolation=cv2.INTER_AREA)
+        coarse = _checker_grid(small)
+        if coarse is not None:
+            ratios = np.float32([width / small.shape[1], height / small.shape[0]])
+            seeds = np.ascontiguousarray((coarse + .5) * ratios - .5)
+            points = cv2.cornerSubPix(gray, seeds.copy(), (4, 4), (-1, -1),
+                                      (cv2.TERM_CRITERIA_COUNT | cv2.TERM_CRITERIA_EPS, 20, .02))
+            if np.max(np.linalg.norm(points - seeds, axis=1)) < 3:
+                return points
+    points = _checker_grid(gray)
+    if points is not None:
+        return points
     if exhaustive:
+        cols, rows = PLAIN_BOARD['inner_cols'], PLAIN_BOARD['inner_rows']
         ok, corners = cv2.findChessboardCornersSB(gray,(cols,rows),cv2.CALIB_CB_EXHAUSTIVE)
         if ok:
             return corners.reshape(-1,2)
@@ -133,12 +154,48 @@ def orient_training_pairs(samples, xyz, cameras):
     return [options[i] for options,i in zip(choices,indices)]
 
 
-def solve_pair(samples, meta):
+def representative_training(samples, size, limit):
+    """Select varied board positions and silhouettes in both camera views."""
+    if limit < MIN_PAIRS - MIN_PAIRS // 6:
+        raise ValueError('내부 보정에는 학습용 표본 10개 이상이 필요합니다.')
+    if len(samples) <= limit:
+        return samples
+    angles = np.arange(8) * (np.pi / 4)
+    directions = np.array([np.cos(angles), np.sin(angles)])
+    features = []
+    for sample in samples:
+        pose = []
+        for view in sample['xy']:
+            pixels = np.asarray(view) / size
+            center = pixels.mean(axis=0)
+            # Extents around the centroid capture scale and foreshortening
+            # regardless of how the checkerboard detector numbered its corners.
+            extents = ((pixels - center) @ directions).max(axis=0)
+            pose.extend(center)
+            pose.extend(extents)
+        features.append(pose)
+    features = np.asarray(features)
+    features /= np.maximum(np.ptp(features, axis=0), .02)
+    index = int(np.argmin(np.sum((features - np.median(features, axis=0))**2, axis=1)))
+    nearest = np.full(len(samples), np.inf)
+    selected = []
+    for _ in range(limit):
+        selected.append(index)
+        nearest = np.minimum(nearest, np.sum((features - features[index])**2, axis=1))
+        nearest[index] = -1
+        index = int(np.argmax(nearest))
+    return [samples[i] for i in sorted(selected)]
+
+
+def solve_pair(samples, meta, reference=None, *, max_train=None):
     if len(samples) < MIN_PAIRS:
         raise ValueError(f'현재 {len(samples)}쌍 / 최소 {MIN_PAIRS}쌍. 판 위치와 기울기를 바꿔 더 찍으세요.')
     # Reserve every sixth pair for a cross-camera check outside the fit.
     train = [s for i, s in enumerate(samples) if i % 6 != 5]
     held = [s for i, s in enumerate(samples) if i % 6 == 5]
+    size = tuple(meta['size'])
+    if max_train is not None:
+        train = representative_training(train, size, max_train)
     if meta.get('board') == PLAIN_BOARD:
         cols, rows = PLAIN_BOARD['inner_cols'], PLAIN_BOARD['inner_rows']
         xyz = np.zeros((cols*rows, 3), np.float32)
@@ -148,7 +205,6 @@ def solve_pair(samples, meta):
     else:
         raise ValueError('지원하지 않는 보정판입니다.')
     world = [xyz[s['ids']] for s in train]
-    size = tuple(meta['size'])
     cameras, images = [], []
     for cam in (0, 1):
         points = [np.float32(s['xy'][cam]) for s in train]
@@ -168,6 +224,9 @@ def solve_pair(samples, meta):
     if any(s.get('auto_order') for s in train):
         images[1] = orient_training_pairs(train,xyz,cameras)
         flags = cv2.CALIB_USE_INTRINSIC_GUESS
+    if reference is not None:
+        cameras[0] = tuple(np.asarray(value, dtype=float) for value in reference)
+        flags = cv2.CALIB_FIX_INTRINSIC
     rms, k1, d1, k2, d2, R, t, _, _ = cv2.stereoCalibrate(
         world, *images, *cameras[0], *cameras[1], size, flags=flags)
     for k,d in ((k1,d1),(k2,d2)):
@@ -189,11 +248,14 @@ def solve_pair(samples, meta):
             errors.append(grid_distance(s['xy'][1], projected))
         else:
             errors.append(float(np.sqrt(np.mean(np.sum((projected-s['xy'][1])**2, axis=1)))))
-    if not np.isfinite(errors).all() or max(errors) > 3:
-        raise ValueError(f'독립 검증 오차 {max(errors):.1f} px. 보정판 고정과 촬영 범위를 확인하세요.')
+    worst = int(np.argmax(np.where(np.isfinite(errors), errors, np.inf)))
+    if not np.isfinite(errors[worst]) or errors[worst] > 3:
+        raise ValueError(f'독립 검증 오차 {errors[worst]:.1f} px (표본 {6*(worst+1)}, 기준 3 px 이하). '
+                         '보정판 고정과 촬영 범위를 확인하세요.')
     return dict(**meta, calibration_id=uuid.uuid4().hex, K=[k1.tolist(), k2.tolist()],
                 D=[d1.ravel().tolist(), d2.ravel().tolist()], R=R.tolist(), t=t.ravel().tolist(),
-                stereo_rms_px=float(rms), held_out_rms_px=errors, box_size_m=BOX_M.tolist())
+                stereo_rms_px=float(rms), training_count=len(train), held_out_count=len(held),
+                held_out_rms_px=errors, box_size_m=BOX_M.tolist())
 
 
 def candidate_region(frames, source_mask, rig):

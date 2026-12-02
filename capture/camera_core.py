@@ -251,18 +251,21 @@ class CaptureGroup:
             if self.recording:
                 self.recording.push(*args)
 
-    def ready(self):
+    def ready(self, minimum=None):
         now = time.perf_counter_ns()
-        return bool(self.workers) and all(
-            w.snapshot()[0] is not None and w.snapshot()[4] == '연결됨'
-            and now-w.snapshot()[2] < 2_000_000_000 for w in self.workers.values())
+        if not self.workers:
+            return False
+        snapshots = [w.snapshot() for w in self.workers.values()]
+        receiving = sum(frame is not None and status == '연결됨' and now-stamp < 2_000_000_000
+                        for frame, _, stamp, _, status, _ in snapshots)
+        return receiving >= (minimum or len(self.workers))
 
-    def start_recording(self, directory, fps, note=''):
+    def start_recording(self, directory, fps, note='', *, minimum=None):
         with self.lock:
             if self.recording:
                 raise RuntimeError('이미 녹화 중입니다.')
-            if not self.ready():
-                raise RuntimeError('선택한 모든 카메라의 영상 수신을 먼저 확인하세요.')
+            if not self.ready(minimum):
+                raise RuntimeError('녹화에 필요한 카메라의 영상 수신을 확인하세요.')
             cameras = {slot: dict(device=w.device, actual=dict(w.actual),
                                   requested_size_px=list(w.size), requested_fps=w.requested_fps)
                        for slot, w in self.workers.items()}

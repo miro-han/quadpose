@@ -1,7 +1,9 @@
 import tempfile
 import time
 import unittest
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
+from unittest.mock import patch
 
 import cv2
 import numpy as np
@@ -14,6 +16,15 @@ from rig.common import write_json
 from rig.live_cuboid import CuboidMotion
 from studio.stereo import StereoSession
 from studio.motion_library import MotionLibrary
+
+
+class StudioListenerTests(unittest.TestCase):
+    def test_second_server_cannot_share_the_active_port(self):
+        from studio.server import StudioHTTPServer
+        with StudioHTTPServer(('127.0.0.1', 0), BaseHTTPRequestHandler) as first:
+            with self.assertRaises(OSError):
+                with StudioHTTPServer(first.server_address, BaseHTTPRequestHandler):
+                    pass
 
 
 class FrameSource:
@@ -63,6 +74,49 @@ class StudioStereoTests(unittest.TestCase):
         self.assertEqual(session.status()['phase'], 'needs_calibration')
         with self.assertRaises(ValueError):
             session.freeze()
+
+    def test_automatic_tracking_records_cam02_03_without_a_cam01_clock(self):
+        self.workers[3] = FrameSource('c')
+        meta = dict(self.meta, devices=['a','b','c'])
+        rig = dict(self.rig, **meta, K=self.rig['K'][:1]*3, D=self.rig['D'][:1]*3,
+                   third=dict(R=np.eye(3).tolist(), t=[.10,-.035,0.]))
+        write_json(self.folder/'active.json', dict(meta=meta, rig=rig))
+        session = self.connect()
+        geometry = CuboidMotion(rig,None)
+        truth = Pose(cv2.Rodrigues(np.array([.2,.24,.06]))[0],np.array([-.02,-.015,.62]))
+        for i, worker in self.workers.items():
+            uv = np.int32(np.round(16*geometry.pixels(truth,i-1)))
+            for a,b in EDGES[visible(geometry.box,truth,geometry.views[i-1])[2]]:
+                cv2.line(worker.frame,uv[a],uv[b],(45,45,45),2,cv2.LINE_AA,shift=4)
+        session.start_automatic()
+        cameras = {s:dict(device=w.device,actual=w.actual) for s,w in self.workers.items()}
+        rec = Recording(self.folder/'recordings',cameras,30)
+        rec.begin()
+        try:
+            session.attach_take(rec)
+            stamp = time.perf_counter_ns()
+            self.workers[1].stamp = stamp-500_000_000
+            for s in (2,3):
+                self.workers[s].stamp = stamp
+                rec.push(s,2,stamp,time.time_ns(),self.workers[s].frame)
+            self.wait_for(lambda: stamp in session.take.samples)
+            self.assertEqual(session.status()['pose']['used_slots'], [2,3])
+            self.assertEqual(session.preview().shape[1],1080)
+        finally:
+            rec.finish()
+            session.detach_take()
+        self.wait_for(lambda: '완료' in rec.motion_status)
+        library = MotionLibrary(self.folder)
+        payload = library.samples(library.list()[0]['id'])
+        self.assertEqual(payload['camera_times'][0], [])
+        row, = payload['rows']
+        self.assertEqual((row['frame1'],row['frame2'],row['frame3']), (None,0,0))
+        self.assertEqual(row['used_slots'], [2,3])
+        np.testing.assert_allclose(row['center'],truth.translation*1000,atol=4)
+        stamp = time.perf_counter_ns()
+        for worker in self.workers.values():
+            worker.stamp = stamp
+        self.wait_for(lambda: (session.status()['pose'] or {}).get('used_slots') == [1,2,3])
 
     def test_frozen_pair_pose_and_missing_view(self):
         session = self.connect()
@@ -130,14 +184,54 @@ class StudioStereoTests(unittest.TestCase):
             '0.1,0,1,0,2,-3\n0.2,1,nan,nan,nan,nan\n', encoding='utf8')
         library = MotionLibrary(self.folder)
         key = library.list()[0]['id']
+        (take / 'camera_2_timestamps.csv').write_text(
+            'seconds_from_record_start\n0.080\n0.148\n0.211\n', encoding='utf8')
         result = library.samples(key)
         self.assertEqual(result['rows'][0]['delta'], [0., 2., -3.])
         self.assertIsNone(result['rows'][0]['center'])
         self.assertIsNone(result['rows'][1]['delta'])
         self.assertIsNone(result['rows'][1]['frame2'])
+        self.assertEqual(result['camera_times'], [None, [.08, .148, .211]])
         self.assertEqual(result['replay']['phase'], 'unavailable')
 
     def test_calibrate_from_two_checkerboard_images(self):
+        self.check_board_fit(2)
+
+    def test_three_camera_calibration_uses_shared_reference(self):
+        self.workers[3] = FrameSource('c')
+        self.check_board_fit(3)
+
+    def test_last_failed_validation_survives_next_frame(self):
+        self.workers[3] = FrameSource('c')
+        session = self.connect()
+        session.calibrate()
+        views = {i: BoardFrame(w.device, w.actual, 0, w.snapshot()) for i,w in self.workers.items()}
+        points = np.zeros((48, 2), dtype=np.float32)
+        detected = {i: points for i in views}
+        def reject(*args, **kwargs):
+            self.assertEqual(session.status()['calibration_progress']['stage'], 'solving')
+            raise ValueError('독립 검증 오차 13.2 px')
+        with session.lock:
+            session.samples = [dict(ids=list(range(48)), xy=[points.tolist()] * 3)] * 11
+            with patch('studio.stereo.inspect_views', return_value=detected), \
+                    patch.object(session.sampler, 'select', return_value=('accept', None)), \
+                    patch('studio.stereo.solve_pair', side_effect=reject):
+                session.calibration_step(views, session.epoch)
+            with patch('studio.stereo.inspect_views', return_value=detected | {3: None}):
+                session.calibration_step(views, session.epoch)
+            status = session.status()
+        self.assertEqual(status['phase'], 'calibrating')
+        self.assertIsNone(status['calibration_id'])
+        self.assertEqual(status['samples'], 12)
+        self.assertIn('CAM 03', status['message'])
+        progress = status['calibration_progress']
+        self.assertEqual(progress['cameras'][-1], dict(slot=3, corners=0))
+        self.assertEqual(progress['last_validation'], dict(message='CAM 01·02 · 독립 검증 오차 13.2 px',
+                                                           samples=12, attempt=1))
+        session.reset()
+        self.assertIsNone(session.status()['calibration_progress'])
+
+    def check_board_fit(self, count):
         session = self.connect()
         session.calibrate()
         k = np.float64(self.rig['K'][0])
@@ -150,18 +244,111 @@ class StudioStereoTests(unittest.TestCase):
             translation = rng.uniform([-.12, -.13, .65], [.11, .09, .91])
             views = {}
             for i, worker in self.workers.items():
-                offset = np.array(self.rig['t']) * (i-1)
+                offset = np.array([.08, -.04, .01]) if i==3 else np.array(self.rig['t']) * (i-1)
                 dest = cv2.projectPoints(board, rotation, translation + offset, k, None)[0]
                 matrix = cv2.getPerspectiveTransform(pixels, dest.reshape(4, 2))
                 gray = cv2.warpPerspective(tile, matrix, (800, 600), borderValue=255)
                 frame = cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)
                 data = (frame, j, (j+1)*1_000_000_000, 30., '연결됨', '')
                 views[i] = BoardFrame(worker.device, worker.actual, 0, data)
-            session.calibration_step(views, session.epoch)
+            for _ in range(3):
+                session.calibration_step(views, session.epoch)
+                for view in views.values():
+                    frame, seq, stamp, *rest = view.data
+                    view.data = (frame, seq+1, stamp+200_000_000, *rest)
             if session.phase == 'ready':
                 break
         self.assertEqual(session.phase, 'ready')
         self.assertNotEqual(session.rig['calibration_id'], 'fixture')
         np.testing.assert_allclose(session.rig['t'], self.rig['t'], atol=.005)
+        if count == 3:
+            self.assertEqual(len(session.rig['K']), 3)
+            np.testing.assert_allclose(session.rig['third']['t'], [.08, -.04, .01], atol=.006)
         reopened = self.connect()
         self.assertEqual(reopened.status()['calibration_id'], session.rig['calibration_id'])
+
+    def test_recognize_track_record_three_views_and_reject_missing_evidence(self):
+        self.workers[3] = FrameSource('c')
+        meta = dict(self.meta, devices=['a','b','c'])
+        rig = dict(self.rig, **meta, third=dict(R=np.eye(3).tolist(), t=[.10,-.035,0.]))
+        rig['K'] = [rig['K'][0]] * 3
+        rig['D'] = [rig['D'][0]] * 3
+        write_json(self.folder/'active.json', dict(meta=meta, rig=rig))
+        session = self.connect()
+        geometry = CuboidMotion(rig, None)
+
+        def draw(pose):
+            for i, worker in self.workers.items():
+                worker.frame = np.full((600,800,3), 225, np.uint8)
+                pixels = geometry.pixels(pose,i-1)
+                for a,b in EDGES[visible(geometry.box,pose,geometry.views[i-1])[2]]:
+                    p,q = np.int32(np.round(pixels[[a,b]] * 16))
+                    cv2.line(worker.frame,p,q,(45,45,45),2,cv2.LINE_AA,shift=4)
+            stamp = time.perf_counter_ns()
+            for worker in self.workers.values():
+                worker.stamp = stamp
+            return stamp
+
+        rotation = cv2.Rodrigues(np.float64([.2,.24,.06]))[0]
+        pose = Pose(rotation, np.float64([-.02,-.015,.62]))
+        from studio.server import StudioState
+        from types import SimpleNamespace
+        import threading
+        api = StudioState.__new__(StudioState)
+        api.stereo, api.lock, api.group = session, threading.RLock(), SimpleNamespace(recording=None)
+        draw(pose)
+        recognition = api.dispatch('stereo.recognize', {})
+        self.assertTrue(recognition['verified'])
+        source = next(v for v in recognition['sources'] if v['slot'] == recognition['source_slot'])
+        self.assertEqual([v['slot'] for v in recognition['sources']], [1,2,3])
+        session.start(recognition['token'], source['candidates'][0], source_slot=source['slot'])
+        self.assertEqual(session.status()['slots'], [1,2,3])
+        self.assertEqual(session.preview().shape[1], 1080)
+        cameras = {i:dict(device=w.device, actual=w.actual) for i,w in self.workers.items()}
+        rec = Recording(self.folder/'recordings', cameras, 30)
+        rec.begin()
+        try:
+            session.attach_take(rec)
+            moved = Pose(rotation @ cv2.Rodrigues(np.float64([0,.045,0]))[0], pose.translation + [.003,0,0])
+            stamp = draw(moved)
+            for i,w in self.workers.items():
+                rec.push(i,2,stamp,time.time_ns(),w.frame)
+            self.wait_for(lambda: stamp in session.take.samples)
+            self.assertGreater(np.linalg.norm(session.status()['pose']['rotation_deg']), .5)
+            self.assertEqual(len(session.status()['history'][-1]['rotation']), 3)
+        finally:
+            rec.finish()
+            session.detach_take()
+        self.wait_for(lambda:'완료' in rec.motion_status)
+        library = MotionLibrary(self.folder)
+        result = library.samples(library.list()[0]['id'])
+        self.assertEqual(result['cameras'], [True,True,True])
+        self.assertEqual(result['rows'][0]['frame3'], 0)
+        self.assertTrue(all(np.isfinite(result['rows'][0]['rotation'])))
+        self.workers[3].frame = np.full((600,800,3), 220, np.uint8)
+        stamp = time.perf_counter_ns()
+        for worker in self.workers.values():
+            worker.stamp = stamp
+        self.wait_for(lambda: session.status()['pose'] is None)
+        self.assertIsNone(session.status()['history'][-1]['rotation'])
+        with session.lock:
+            stamp = time.perf_counter_ns()
+            for i, worker in self.workers.items():
+                worker.frame = np.full((600, 800, 3), 40 * i, np.uint8)
+                worker.stamp = stamp
+            frame, revision = session.preview_update(None)
+            self.assertEqual(frame.shape, (270, 1080, 3))
+            np.testing.assert_array_equal(frame[20, [180, 540, 900], 1], [40, 80, 120])
+            self.assertTrue(np.array_equal(frame[:, :, 0], frame[:, :, 1]))
+            self.assertIsNone(session.preview_update(revision)[0])
+
+            self.workers[1].stamp -= 3_000_000_000
+            self.workers[3].frame[:] = 175
+            self.workers[3].stamp += 1
+            frame, _ = session.preview_update(revision)
+            np.testing.assert_array_equal(frame[20, [180, 540, 900], 1], [0, 80, 175])
+            self.assertIsNone(session.status()['pose'])
+        draw(moved)
+        self.wait_for(lambda: session.status()['pose'] is not None)
+        frame = session.preview()
+        self.assertTrue(np.any(frame[:, :, 1] > frame[:, :, 0]))

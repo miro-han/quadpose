@@ -1,5 +1,6 @@
 """Capture the two unmodified frames whose checkerboard overlays the operator sees."""
 import time
+from itertools import combinations, product
 import tkinter as tk
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
@@ -10,6 +11,7 @@ import cv2
 from PIL import Image, ImageTk
 
 from capture.camera_core import CaptureGroup
+from capture.calibration_video import CALIBRATION_SKEW_NS, STATIC_BOARD_SKEW_NS
 from rig.box_pair import checker_corners
 
 
@@ -24,8 +26,8 @@ class BoardFrame:
         return self.data
 
 
-def inspect_views(views):
-    return {slot: checker_corners(view.data[0]) for slot, view in views.items()}
+def inspect_views(views, *, fast=False):
+    return {slot: checker_corners(view.data[0], fast=fast) for slot, view in views.items()}
 
 
 def store_pair_images(directory, frames, sample):
@@ -46,19 +48,62 @@ def black_frame(frame):
     return pixels.max() < 12
 
 
-def synchronized_views(workers, consumed, now, max_skew_ns=40_000_000):
-    if set(workers)!={1,2}:
-        return {}
+def _select_views(workers, consumed, now, target_skew_ns, limit_ns, *, subset=False, oldest_before=None):
+    slots = sorted(workers)
+    if not subset and slots not in ([1,2], [1,2,3]):
+        return {}, None
     fresh = [[f for f in workers[i].recent_frames()
-              if f[0]>consumed.get(i,0) and 0<=now-f[0]<350_000_000] for i in (1,2)]
-    pairs = [(a,b) for a in fresh[0] for b in fresh[1] if abs(a[0]-b[0])<=max_skew_ns]
-    pairs.sort(key=lambda p:(min(p[0][0],p[1][0]),-abs(p[0][0]-p[1][0])),reverse=True)
-    for pair in pairs:
-        if all(not black_frame(f[3]) for f in pair):
-            return {i:BoardFrame(workers[i].device,dict(workers[i].actual),wall,
-                                 (frame,seq,stamp,0,'연결됨',''))
-                    for i,(stamp,seq,wall,frame) in enumerate(pair,1)}
-    return {}
+              if f[0]>consumed.get(i,0) and 0<=now-f[0]<350_000_000
+              and not black_frame(f[3])] for i in slots]
+    best = None
+    best_key = None
+    min_skew = None
+    for frames in product(*fresh):
+        stamps = [f[0] for f in frames]
+        if oldest_before is not None and min(stamps) > oldest_before:
+            continue
+        skew = max(stamps) - min(stamps)
+        min_skew = skew if min_skew is None else min(min_skew, skew)
+        if skew > limit_ns:
+            continue
+        # Prefer the latest tight tuple. Among relaxed candidates choose minimum skew first.
+        key = (0, -min(stamps), skew) if skew <= target_skew_ns else (1, skew, -min(stamps))
+        if best_key is None or key < best_key:
+            best_key, best = key, frames
+    if best is None:
+        return {}, min_skew/1e6 if min_skew is not None else None
+    views = {i:BoardFrame(workers[i].device,dict(workers[i].actual),wall,(frame,seq,stamp,0,'연결됨',''))
+             for i,(stamp,seq,wall,frame) in zip(slots,best)}
+    stamps = [f[0] for f in best]
+    return views, (max(stamps)-min(stamps))/1e6
+
+
+def synchronized_views(workers, consumed, now, max_skew_ns=40_000_000):
+    return _select_views(workers, consumed, now, max_skew_ns, max_skew_ns)[0]
+
+
+def tracking_view_sets(workers, consumed, now, last_stamp=0):
+    # All participating timestamps move forward, including across a change
+    # of the reference camera. Allow the third camera one sync window to arrive.
+    after = {slot: max(consumed.get(slot, 0), last_stamp) for slot in workers}
+    full = synchronized_views(workers, after, now)
+    if full:
+        return [full]
+    pairs = []
+    for ids in combinations(sorted(workers), 2):
+        remaining = [w.snapshot()[2] for s,w in workers.items() if s not in ids]
+        cutoff = now-40_000_000 if any(now-t <= 80_000_000 for t in remaining) else None
+        pair, _ = _select_views({i: workers[i] for i in ids}, after, now,
+                                40_000_000, 40_000_000, subset=True, oldest_before=cutoff)
+        if pair:
+            stamps = [v.data[2] for v in pair.values()]
+            pairs.append((min(stamps), max(stamps)-min(stamps), pair))
+    return [p for _,_,p in sorted(pairs, key=lambda item: (-item[0], item[1]))]
+
+
+def calibration_views(workers, consumed, now):
+    """Candidate samples; VideoSampler must establish a stationary board before acceptance."""
+    return _select_views(workers, consumed, now, CALIBRATION_SKEW_NS, STATIC_BOARD_SKEW_NS)
 
 
 class LiveBoardPair:

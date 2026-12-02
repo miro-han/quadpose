@@ -12,6 +12,50 @@ from rig.box_pair import PLAIN_BOARD
 
 
 class VideoTests(unittest.TestCase):
+    def board_observation(self, time_ms, delays=(0, 25, 60), cam3_dx=0):
+        pattern = (np.indices((110, 140)).sum(0)%2*255).astype(np.uint8)
+        image = cv2.cvtColor(pattern, cv2.COLOR_GRAY2BGR)
+        points = np.indices((6,8)).transpose(1,2,0).reshape(-1,2).astype(np.float32)*8+20
+        validated = {}
+        for slot, delay in enumerate(delays, 1):
+            view = BoardFrame({}, {}, 0, (image, 1, (time_ms+delay)*1_000_000))
+            offset = [cam3_dx if slot == 3 else 0, 0]
+            validated[slot] = view, np.float32(points+offset)
+        return validated
+
+    def test_all_cameras_must_have_an_overlapping_stationary_interval(self):
+        sampler = VideoSampler()
+        for time_ms in (1000, 1150, 1350):
+            action, _ = sampler.select(self.board_observation(time_ms), [], require_stable=True)
+            self.assertEqual(action, 'wait')
+        action, views = sampler.select(self.board_observation(1420), [], require_stable=True)
+        self.assertEqual(action, 'accept')
+        self.assertEqual(set(views), {1, 2, 3})
+        self.assertFalse(sampler.anchor)
+        self.assertEqual(sampler.last_accept_ns, 1_420_000_000)
+
+    def test_motion_in_one_camera_and_interrupted_observations_restart_hold(self):
+        sampler = VideoSampler()
+        for time_ms, shift in ((1000, 0), (1200, 0), (1380, 8), (1600, 8),
+                               (3500, 8), (3500, 8), (3700, 8)):
+            self.assertEqual(sampler.select(self.board_observation(time_ms, cam3_dx=shift),
+                                            [], require_stable=True)[0], 'wait')
+        self.assertEqual(sampler.select(self.board_observation(3910, cam3_dx=8),
+                                        [], require_stable=True)[0], 'accept')
+
+    def test_native_sync_limit_and_three_camera_board_loss(self):
+        sampler = VideoSampler()
+        views = self.board_observation(1000, (0, 10, 35))
+        self.assertEqual(sampler.select(self.board_observation(1000), [])[0], 'wait')
+        self.assertEqual(sampler.select(views, [])[0], 'accept')
+        for time_ms in (2000, 2250):
+            self.assertEqual(sampler.select(self.board_observation(time_ms), [], True)[0], 'wait')
+        self.assertEqual(sampler.select(self.board_observation(2450, (0, 40, 121)), [], True)[0], 'wait')
+        self.assertFalse(sampler.anchor)
+        self.assertEqual(sampler.select(self.board_observation(2600), [], True)[0], 'wait')
+        self.assertEqual(sampler.select({}, [], True)[0], 'wait')
+        self.assertFalse(sampler.anchor)
+
     def test_two_recorded_views_to_metric_rig(self):
         k = np.float64([[720,0,400],[0,710,300],[0,0,1]])
         baseline = np.array([-.11,.004,.003])

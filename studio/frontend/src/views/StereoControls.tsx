@@ -1,8 +1,28 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { rpc } from "../api";
 import type { ChartPoint } from "./MotionChart";
 import { UtilityAction } from "../ui";
+
+interface CalibrationProgress {
+  stage: string;
+  cameras: { slot: number; corners: number | null }[];
+  skew_ms: number | null;
+  limit_ms: number;
+  check_limit_hz?: number;
+  last_validation?: { message: string; samples: number; attempt: number } | null;
+}
+
+const calibrationStages: Record<string, string> = {
+  waiting: "카메라 영상 대기",
+  sync: "동시 프레임 대기",
+  detect: "보드 교점 확인",
+  diversity: "새 보드 자세 수집",
+  solving: "보정값 계산 및 검증",
+};
+
+// Older Studio servers expose solve_pair failures only in the transient status message.
+const legacySolveFailure = /^(?:CAM \d+·\d+ · )?(?:독립 검증 오차 |독립 검사용 보드 자세를 |공통 교점 방향을 |1번 영상의 판 자세를 |\d+번 기준으로 판을 화면 상하좌우와 |\d+번 내부 보정이 불안정|보정값이 불안정|두 카메라 사이 보정이 불안정)/;
 
 export interface StereoStatus {
   phase: string;
@@ -10,29 +30,45 @@ export interface StereoStatus {
   samples: number;
   minimum: number;
   calibration_id: string | null;
+  continuous_preview?: boolean;
+  frame_detection?: boolean;
+  tracking_method?: "current_frame" | null;
+  needs_rotation_reference?: boolean;
+  calibration_progress?: CalibrationProgress | null;
   history: ChartPoint[];
+  slots: number[];
   pose: {
     delta_mm: number[];
     center_mm: number[];
-    rotation_deg: number[];
+    rotation_deg: number[] | null;
     table_yaw_deg: number | null;
     turns: number;
+    used_slots?: number[];
     frame: number;
     skew_ms: number;
   } | null;
 }
 
 type Point = [number, number];
-type Selection = { token: string; image: string };
+type FaceView = { slot: number; image: string; candidates: Point[][] };
+type Selection = { token: string; source_slot: number; sources: FaceView[]; verified: boolean };
 
-export function StereoControls({ stereo, ready, recording, refresh }: {
+export function StereoControls({ stereo, ready, recording, refresh, recordButton }: {
   stereo: StereoStatus;
   ready: boolean;
   recording: boolean;
   refresh: () => Promise<void>;
+  recordButton: React.ReactNode;
 }) {
   const [selection, setSelection] = useState<Selection | null>(null);
   const [points, setPoints] = useState<Point[]>([]);
+  const [candidate, setCandidate] = useState(0);
+  const [sourceSlot, setSourceSlot] = useState(1);
+  const source = selection?.sources.find(view => view.slot === sourceSlot);
+  function selectView(view: FaceView) {
+    setSourceSlot(view.slot); setCandidate(0);
+    setPoints(view.candidates[0] ?? []);
+  }
   const [useSam, setUseSam] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -45,12 +81,12 @@ export function StereoControls({ stereo, ready, recording, refresh }: {
     setBusy(true);
     setError("");
     try {
-      if (action === "freeze") {
-        const snapshot = await rpc<Selection>("stereo.freeze");
-        setPoints([]);
+      if (action === "recognize") {
+        const snapshot = await rpc<Selection>("stereo.recognize");
+        selectView(snapshot.sources.find(view => view.slot === snapshot.source_slot)!);
         setSelection(snapshot);
       } else {
-        await rpc("stereo." + action, action === "start" ? { points, token: selection?.token, use_sam: useSam } : {});
+        await rpc("stereo." + action, action === "start" ? { points, token: selection?.token, use_sam: useSam, source_slot: sourceSlot } : {});
         setSelection(null);
       }
       await refresh();
@@ -61,54 +97,121 @@ export function StereoControls({ stereo, ready, recording, refresh }: {
     }
   }
 
-  const pose = stereo.pose;
-  const active = ["calibrating", "tracking", "selecting"].includes(stereo.phase);
+  const phase = stereo.phase;
+  const calibrating = phase === "calibrating";
+  const tracking = phase === "tracking";
+  const selecting = phase === "selecting";
+  const calibrated = Boolean(stereo.calibration_id);
+  const progress = calibrating ? stereo.calibration_progress : null;
+  const enoughSamples = stereo.samples >= stereo.minimum;
+  const legacy = calibrating && enoughSamples && progress?.last_validation === undefined;
+  const previousSamples = useRef(stereo.samples);
+  const [observedFailure, setObservedFailure] = useState<{ samples: number; message: string } | null>(null);
+  useEffect(() => {
+    if (legacy && legacySolveFailure.test(stereo.message)) {
+      setObservedFailure({ samples: stereo.samples, message: stereo.message });
+    } else if (!legacy || stereo.samples < previousSamples.current) {
+      setObservedFailure(null);
+    }
+    previousSamples.current = stereo.samples;
+  }, [legacy, stereo.samples, stereo.message]);
+  const lastValidation = legacy && stereo.samples >= previousSamples.current ? observedFailure : progress?.last_validation;
+  const solving = progress?.stage === "solving";
+  let title = "인식할 상자 준비";
+  let hint = "세 영상에 상자가 보이면 물체 인식을 시작하세요.";
+  if (calibrating) {
+    title = calibrationStages[progress?.stage ?? ""] ?? "체커보드 보정 중";
+    hint = stereo.message;
+  } else if (!ready) {
+    title = "카메라 입력 확인"; hint = "CAM 01·02·03의 영상 수신을 기다립니다.";
+  } else if (recording) {
+    title = tracking ? "움직임 기록 중" : "원본 영상 녹화 중";
+    hint = tracking ? stereo.message : "녹화를 마치면 촬영 파일을 저장합니다.";
+  } else if (tracking) {
+    title = stereo.pose ? "상자 추적 중" : "측정 대기";
+    hint = stereo.message;
+  } else if (selecting) {
+    title = "물체 인식"; hint = "검출한 앞면이 추적할 상자인지 확인하세요.";
+  } else if (phase === "ready" && calibrated) {
+    title = "검증된 보정값 적용 완료";
+    hint = "세 카메라에 상자를 보여주고 물체 인식을 시작하세요.";
+  }
   return (
-    <section className="sidebar-section" aria-label="두 카메라 상자 추적">
-      <strong className="studio-label">두 카메라 상자 추적 · CAM 01 + 02</strong>
-      <div role="status">{ready ? stereo.message : "두 슬롯의 실시간 영상 수신을 기다립니다."}</div>
-      {stereo.phase === "calibrating" && <span>보정 표본 {stereo.samples} / {stereo.minimum}쌍 이상</span>}
-      {pose && ready && (
-        <dl className="stereo-readings">
-          <dt>중심 X · Y · Z</dt><dd>{pose.center_mm?.map(n => n.toFixed(1)).join(" / ")} mm</dd>
-          <dt>ΔX · ΔY · ΔZ</dt><dd>{pose.delta_mm.map(n => n.toFixed(1)).join(" / ")} mm</dd>
-          <dt>롤 · 피치 · 요</dt><dd>{pose.rotation_deg.map(n => n.toFixed(1)).join(" / ")} °</dd>
-          <dt>책상 요 · 회전</dt><dd>{pose.table_yaw_deg?.toFixed(1) ?? "—"}° · {pose.turns}바퀴</dd>
-          <dt>프레임 수신 시각 차</dt><dd>{pose.skew_ms.toFixed(1)} ms</dd>
-        </dl>
-      )}
-      {!active && (
-        <UtilityAction disabled={busy || !ready || recording} onClick={() => void act("calibrate")}>
-          {stereo.calibration_id ? "체커보드 다시 보정" : "체커보드 보정 시작"}
-        </UtilityAction>
-      )}
-      {stereo.calibration_id && stereo.phase !== "calibrating" && (
-        <UtilityAction disabled={busy || !ready || recording} onClick={() => void act("freeze")}>
-          상자 앞면 선택
-        </UtilityAction>
-      )}
-      {active && <UtilityAction disabled={busy || recording} onClick={() => void act("stop")}>중지</UtilityAction>}
+    <section className="demo-actionbar" aria-label="추적 제어">
+      <div aria-live={calibrating ? "polite" : undefined}><h2>{title}</h2><p>{hint}</p></div>
+      <div className="demo-actions">
+        {(calibrating || selecting || tracking) && !recording &&
+          <button disabled={busy} onClick={() => void act("stop")}>
+            {tracking ? "추적 종료" : calibrating ? (stereo.samples > 0 ? "표본 지우고 보정 취소" : "보정 취소") : "취소"}
+          </button>}
+        {tracking || recording ? recordButton : !calibrating &&
+          <button className="demo-primary" disabled={busy || !ready || phase === "waiting"}
+            onClick={() => void act(calibrated && stereo.frame_detection ? "autotrack" : "recognize")}>
+            {busy ? "인식 중…" : calibrated && stereo.frame_detection ? "물체 인식 · 추적 시작" : "물체 인식"}</button>}
+        {tracking && !recording && stereo.needs_rotation_reference &&
+          <button disabled={busy} onClick={() => void act("rotation_reference")}>현재 회전을 0°로 설정</button>}
+      </div>
+      {calibrating && <div className="calibration-feedback">
+        <div className="calibration-summary">
+          <strong>수집한 표본 {stereo.samples}세트 <small>{stereo.minimum}세트부터 자동 검증</small></strong>
+          <span>체커보드 내부 교점 8×6 · 한 칸 25 mm</span>
+        </div>
+        {enoughSamples && <div className="calibration-validation" role="status">
+          {solving ? <strong>계산 중 · 판을 잠시 내려놓아도 됩니다.</strong> : !lastValidation &&
+            <strong>최소 표본을 모았습니다. 검증을 통과하면 자동 저장됩니다.</strong>}
+          {lastValidation && <>
+            <strong>{solving ? "직전 검증 보류" : "검증 보류"} · {lastValidation.samples}세트
+              {progress?.last_validation && `에서 ${progress.last_validation.attempt}차 검증`}</strong>
+            <span>{lastValidation.message}</span>
+          </>}
+        </div>}
+        {progress && <>
+          <dl className="calibration-readings" aria-label="카메라별 체커보드 교점 검출">
+            {progress.cameras.map(({slot, corners}) => {
+              const measured = progress.stage !== "waiting" && progress.stage !== "sync" && corners != null && corners >= 0;
+              return <div key={slot}><dt>CAM {String(slot).padStart(2, "0")}</dt>
+                <dd className={measured && corners === 48 ? "complete" : undefined}>
+                  {measured ? `교점 ${corners}/48` : "교점 확인 대기"}
+                </dd></div>;
+            })}
+          </dl>
+          <span className="calibration-timing">영상 수신 시차 {progress.skew_ms == null ? "확인 대기" : `${progress.skew_ms.toFixed(1)} ms`}
+            {" · "}허용 {progress.limit_ms} ms
+            {progress.check_limit_hz && <> · 보정판 검사 최대 {progress.check_limit_hz}회/초</>}</span>
+        </>}
+      </div>}
       {error && !selection && <div role="alert" className="studio-error-banner">{error}</div>}
-      {selection && createPortal(
-        <div className="stereo-picker" role="dialog" aria-modal="true" aria-label="앞면 네 꼭짓점 선택"
+      {selection && source && createPortal(
+        <div className="stereo-picker" role="dialog" aria-modal="true" aria-label="인식한 상자 확인"
           onKeyDown={e => { if (e.key === "Escape" && !busy) void act("stop"); }}>
           <div className="stereo-picker-body">
-            <strong>CAM 01 · 100×100 mm 앞면 선택</strong>
-            <span>왼쪽 위부터 시계 방향으로 네 꼭짓점을 누르세요. ({points.length}/4)</span>
-            <label><input type="checkbox" checked={useSam} disabled={busy} onChange={e => setUseSam(e.target.checked)} /> SAM 2 윤곽도 사용</label>
+            <strong>인식한 상자 확인</strong>
+            <label>인식 시점 <select value={sourceSlot} disabled={busy} onChange={e => selectView(selection.sources.find(v => v.slot === +e.target.value)!)}>
+              {selection.sources.map(v => <option key={v.slot} value={v.slot}>CAM 0{v.slot} · 후보 {v.candidates.length}개</option>)}</select></label>
+            <span>{points.length === 4 ? candidate === 0 && sourceSlot === selection.source_slot && selection.verified ? "세 시점에서 상자 모서리가 일치합니다." : "표시한 네 점이 상자의 정사각형 앞면인지 확인하세요."
+              : `앞면의 왼쪽 위부터 시계 방향으로 네 점을 선택하세요. (${points.length}/4)`}</span>
             <div className="stereo-picker-image" onClick={e => {
               if (points.length >= 4 || busy) return;
               const r = e.currentTarget.getBoundingClientRect();
-              setPoints([...points, [(e.clientX-r.left)/r.width, (e.clientY-r.top)/r.height]]);
+              setCandidate(-1); setPoints([...points, [(e.clientX-r.left)/r.width, (e.clientY-r.top)/r.height]]);
             }}>
-              <img src={selection.image} alt="꼭짓점을 선택할 1번 카메라 정지 영상" draggable={false} />
+              <img src={source.image} alt={`상자 앞면을 확인할 카메라 ${sourceSlot} 정지 영상`} draggable={false} />
+              {points.length === 4 && <svg className="face-outline" viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden="true">
+                <polygon points={points.map(p => p.join(",")).join(" ")} /></svg>}
               {points.map(([x,y],i) => <b key={i} style={{left: x*100+"%", top: y*100+"%"}}>{i+1}</b>)}
             </div>
             <div className="stereo-picker-actions">
               <UtilityAction autoFocus disabled={busy} onClick={() => void act("stop")}>취소</UtilityAction>
-              <UtilityAction disabled={busy || !points.length} onClick={() => setPoints(points.slice(0,-1))}>한 점 취소</UtilityAction>
-              <UtilityAction variant="solid" disabled={busy || points.length !== 4} onClick={() => void act("start")}>추적 시작</UtilityAction>
+              {source.candidates.length > 1 && <UtilityAction disabled={busy} onClick={() => {
+                const next = (candidate + 1) % source.candidates.length;
+                setCandidate(next); setPoints(source.candidates[next]);
+              }}>다른 후보</UtilityAction>}
+              <UtilityAction disabled={busy || !points.length} onClick={() => {setCandidate(-1); setPoints([]);}}>직접 지정</UtilityAction>
+              {calibrated ? <UtilityAction variant="solid" disabled={busy || points.length !== 4} onClick={() => void act("start")}>추적 시작</UtilityAction>
+                : <UtilityAction variant="solid" disabled={busy} onClick={() => void act("calibrate")}>세 카메라 보정 시작</UtilityAction>}
             </div>
+            {!calibrated && <small>이 배치의 3차원 자세를 측정하려면 세 카메라를 먼저 보정해야 합니다. 보정 후 상자를 다시 인식하세요.</small>}
+            {calibrated && <details><summary>인식 옵션</summary><label><input type="checkbox" checked={useSam} disabled={busy} onChange={e => setUseSam(e.target.checked)}/> SAM 2 윤곽 사용</label></details>}
             {error && <span role="alert">{error}</span>}
           </div>
         </div>, document.body

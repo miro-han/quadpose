@@ -1,0 +1,214 @@
+"""Detect the known cuboid from a single set of calibrated images."""
+from itertools import combinations
+
+import cv2
+import numpy as np
+
+from pose.fusion import EDGES, EDGE_AXES, SIGNS, Pose, skew
+from rig.box_motion import TrackingGap
+from rig.face_recognition import front_faces
+from rig.live_cuboid import CuboidMotion
+from rig.silhouette_pose import locate
+
+
+SCALE = .65
+EDGE_SAMPLES = np.linspace(.08, .92, 7)[None, None, :, None]
+MAX_FITS = 8
+
+
+class FrameDetector:
+    def __init__(self, rig, view_indices=None):
+        self.geometry = CuboidMotion(rig, None, view_indices)
+        self.cameras = self.geometry.views
+        self.vertices = self.geometry.box.vertices
+        self.sizes = np.array(self.geometry.box.size_m)
+        self.projections = [c.intrinsic @ np.column_stack((c.rotation, -c.rotation @ c.center))
+                            for c in self.cameras]
+        self.fundamentals = {}
+        for i, j in combinations(range(len(self.cameras)), 2):
+            a, b = self.cameras[i], self.cameras[j]
+            rotation = b.rotation @ a.rotation.T
+            translation = b.rotation @ (a.center - b.center)
+            self.fundamentals[i, j] = (np.linalg.inv(b.intrinsic).T @ skew(translation)
+                                       @ rotation @ np.linalg.inv(a.intrinsic))
+
+    def face_poses(self, frame, gray, i):
+        cam = self.cameras[i]
+        basis = np.eye(3)
+        unit_quad = np.float64([[-1,-1,0], [1,-1,0], [1,1,0], [-1,1,0]]) / 2
+        for rough in front_faces(frame, limit=4):
+            precise = cv2.cornerSubPix(gray, rough.copy(), (6,6), (-1,-1),
+                                       (cv2.TERM_CRITERIA_COUNT | cv2.TERM_CRITERIA_EPS, 18, .05))
+            quads = [rough]
+            if np.max(np.linalg.norm(precise - rough, axis=1)) < 9:
+                quads.append(precise)
+            for u, v in ((0, 1), (2, 1), (0, 2)):
+                axes = np.column_stack((basis[u], basis[v], np.cross(basis[u], basis[v])))
+                pattern = unit_quad * [self.sizes[u], self.sizes[v], 0]
+                half_depth = self.sizes[3-u-v] / 2
+                for quad in quads:
+                    _, rotations, offsets, errors = cv2.solvePnPGeneric(
+                        pattern, quad, cam.intrinsic, self.geometry.dist[i], flags=cv2.SOLVEPNP_IPPE)
+                    if errors is None:
+                        continue
+                    for rv, tv, error in zip(rotations, offsets, errors.ravel()):
+                        if not np.isfinite(error) or error > 5 or tv[2, 0] <= 0:
+                            continue
+                        rotation = cv2.Rodrigues(rv)[0]
+                        normal = rotation[:, 2]
+                        center = tv.ravel() + np.sign(tv.ravel() @ normal) * half_depth * normal
+                        yield Pose(cam.rotation.T @ rotation @ axes.T, cam.center + cam.rotation.T @ center)
+
+    def image_lines(self, small, i):
+        raw = self.geometry.lines.detect(small)[0]
+        if raw is None:
+            return np.empty((0, 2, 2))
+        lines = (raw.reshape(-1, 2, 2) + .5) / SCALE - .5
+        lengths = np.linalg.norm(lines[:, 1] - lines[:, 0], axis=1)
+        indices = np.flatnonzero((lengths > 31) & (lengths < .64 * min(self.cameras[i].image_size)))
+        indices = indices[np.argsort(-lengths[indices])[:200]]
+        if not len(indices):
+            return np.empty((0, 2, 2))
+        k = self.cameras[i].intrinsic
+        return cv2.undistortPoints(np.float64(lines[indices]).reshape(-1,1,2), k,
+                                   self.geometry.dist[i], P=k).reshape(-1,2,2)
+
+    def matched_edges(self, lines):
+        def homogeneous(points):
+            return np.concatenate((points, np.ones_like(points[..., :1])), axis=-1)
+
+        matches = []
+        for (i, j), fundamental in self.fundamentals.items():
+            if not len(lines[i]) or not len(lines[j]):
+                continue
+            rays = homogeneous(lines[i]) @ fundamental.T
+            norms = np.maximum(np.linalg.norm(rays[..., :2], axis=-1), 1e-10)
+            for other in (lines[j], lines[j][:, ::-1]):
+                errors = np.abs(np.einsum('mdk,ndk->mnd', rays, homogeneous(other))) / norms[:, None, :]
+                left, right = np.where(errors.max(axis=-1) < 7)
+                if not len(left):
+                    continue
+                xyz = cv2.triangulatePoints(self.projections[i], self.projections[j],
+                                            lines[i][left].reshape(-1,2).T, other[right].reshape(-1,2).T)
+                with np.errstate(divide='ignore', invalid='ignore'):
+                    ends = (xyz[:3] / xyz[3]).T.reshape(-1,2,3)
+                    centers = ends.mean(axis=1)
+                    spans = ends[:, 1] - ends[:, 0]
+                    lengths = np.linalg.norm(spans, axis=1)
+                    in_front = np.logical_and.reduce([((centers-c.center) @ c.rotation[2]) > .1
+                                                      for c in self.cameras])
+                for size in np.unique(self.sizes):
+                    keep = in_front & (np.abs(lengths - size) < .18 * size)
+                    for k in np.flatnonzero(keep):
+                        cost = errors[left[k],right[k]].mean()/6 + abs(lengths[k]-size)/(.16*size)
+                        matches.append((cost, centers[k], spans[k] / lengths[k], size))
+        return sorted(matches, key=lambda m: m[0])[:100]
+
+    def edge_poses(self, small):
+        lines = [self.image_lines(im, i) for i, im in enumerate(small)]
+        angles = np.radians(np.arange(0, 360, 12))[:, None]
+        rotations, centers = [], []
+        for _, middle, axis, size in self.matched_edges(lines):
+            if axis[1] < 0:
+                axis = -axis
+            tangent = np.cross(np.eye(3)[np.argmin(abs(axis))], axis)
+            tangent /= np.linalg.norm(tangent)
+            x = np.cos(angles)*tangent + np.sin(angles)*np.cross(axis, tangent)
+            fixed = np.broadcast_to(axis, x.shape)
+            if size == self.sizes[1]:
+                y, z = fixed, np.cross(x, fixed)
+                offset = (self.sizes[0]*x + self.sizes[2]*z) / 2
+            else:
+                y, z = np.cross(fixed, x), fixed
+                offset = (self.sizes[0]*x + self.sizes[1]*y) / 2
+            rotations.append(np.stack((x, y, z), axis=-1))
+            centers.append(middle + offset)
+        if not centers:
+            return [], []
+        return np.concatenate(rotations), np.concatenate(centers)
+
+    def costs(self, rotations, centers, distances):
+        """Score metric edges in all images, in batches to bound working memory."""
+        scores = []
+        for start in range(0, len(centers), 192):
+            rot, xyz = rotations[start:start+192], centers[start:start+192]
+            world = np.einsum('vi,nji->nvj', self.vertices, rot) + xyz[:, None, :]
+            costs = []
+            for i, (cam, dist) in enumerate(zip(self.cameras, distances)):
+                pixels = cv2.projectPoints(world.reshape(-1,3), cv2.Rodrigues(cam.rotation)[0],
+                                           -cam.rotation @ cam.center, cam.intrinsic, self.geometry.dist[i])[0]
+                edges = ((pixels.reshape(-1,8,2) + .5) * SCALE - .5)[:, EDGES]
+                camera_local = np.einsum('nji,nj->ni', rot, cam.center-xyz)
+                facing = SIGNS[None] * camera_local[:, None] > self.sizes / 2
+                adjacent = facing[:, EDGES[:,0]].copy()
+                adjacent[:, np.arange(len(EDGES)), EDGE_AXES] = False
+                visible_edges = adjacent.any(axis=2)
+                samples = edges[:,:,0,None]*(1-EDGE_SAMPLES) + edges[:,:,1,None]*EDGE_SAMPLES
+                pixels = np.rint(np.nan_to_num(samples).clip(-10000,10000)).astype(int)
+                x, y = pixels[...,0], pixels[...,1]
+                h, w = dist.shape
+                distance = np.where((x>=0) & (x<w) & (y>=0) & (y<h),
+                                    dist[y.clip(0,h-1), x.clip(0,w-1)], 30)
+                cost = (np.minimum(np.median(distance, axis=-1), 12) * visible_edges).sum(axis=1)
+                front = np.min((world-cam.center) @ cam.rotation[2], axis=1) > .05
+                costs.append(np.where(front, cost / np.maximum(1, visible_edges.sum(axis=1)), np.inf))
+            scores.extend(np.mean(costs, axis=0) + .65*np.max(costs, axis=0))
+        return np.asarray(scores)
+
+    def verify(self, frames, rotations, centers, distances, *, deduplicate):
+        costs = self.costs(rotations, centers, distances)
+        tried = []
+        best = None
+        for i in np.argsort(costs):
+            if len(tried) >= MAX_FITS or not np.isfinite(costs[i]):
+                break
+            if best is not None:
+                if costs[i] > best[0] + .5:
+                    break
+                if np.linalg.norm(centers[i] - best[1].translation) < .025:
+                    continue
+            if deduplicate and any(np.linalg.norm(centers[i]-centers[j]) < .005 and
+                                   abs(rotations[i,:,2] @ rotations[j,:,2]) > .98 for j in tried):
+                continue
+            tried.append(i)
+            try:
+                fit = self.geometry.fit_image_seed(frames, Pose(rotations[i], centers[i]))
+            except (TrackingGap, cv2.error):
+                continue
+            if fit is None:
+                continue
+            _, pose, overlays = fit
+            if best is None:
+                best = costs[i], pose, overlays
+            elif np.linalg.norm(pose.translation - best[1].translation) > .025:
+                raise TrackingGap('서로 다른 두 위치가 영상에 맞아 상자를 구분하는 중')
+        return None if best is None else best[1:]
+
+    def detect(self, frames):
+        if len(frames) != len(self.cameras) or any(f is None for f in frames):
+            raise TrackingGap('보정된 모든 카메라의 영상을 기다리는 중')
+        grays = [cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY) for frame in frames]
+        small = [cv2.resize(gray, None, fx=SCALE, fy=SCALE, interpolation=cv2.INTER_AREA) for gray in grays]
+        outlines = []
+        for i, im in enumerate(small):
+            edges = cv2.Canny(im, 25, 65)
+            if not np.any(edges):
+                raise TrackingGap(f'CAM {i+1:02}에서 모서리가 보이지 않습니다.')
+            outlines.append(edges)
+        fit = locate(self, grays, small, outlines, SCALE)
+        if fit is not None:
+            return *fit, small, 'silhouette'
+        distances = [cv2.distanceTransform(255-edge, cv2.DIST_L2, 3) for edge in outlines]
+        faces = [p for i, (frame, gray) in enumerate(zip(frames, grays))
+                 for p in self.face_poses(frame, gray, i)]
+        if faces:
+            fit = self.verify(frames, np.array([p.rotation for p in faces]),
+                              np.array([p.translation for p in faces]), distances, deduplicate=False)
+            if fit is not None:
+                return *fit, small, 'face'
+        rotations, centers = self.edge_poses(small)
+        if len(centers):
+            fit = self.verify(frames, rotations, centers, distances, deduplicate=True)
+            if fit is not None:
+                return *fit, small, 'edges'
+        raise TrackingGap('현재 영상에서 같은 상자의 면과 모서리를 다시 찾는 중')

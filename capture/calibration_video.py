@@ -8,6 +8,12 @@ import numpy as np
 from rig.box_pair import checker_corners, grid_distance, solve_pair
 
 
+CALIBRATION_SKEW_NS = 35_000_000
+STATIC_BOARD_SKEW_NS = 120_000_000
+BOARD_HOLD_NS = 350_000_000
+MAX_HOLD_GAP_NS = 1_000_000_000
+
+
 def solve_recorded(samples, meta, directory, recording=None):
     """Use stored host timestamps, including those from held sequential poses."""
     if recording and not recording.done.wait(30):
@@ -62,9 +68,13 @@ class VideoSampler:
         self.anchor = {}
         self.first = self.second = None
         self.last_accept_ns = 0
+        self.hold_stamps = {}
+        self.hold_count = 0
 
     def reset_pose(self):
         self.anchor.clear()
+        self.hold_stamps.clear()
+        self.hold_count = 0
         self.first = self.second = None
 
     def stable(self, slot, stamp, corners):
@@ -74,21 +84,48 @@ class VideoSampler:
             return False
         return stamp-old[0]>=350_000_000
 
-    def select(self, validated, samples):
+    def held_in_all_views(self, validated):
+        stamps = {slot: view.data[2] for slot,(view,_) in validated.items()}
+        if self.hold_stamps == stamps:
+            return False
+        continuous = self.hold_stamps.keys() == stamps.keys() and all(
+            0 < stamp-self.hold_stamps[slot] <= MAX_HOLD_GAP_NS for slot,stamp in stamps.items())
+        if not continuous or any(grid_distance(self.anchor[i][1],pts)>2.5 for i,(_,pts) in validated.items()):
+            self.anchor = {i: (stamps[i], pts.copy()) for i,(_,pts) in validated.items()}
+            self.hold_count = 0
+        self.hold_stamps = stamps
+        self.hold_count += 1
+        # Every camera must cover the same stationary interval despite its exposure phase.
+        common_hold_ns = min(stamps.values()) - max(stamp for stamp,_ in self.anchor.values())
+        return self.hold_count >= 3 and common_hold_ns >= BOARD_HOLD_NS
+
+    def select(self, validated, samples, require_stable=False):
         slots = set(validated)
         single = len(slots)==1
+        if require_stable and slots not in ({1,2}, {1,2,3}):
+            self.reset_pose()
+            return 'wait','모든 카메라에 체커보드 전체가 보이도록 놓으세요.'
         for i,(view,pts) in validated.items():
             x,y,w,h = cv2.boundingRect(np.float32(pts))
             crop = view.data[0][y:y+h,x:x+w]
             if not crop.size or cv2.Laplacian(cv2.cvtColor(crop,cv2.COLOR_BGR2GRAY),cv2.CV_32F).var()<20:
-                self.anchor.pop(i,None)
-                return 'wait','판 전체가 선명하게 보이도록 잠시 멈추세요.'
+                if require_stable:
+                    self.reset_pose()
+                else:
+                    self.anchor.pop(i,None)
+                return 'wait',f'CAM {i:02}에서 보정판이 흐립니다. 판을 멈추고 초점을 확인하세요.'
             if single and not self.stable(i,view.data[2],pts):
                 return 'wait','같은 자세를 유지하세요. 두 카메라를 차례로 확인합니다.'
-        if slots=={1,2}:
+        if slots in ({1,2}, {1,2,3}):
             left,right = validated[1],validated[2]
-            if abs(left[0].data[2]-right[0].data[2])>35_000_000:
-                return 'wait','같은 시각의 두 영상을 기다립니다.'
+            stamps = [v.data[2] for v,_ in validated.values()]
+            limit = STATIC_BOARD_SKEW_NS if require_stable else CALIBRATION_SKEW_NS
+            if max(stamps)-min(stamps)>limit:
+                if require_stable:
+                    self.reset_pose()
+                return 'wait','같은 시각의 카메라 영상을 기다립니다.'
+            if require_stable and not self.held_in_all_views(validated):
+                return 'wait','보정판을 현재 위치에서 약 1초간 고정하세요.'
         elif slots=={1} and self.second is not None:
             left,right = self.first,self.second
             if grid_distance(left[1],validated[1][1])>3:
@@ -113,4 +150,4 @@ class VideoSampler:
             return 'switch2','판 고정 · 2번 카메라 촬영 중입니다.'
         self.last_accept_ns = stamp
         self.reset_pose()
-        return 'accept',{1:left,2:right}
+        return 'accept',validated if not single else {1:left,2:right}

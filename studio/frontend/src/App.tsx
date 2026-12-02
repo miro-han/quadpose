@@ -1,165 +1,82 @@
-import React, { useEffect, useMemo, useState } from "react";
-import {
-  Layers,
-  Minus,
-  Palette,
-  Square,
-  X,
-} from "lucide-react";
-import {
-  AppearancePanel,
-  CompactAction,
-  CompactPill,
-  CompactSegmented,
-  DesignSystemProvider,
-  IconAction,
-  StatusPill,
-  UtilityShell,
-  WorkspaceShell,
-  createNativeShellAdapter,
-} from "./ui";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { Ellipsis, Minus, Square, X } from "lucide-react";
+import { AppearancePanel, CompactPill, DesignSystemProvider, IconAction, UtilityShell,
+  WorkspaceShell, createNativeShellAdapter } from "./ui";
 import { rpc } from "./api";
 import { CameraStudioView } from "./views/CameraStudioView";
 import { SamTrackingView } from "./views/SamTrackingView";
 import { PipelineView } from "./views/PipelineView";
 import { MotionAnalysisView } from "./views/MotionAnalysisView";
 
-type TabId = "analysis" | "cameras" | "tracking" | "pipeline";
-
-const TAB_OPTIONS: Array<{ value: TabId; label: string }> = [
-  { value: "analysis", label: "모션 분석" },
-  { value: "cameras", label: "실시간 촬영" },
-  { value: "tracking", label: "SAM 2.1 추적" },
-  { value: "pipeline", label: "세션 · Pose" },
-];
-
-interface SystemInfo {
-  root: string;
-  default_recordings_dir: string;
-  compute: { cuda: boolean; device: string; name: string };
-}
+type TabId = "cameras" | "analysis" | "tracking" | "pipeline";
 
 function StudioShell() {
-  const [tab, setTab] = useState<TabId>("analysis");
+  const [tab, setTab] = useState<TabId>("cameras");
   const [analysisFolder, setAnalysisFolder] = useState("");
   const [appearanceOpen, setAppearanceOpen] = useState(false);
-  const [sysInfo, setSysInfo] = useState<SystemInfo | null>(null);
+  const [recordingsDir, setRecordingsDir] = useState("");
+  const tools = useRef<HTMLDetailsElement>(null);
   const nativeShell = useMemo(() => createNativeShellAdapter(), []);
 
   useEffect(() => {
-    void (async () => {
-      try {
-        const info = await rpc<SystemInfo>("system.info");
-        setSysInfo(info);
-      } catch {
-        // backend may still be starting
-      }
-    })();
+    rpc<{ default_recordings_dir: string }>("system.info")
+      .then(info => setRecordingsDir(info.default_recordings_dir)).catch(() => {});
+    function closeOutside(event: PointerEvent) {
+      if (tools.current && !tools.current.contains(event.target as Node)) tools.current.open = false;
+    }
+    document.addEventListener("pointerdown", closeOutside);
+    return () => document.removeEventListener("pointerdown", closeOutside);
   }, []);
 
-  const upperBar = (
-    <header
-      className="studio-topbar"
-      onMouseDown={(e) => nativeShell.handleTitlebarMouseDown(e)}
-    >
-      <div className="studio-brand">
-        <span className="studio-brand-mark qp-mark" aria-hidden="true">QP</span>
-        <div style={{ minWidth: 0 }}>
-          <div className="studio-brand-title">QuadPose Studio</div>
-          <div className="studio-brand-sub">
-            다중 시점 물체 추적
-          </div>
+  function navigate(next: TabId) {
+    if (tools.current) tools.current.open = false;
+    setTab(next);
+  }
+
+  const upperBar = <header className="studio-topbar demo-topbar"
+    onMouseDown={e => { if (!(e.target as HTMLElement).closest("button,summary,details,nav")) nativeShell.handleTitlebarMouseDown(e); }}>
+    <div className="studio-brand"><span className="studio-brand-mark qp-mark" aria-hidden="true">QP</span>
+      <strong className="studio-brand-title">QuadPose Studio</strong></div>
+    <nav className="demo-nav" aria-label="시연 화면">
+      <button aria-current={tab === "cameras" ? "page" : undefined} onClick={() => navigate("cameras")}>실시간 추적</button>
+      <button aria-current={tab === "analysis" ? "page" : undefined} onClick={() => navigate("analysis")}>촬영 결과</button>
+    </nav>
+    <div className="studio-topbar-right">
+      <details className="demo-tools" ref={tools} onKeyDown={e => {
+        if (e.key === "Escape" && tools.current) {
+          tools.current.open = false;
+          tools.current.querySelector("summary")?.focus();
+        }
+      }}>
+        <summary aria-label="기타 도구"><Ellipsis size={19}/></summary>
+        <div className="demo-tools-menu">
+          <button onClick={() => navigate("tracking")}>SAM 2.1 영상 분할</button>
+          <button onClick={() => navigate("pipeline")}>세션 · Pose 파이프라인</button>
+          <button onClick={() => { if (tools.current) tools.current.open = false; setAppearanceOpen(true); }}>화면 설정</button>
         </div>
-      </div>
+      </details>
+      {nativeShell.isNative && <CompactPill>
+        <IconAction label="최소화" onClick={() => void nativeShell.minimize()}><Minus size={14}/></IconAction>
+        <IconAction label="최대화" onClick={() => void nativeShell.toggleMaximize()}><Square size={13}/></IconAction>
+        <IconAction label="닫기" onClick={() => void nativeShell.close()}><X size={14}/></IconAction>
+      </CompactPill>}
+    </div>
+  </header>;
 
-      <div className="studio-topbar-nav">
-        <CompactSegmented
-          ariaLabel="Studio Workspace Navigation"
-          value={tab}
-          options={TAB_OPTIONS}
-          onChange={(val) => setTab(val as TabId)}
-        />
-      </div>
-
-      <div className="studio-topbar-right">
-        <StatusPill
-          label={sysInfo?.compute.cuda ? "CUDA GPU" : "CPU"}
-          tone={sysInfo?.compute.cuda ? "success" : "neutral"}
-        />
-
-        <CompactAction
-          iconOnly
-          icon={<Palette size={14} />}
-          label="화면 설정"
-          active={appearanceOpen}
-          onClick={() => setAppearanceOpen(true)}
-        />
-
-        {nativeShell.isNative ? (
-          <CompactPill>
-            <IconAction label="Minimize" onClick={() => void nativeShell.minimize()}>
-              <Minus size={14} />
-            </IconAction>
-            <IconAction
-              label="Toggle Maximize"
-              onClick={() => void nativeShell.toggleMaximize()}
-            >
-              <Square size={13} />
-            </IconAction>
-            <IconAction label="Close" onClick={() => void nativeShell.close()}>
-              <X size={14} />
-            </IconAction>
-          </CompactPill>
-        ) : null}
-      </div>
-    </header>
-  );
-
-  return (
-    <>
-      <WorkspaceShell variant="band" upperBar={upperBar}>
-        {tab === "analysis" ? (
-          <MotionAnalysisView initialFolder={analysisFolder} onCapture={() => setTab("cameras")}/>
-        ) : tab === "cameras" ? (
-          <CameraStudioView
-            defaultRecordingsDir={sysInfo?.default_recordings_dir || ""}
-            onAnalyze={folder => { setAnalysisFolder(folder); setTab("analysis"); }}
-          />
-        ) : tab === "tracking" ? (
-          <SamTrackingView />
-        ) : (
-          <PipelineView />
-        )}
-      </WorkspaceShell>
-
-      <UtilityShell
-        open={appearanceOpen}
-        onClose={() => setAppearanceOpen(false)}
-        kicker="환경 설정"
-        title="화면 및 스타일"
-        subtitle="테마, 표면 재질, 광학 굴절과 배율을 실시간으로 조절합니다."
-        headerActions={<Layers size={15} style={{ opacity: 0.65 }} />}
-      >
-        <AppearancePanel />
-      </UtilityShell>
-    </>
-  );
+  return <>
+    <WorkspaceShell variant="band" upperBar={upperBar}>
+      {tab === "cameras" ? <CameraStudioView defaultRecordingsDir={recordingsDir}
+        onAnalyze={folder => { setAnalysisFolder(folder); navigate("analysis"); }}/>
+        : tab === "analysis" ? <MotionAnalysisView initialFolder={analysisFolder} onCapture={() => navigate("cameras")}/>
+        : tab === "tracking" ? <SamTrackingView/> : <PipelineView/>}
+    </WorkspaceShell>
+    <UtilityShell open={appearanceOpen} onClose={() => setAppearanceOpen(false)} title="화면 설정"><AppearancePanel/></UtilityShell>
+  </>;
 }
 
 export function App() {
-  return (
-    <DesignSystemProvider
-      initialAppearance={{
-        theme: "dark",
-        surfaceStyle: "liquid",
-        opticalEffects: true,
-        reduceMotion: false,
-        uiScale: 1.0,
-        density: "compact",
-      }}
-      syncDocumentRoot
-    >
-      <StudioShell />
-    </DesignSystemProvider>
-  );
+  return <DesignSystemProvider initialAppearance={{ theme: "dark", surfaceStyle: "liquid",
+    opticalEffects: true, reduceMotion: false, uiScale: 1.0, density: "compact" }} syncDocumentRoot>
+    <StudioShell/>
+  </DesignSystemProvider>;
 }

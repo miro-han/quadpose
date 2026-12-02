@@ -55,49 +55,58 @@ def measure(folder, calibration, face):
     session = load_json(folder/'session.json')
     cams = session['cameras']
     rig = calibration['rig']
-    if session['status']!='completed' or not all(str(i) in cams for i in (1,2)):
-        raise ValueError('녹화가 완료된 카메라 1·2 촬영 폴더를 선택하세요.')
+    slots = (1,2,3) if 'third' in rig else (1,2)
+    if session['status'] != 'completed' or not all(str(i) in cams for i in slots):
+        raise ValueError('보정에 사용한 카메라의 녹화가 완료된 촬영을 선택하세요.')
     if any(cams[str(i)]['device']['path']!=calibration['meta']['devices'][i-1] or
-           cams[str(i)]['actual']['size_px']!=rig['size'] for i in (1,2)):
+           cams[str(i)]['actual']['size_px']!=rig['size'] for i in slots):
         raise ValueError('촬영에 사용한 카메라 순서와 해상도에 맞는 보정 파일이 필요합니다.')
     tracker = CuboidMotion(rig,None)
-    t1,t2 = (timestamps(folder,i) for i in (1,2))
+    times = {i:timestamps(folder,i) for i in slots}
     rows = []
     with ExitStack() as stack:
-        left,right = [cv2.VideoCapture(str(folder/f'camera_{i}.avi')) for i in (1,2)]
-        for cap in (left,right):
+        caps = {i:cv2.VideoCapture(str(folder/f'camera_{i}.avi')) for i in slots}
+        for cap in caps.values():
             stack.callback(cap.release)
-        next_right = 0
+        next_index = {i:0 for i in slots}
         initialized = False
-        for j,stamp in enumerate(t1):
-            ok,frame = left.read()
+        for j,stamp in enumerate(times[1]):
+            ok,frame = caps[1].read()
             if not ok:
                 raise ValueError('1번 영상 파일과 타임스탬프 길이가 다릅니다.')
-            row = [(stamp-session['start_monotonic_ns'])/1e9,j,*([np.nan]*(len(FIELDS)-2))]
+            row = [np.nan]*(len(FIELDS)+int(3 in slots))
+            row[:2] = [(stamp-session['start_monotonic_ns'])/1e9,j]
             rows.append(row)
-            nearest = np.searchsorted(t2,stamp)
-            candidates = [i for i in (nearest-1, max(nearest,next_right)) if next_right<=i<len(t2)]
-            if not candidates:
+            indices = {1:j}
+            for i in slots[1:]:
+                nearest = times[i].searchsorted(stamp)
+                candidates = [k for k in (nearest-1,max(nearest,next_index[i])) if next_index[i]<=k<len(times[i])]
+                if candidates:
+                    indices[i] = min(candidates,key=lambda k:abs(times[i][k]-stamp))
+            if len(indices)!=len(slots) or np.ptp([times[i][k] for i,k in indices.items()])>40_000_000:
                 continue
-            k = min(candidates,key=lambda i:abs(t2[i]-stamp))
-            if abs(t2[k]-stamp)>40_000_000:
-                continue
-            while next_right<k:
-                right.grab()
-                next_right+=1
-            ok,other = right.read()
-            next_right+=1
-            if not ok:
-                raise ValueError('2번 영상 파일과 타임스탬프 길이가 다릅니다.')
-            row[2] = k
+            frames = [frame]
+            for i in slots[1:]:
+                k = indices[i]
+                while next_index[i]<k:
+                    caps[i].grab()
+                    next_index[i]+=1
+                ok,other = caps[i].read()
+                next_index[i]+=1
+                if not ok:
+                    raise ValueError(f'{i}번 영상 파일과 타임스탬프 길이가 다릅니다.')
+                frames.append(other)
+            row[2] = indices[2]
+            if 3 in slots:
+                row[-1] = indices[3]
             initial = None
             if not initialized:
                 initial = face if face is not None else pick_face(frame)
                 initialized = True
             try:
-                _,delta,angles = tracker.measure(frame,other,initial=initial,edges_only=True)
-                row[3:] = [*delta,*angles,table_heading(tracker.origin.rotation,tracker.last.rotation),
-                           *(tracker.last.translation * 1000)]
+                _,delta,angles = tracker.measure_views(frames, initial=initial,edges_only=True)
+                row[3:len(FIELDS)] = [*delta,*angles,table_heading(tracker.origin.rotation,tracker.last.rotation),
+                                     *(tracker.last.translation * 1000)]
             except TrackingGap:
                 pass
     if not rows or not np.isfinite(np.array(rows)[:,3]).any():
@@ -105,7 +114,7 @@ def measure(folder, calibration, face):
     return np.array(rows)
 
 
-def save(folder, data, duration=None):
+def save(folder, data, duration=None, *, fields=None):
     from matplotlib.figure import Figure
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     from matplotlib import rc_context
@@ -116,7 +125,8 @@ def save(folder, data, duration=None):
         fig.savefig(folder/'motion_result.png',dpi=145)
     with tempfile.TemporaryDirectory(dir=folder) as temp:
         table = Path(temp) / 'motion_pose.csv'
-        np.savetxt(table,data,delimiter=',',header=','.join(FIELDS[:data.shape[1]]),comments='',fmt='%.6f')
+        columns = fields or (*FIELDS, 'camera3_frame')[:data.shape[1]]
+        np.savetxt(table,data,delimiter=',',header=','.join(columns),comments='',fmt='%.6f')
         table.replace(folder / table.name)
 
 

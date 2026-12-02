@@ -1,7 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 
 export type XYZ = [number, number, number];
-export type ChartPoint = { t: number; delta: XYZ | null };
+export type ChartPoint = { t: number; delta: XYZ | null; rotation?: XYZ | null; heading?: number | null };
+export type Quantity = "delta" | "rotation" | "heading";
+const valuesAt = (row: ChartPoint, quantity: Quantity) => quantity === "heading"
+  ? (row.heading == null ? null : [row.heading]) : row[quantity];
 export const axes = ["X", "Y", "Z"] as const;
 export const colors = ["var(--axis-x)", "var(--axis-y)", "var(--axis-z)"];
 
@@ -11,8 +14,9 @@ export function timeLabel(t: number) {
     + "." + String(ms % 1000).padStart(3, "0");
 }
 
-export function MotionChart({ rows, start = 0, end, cursor, onSeek }: {
+export function MotionChart({ rows, start = 0, end, cursor, onSeek, quantity="delta" }: {
   rows: ChartPoint[]; start?: number; end: number; cursor?: number; onSeek?: (t: number) => void;
+  quantity?: Quantity;
 }) {
   const plot = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(800);
@@ -26,7 +30,7 @@ export function MotionChart({ rows, start = 0, end, cursor, onSeek }: {
   const x = (t: number) => left + (right - left) * (t - start) / (end - start || 1);
   const { paths, singles, ticks } = useMemo(() => {
     let lo = 0, hi = 0;
-    for (const row of rows) for (const v of row.delta ?? []) {
+    for (const row of rows) for (const v of valuesAt(row, quantity) ?? []) {
       lo = Math.min(lo, v); hi = Math.max(hi, v);
     }
     const quantum = 10 ** Math.floor(Math.log10(Math.max(1, hi - lo) / 3));
@@ -39,19 +43,25 @@ export function MotionChart({ rows, start = 0, end, cursor, onSeek }: {
       return { value, y: y(value) };
     });
     const singles: { x: number; y: number; axis: number }[] = [];
-    const paths = axes.map((_, axis) => rows.map((row, i) => {
-      if (!row.delta) return "";
+    const paths = axes.slice(0, quantity === "heading" ? 1 : 3).map((_, axis) => rows.map((row, i) => {
+      const values = valuesAt(row, quantity);
+      if (!values) return "";
       const previous = rows[i - 1], next = rows[i + 1];
-      const connected = previous?.delta && row.t - previous.t <= .35;
-      if (!connected && (!next?.delta || next.t - row.t > .35)) {
-        singles.push({ x: x(row.t), y: y(row.delta[axis]), axis });
+      const adjacent = (other?: ChartPoint) => {
+        const neighbor = other && valuesAt(other, quantity);
+        return other && neighbor && Math.abs(other.t-row.t) <= .35 &&
+          (quantity === "delta" || Math.abs(neighbor[axis]-values[axis]) <= 180);
+      };
+      const connected = adjacent(previous);
+      if (!connected && !adjacent(next)) {
+        singles.push({ x: x(row.t), y: y(values[axis]), axis });
       }
-      return (connected ? "L" : "M") + x(row.t).toFixed(2) + " " + y(row.delta[axis]).toFixed(2);
+      return (connected ? "L" : "M") + x(row.t).toFixed(2) + " " + y(values[axis]).toFixed(2);
     }).join(""));
     return { paths, singles, ticks };
-  }, [rows, start, end, width]);
+  }, [rows, start, end, width, quantity]);
   return <div className="motion-chart" ref={plot}>
-    <svg viewBox={`0 0 ${width} 138`} role="img" aria-label="시간에 따른 X, Y, Z 변위 그래프"
+    <svg viewBox={`0 0 ${width} 138`} role="img" aria-label={{heading: "시간에 따른 책상 위 회전각", rotation: "시간에 따른 롤, 피치, 요 회전 그래프", delta: "시간에 따른 X, Y, Z 변위 그래프"}[quantity]}
       style={{ cursor: onSeek ? "crosshair" : undefined }}
       onClick={onSeek ? e => {
         const point = e.currentTarget.createSVGPoint();
@@ -71,7 +81,8 @@ export function MotionChart({ rows, start = 0, end, cursor, onSeek }: {
   </div>;
 }
 
-export function AxisLegend() {
-  return <div className="axis-legend">{axes.map((axis, i) =>
+export function AxisLegend({quantity}: {quantity?: Quantity}) {
+  const labels = quantity === "heading" ? ["책상 위 회전"] : quantity === "rotation" ? ["롤", "피치", "요"] : axes;
+  return <div className="axis-legend">{labels.map((axis, i) =>
     <span key={axis}><i style={{ background: colors[i] }} />{axis}</span>)}</div>;
 }

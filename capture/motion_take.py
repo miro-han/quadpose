@@ -9,6 +9,7 @@ class MotionTake:
     def __init__(self, recording):
         self.recording = recording
         self.samples = {}
+        self.slots = tuple(sorted(recording.counts))
 
     def measure(self, tracker, views, initial, edges_only):
         left,right = views[1].data,views[2].data
@@ -17,25 +18,50 @@ class MotionTake:
         return result
 
     def add_result(self, tracker, views, result):
-        left,right = views[1].data,views[2].data
         _,delta,angles = result
-        heading = table_heading(tracker.origin.rotation,tracker.last.rotation)
-        self.samples[left[2]] = (right[2],delta,angles,heading,tracker.last.translation * 1000)
+        reference = getattr(tracker, 'rotation_origin', tracker.origin)
+        heading = table_heading(reference.rotation, tracker.last.rotation) if angles is not None else np.nan
+        if angles is None:
+            angles = (np.nan, np.nan, np.nan)
+        stamps = {i: v.data[2] for i, v in views.items()}
+        self.samples[stamps[min(stamps)]] = (stamps, delta, angles, heading, tracker.last.translation * 1000)
 
     def finish(self):
         rec = self.recording
         rec.done.wait()
         if rec.error:
             raise OSError(rec.error)
-        left = timestamps(rec.folder,1)
-        right = {t:i for i,t in enumerate(timestamps(rec.folder,2))}
-        data = np.full((len(left),len(FIELDS)),np.nan)
-        data[:,0] = (left-rec.start_ns)/1e9
-        data[:,1] = np.arange(len(left))
-        for i,stamp in enumerate(left):
-            sample = self.samples.get(stamp)
-            if sample is not None and sample[0] in right:
-                data[i,2:] = (right[sample[0]],*sample[1],*sample[2],sample[3],*sample[4])
+        times = {s: timestamps(rec.folder,s) for s in self.slots}
+        lookup = {s: {t:i for i,t in enumerate(ts)} for s,ts in times.items()}
+        fields = (*FIELDS, *(('camera3_frame',) if 3 in times else ()), 'used_camera_mask')
+        columns = {s:fields.index(f'camera{s}_frame') for s in times}
+        rows, pair_times = {}, []
+        for stamp, (sources, delta, angles, heading, center) in self.samples.items():
+            if not all(t in lookup[s] for s,t in sources.items()):
+                continue
+            row = np.full(len(fields),np.nan)
+            row[3:len(FIELDS)] = (*delta,*angles,heading,*center)
+            for s,t in sources.items():
+                row[columns[s]] = lookup[s][t]
+            row[-1] = sum(1 << (s-1) for s in sources)
+            rows[stamp] = row
+            if 1 not in sources:
+                pair_times.append(stamp)
+        # Keep unmeasured CAM 01 ticks as gaps, without introducing a false
+        # gap next to a genuine 02+03 event. All raw clocks remain in their CSVs.
+        pairs = np.array(sorted(pair_times),dtype=np.int64)
+        for i,stamp in enumerate(times[1]):
+            if stamp in rows:
+                continue
+            j = pairs.searchsorted(stamp)
+            if any(abs(stamp-pairs[k]) <= 40_000_000 for k in (j-1,j) if 0 <= k < len(pairs)):
+                continue
+            row = np.full(len(fields),np.nan)
+            row[1], row[-1] = i, 0
+            rows[stamp] = row
+        stamps = sorted(rows)
+        data = np.array([rows[t] for t in stamps]).reshape(-1,len(fields))
+        data[:,0] = (np.asarray(stamps)-rec.start_ns)/1e9
         duration = (rec.stop_ns-rec.start_ns)/1e9
-        save(rec.folder,data,duration)
+        save(rec.folder,data,duration,fields=fields)
         return rec.folder,duration,int(np.isfinite(data[:,3]).sum())

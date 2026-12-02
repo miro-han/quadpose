@@ -1,4 +1,4 @@
-"""Live two-view calibration and cuboid tracking on Studio's existing camera workers."""
+"""Calibrate and track a cuboid using Studio's connected camera workers."""
 import base64
 import hashlib
 import json
@@ -10,20 +10,26 @@ from collections import deque
 import cv2
 import numpy as np
 
-from capture.calibration_video import VideoSampler
+from capture.calibration_video import STATIC_BOARD_SKEW_NS, VideoSampler
 from capture.edge_preview import EdgePreview
-from capture.live_board import inspect_views, synchronized_views
+from capture.live_board import calibration_views, inspect_views, synchronized_views, tracking_view_sets
 from capture.motion_take import MotionTake
 from rig.box_motion import TrackingGap
 from rig.box_pair import MIN_PAIRS, PLAIN_BOARD, pair_info, solve_pair
 from rig.common import load_json, write_json
 from rig.live_cuboid import CuboidMotion, table_heading
+from rig.face_recognition import front_faces
+from rig.frame_motion import FrameMotion
 from rig.turn_counter import TurnCounter
+
+
+MAX_TRAINING_SETS = 24
+CALIBRATION_CHECK_HZ = 5
 
 
 class StereoSession:
     def __init__(self, workers, directory):
-        self.workers = {i: workers[i] for i in (1, 2)}
+        self.workers = {i: workers[i] for i in (1, 2, 3) if i in workers}
         self.directory = directory
         self.lock = threading.RLock()
         self.measure_gate = threading.Lock()
@@ -32,12 +38,15 @@ class StereoSession:
         self.meta = self.rig = self.tracker = self.frozen = None
         self.samples = []
         self.sampler = VideoSampler()
+        self.calibration_progress = None
+        self.validation_attempt = 0
         self.epoch = 0
         self.phase = 'waiting'
-        self.message = '슬롯 1·2에서 영상을 기다립니다.'
+        self.message = '카메라 영상 수신을 기다립니다.'
         self.pose = None
         self.history = deque(maxlen=600)
         self.first_stamp = None
+        self.last_measurement_stamp = 0
         self.observation = None
         self.consumed = {}
         self.counter = TurnCounter()
@@ -47,7 +56,7 @@ class StereoSession:
     def configure(self):
         if not all(w.snapshot()[0] is not None for w in self.workers.values()):
             return
-        _, meta = pair_info(self.workers)
+        _, meta = pair_info(self.workers, tuple(self.workers))
         self.meta = dict(meta, board=PLAIN_BOARD)
         key = hashlib.sha256(json.dumps(self.meta, sort_keys=True).encode()).hexdigest()[:24]
         self.path = self.directory / 'studio' / (key + '.json')
@@ -62,6 +71,7 @@ class StereoSession:
 
     def reset(self):
         with self.lock:
+            self.last_measurement_stamp = 0
             self.epoch += 1
             self.tracker = self.frozen = self.pose = None
             self.history.clear()
@@ -70,24 +80,36 @@ class StereoSession:
             self.samples = []
             self.consumed = {}
             self.sampler = VideoSampler()
+            self.calibration_progress = None
+            self.validation_attempt = 0
             self.counter = TurnCounter()
             if self.rig:
                 self.phase, self.message = 'ready', '현재 슬롯과 해상도의 보정값을 확인했습니다.'
             elif self.meta:
-                self.phase, self.message = 'needs_calibration', '현재 두 장치와 해상도에 맞는 체커보드 보정이 필요합니다.'
+                self.phase, self.message = 'needs_calibration', '3차원 측정을 위해 현재 카메라 배치를 보정하세요.'
 
     def status(self):
         with self.lock:
             return dict(phase=self.phase, message=self.message, samples=len(self.samples),
                         minimum=MIN_PAIRS, calibration_id=(self.rig or {}).get('calibration_id'),
-                        pose=self.pose, history=list(self.history))
+                        continuous_preview=True,
+                        frame_detection=True,
+                        tracking_method='current_frame' if isinstance(self.tracker, FrameMotion) else None,
+                        needs_rotation_reference=bool(getattr(self.tracker, 'needs_rotation_reference', False)),
+                        calibration_progress=self.calibration_progress,
+                        slots=list(self.workers), pose=self.pose, history=list(self.history))
 
     def attach_take(self, recording):
         with self.lock:
             if self.phase == 'tracking':
                 write_json(recording.folder / 'calibration.json', dict(meta=self.meta, rig=self.rig))
                 self.take = MotionTake(recording)
+                self.take.slots = tuple(self.workers)
                 recording.motion_status = '영상·자세 녹화 중'
+
+    def recording_minimum(self):
+        with self.lock:
+            return 2 if self.phase == 'tracking' and isinstance(self.tracker, FrameMotion) else None
 
     def detach_take(self):
         with self.measure_gate, self.lock:
@@ -109,34 +131,90 @@ class StereoSession:
     def calibrate(self):
         with self.lock:
             if not self.meta:
-                raise ValueError('두 카메라의 실제 해상도와 수신 상태를 먼저 확인하세요.')
+                raise ValueError('카메라의 실제 해상도와 수신 상태를 먼저 확인하세요.')
             self.reset()
             self.phase = 'calibrating'
-            self.message = '25 mm · 8×6 교점 보드를 양쪽에 보이고 거리와 기울기를 바꾸세요.'
+            self.calibration_progress = dict(stage='waiting', skew_ms=None, check_limit_hz=CALIBRATION_CHECK_HZ,
+                limit_ms=STATIC_BOARD_SKEW_NS / 1e6, last_validation=None,
+                cameras=[dict(slot=i, corners=None) for i in self.workers])
+            self.message = '모든 영상에 8×6 교점이 보이게 하고, 각 자세에서 판을 약 1초 멈추세요.'
 
-    def freeze(self):
+    def freeze(self, recognize=False):
         with self.lock:
-            if not self.rig or self.phase not in ('ready', 'tracking', 'selecting'):
-                raise ValueError('현재 장치 쌍을 먼저 보정하세요.')
+            if not self.meta or self.phase == 'calibrating' or (not self.rig and not recognize):
+                raise ValueError('카메라 입력과 보정 상태를 확인하세요.')
             views = synchronized_views(self.workers, {}, time.perf_counter_ns())
-            if not views:
-                raise ValueError('40 ms 이내에 수신한 두 영상을 기다립니다.')
-            frame = views[1].data[0]
-            ok, encoded = cv2.imencode('.jpg', frame)
-            if not ok:
-                raise ValueError('선택 프레임을 읽을 수 없습니다.')
-            self.reset()
+            if self.rig and not views:
+                raise ValueError('40 ms 이내에 함께 수신한 카메라 영상을 기다립니다.')
+            frames = {i: views[i].data[0] if views else w.snapshot()[0] for i,w in self.workers.items()}
+            if any(frame is None for frame in frames.values()):
+                raise ValueError('모든 카메라의 영상을 기다립니다.')
+            def jpeg(frame):
+                ok, encoded = cv2.imencode('.jpg', frame)
+                if not ok:
+                    raise ValueError('인식 영상을 읽을 수 없습니다.')
+                return 'data:image/jpeg;base64,' + base64.b64encode(encoded).decode('ascii')
             token = uuid.uuid4().hex
+            reply = dict(token=token)
+            if recognize:
+                faces = {i: front_faces(frame) for i,frame in frames.items()}
+                source_slot = next((i for i,points in faces.items() if points), 1)
+                verified = False
+                if self.rig:
+                    # Try the highest-ranked proposal in each view before lower-ranked ones.
+                    tracker = CuboidMotion(self.rig, None)
+                    for rank in range(3):
+                        for i, candidates in faces.items():
+                            if rank >= len(candidates):
+                                continue
+                            try:
+                                tracker.measure_views(list(frames.values()), candidates[rank],
+                                                      initial_view=i-1, edges_only=True)
+                            except (ValueError, cv2.error):
+                                continue
+                            candidates.insert(0, candidates.pop(rank))
+                            source_slot, verified = i, True
+                            break
+                        if verified:
+                            break
+                scale = np.array(self.meta['size']) - 1
+                reply.update(source_slot=source_slot, verified=verified, sources=[
+                    dict(slot=i, image=jpeg(frame), candidates=[(p/scale).tolist() for p in faces[i]])
+                    for i,frame in frames.items()])
+            else:
+                reply['image'] = jpeg(frames[1])
+            self.reset()
             self.frozen = (token, views)
-            self.phase, self.message = 'selecting', '1번 영상에서 앞면 네 꼭짓점을 선택하세요.'
-            return dict(token=token, image='data:image/jpeg;base64,' +
-                        base64.b64encode(encoded).decode('ascii'))
+            self.phase, self.message = 'selecting', '인식한 상자 앞면을 확인하세요.'
+            return reply
 
-    def start(self, token, points, use_sam=False):
+    def start_automatic(self):
+        with self.lock:
+            if self.phase == 'tracking' and isinstance(self.tracker, FrameMotion):
+                return
+            if not self.rig or self.phase not in ('ready', 'selecting'):
+                raise ValueError('보정이 완료된 카메라에서 자동 추적을 시작하세요.')
+            tracker = FrameMotion(self.rig)
+            self.reset()
+            self.tracker = tracker
+            self.phase, self.message = 'tracking', '현재 영상에서 상자의 면과 모서리를 찾는 중'
+
+    def reset_rotation_reference(self):
+        with self.measure_gate, self.lock:
+            if self.phase != 'tracking' or not isinstance(self.tracker, FrameMotion):
+                raise ValueError('자동 추적 중에 회전 기준을 설정하세요.')
+            self.tracker.reset_rotation()
+            self.counter = TurnCounter()
+
+    def start(self, token, points, use_sam=False, source_slot=1):
         with self.lock:
             if not self.frozen or self.frozen[0] != token or self.phase != 'selecting':
                 raise ValueError('면 선택 프레임을 다시 가져오세요.')
             views = self.frozen[1]
+            if not self.rig or not views:
+                raise ValueError('3차원 추적을 시작하려면 카메라 보정이 필요합니다.')
+            if source_slot not in views:
+                raise ValueError('촬영된 카메라에서 상자 앞면을 선택하세요.')
             points = np.asarray(points, dtype=np.float32)
             if points.shape != (4, 2) or not np.isfinite(points).all() or np.any((points < 0) | (points > 1)):
                 raise ValueError('면 둘레의 서로 다른 네 점을 선택하세요.')
@@ -145,7 +223,8 @@ class StereoSession:
                 raise ValueError('네 꼭짓점을 면 둘레 순서로 선택하세요.')
             tracker = CuboidMotion(self.rig, EdgePreview() if use_sam else None)
             self.counter = TurnCounter()
-            result = tracker.measure(views[1].data[0], views[2].data[0], initial=points, edges_only=not use_sam)
+            result = tracker.measure_views([v.data[0] for v in views.values()], initial=points,
+                                           initial_view=source_slot-1, edges_only=not use_sam)
             self.tracker, self.frozen = tracker, None
             self.consumed = {i: v.data[2] for i, v in views.items()}
             self.phase = 'tracking'
@@ -154,55 +233,99 @@ class StereoSession:
     def measured(self, views, result):
         overlays, delta, angles = result
         self.observation = (views, overlays)
-        stamp = views[1].data[2]
+        self.observation_ready_ns = time.perf_counter_ns()
+        first = min(views)
+        stamp = views[first].data[2]
+        self.last_measurement_stamp = stamp
         if self.first_stamp is None:
             self.first_stamp = stamp
         seconds = (stamp - self.first_stamp) / 1e9
-        heading = table_heading(self.tracker.origin.rotation, self.tracker.last.rotation)
-        self.counter.update(self.tracker.last.rotation, stamp)
+        heading = np.nan
+        if angles is None:
+            self.counter.interrupt()
+        else:
+            reference = getattr(self.tracker, 'rotation_origin', self.tracker.origin)
+            heading = table_heading(reference.rotation, self.tracker.last.rotation)
+            self.counter.update(self.tracker.last.rotation, stamp)
         self.pose = dict(delta_mm=delta.tolist(), center_mm=(self.tracker.last.translation * 1000).tolist(),
-                         time_s=seconds, rotation_deg=list(angles),
+                         time_s=seconds, rotation_deg=None if angles is None else list(angles),
                          table_yaw_deg=float(heading) if np.isfinite(heading) else None,
-                         turns=self.counter.completed, frame=views[1].data[1],
-                         skew_ms=abs(stamp-views[2].data[2])/1e6)
-        self.history.append(dict(t=seconds, delta=self.pose['delta_mm']))
-        self.message = '두 시점에서 자세를 확인했습니다.'
+                         turns=self.counter.completed, frame=views[first].data[1], frame_slot=first,
+                         used_slots=sorted(views),
+                         skew_ms=(max(v.data[2] for v in views.values()) - min(v.data[2] for v in views.values()))/1e6)
+        self.history.append(dict(t=seconds, delta=self.pose['delta_mm'], rotation=self.pose['rotation_deg'],
+                                 heading=self.pose['table_yaw_deg'], used_slots=sorted(views)))
+        self.message = f'{len(views)}개 시점에서 자세를 확인했습니다.'
+        if isinstance(self.tracker, FrameMotion):
+            source = {'face': '면', 'edges': '선분', 'silhouette': '외곽·모서리'}[self.tracker.source]
+            cameras = '·'.join(f'{s:02}' for s in sorted(views))
+            quantity = '위치·회전' if angles is not None else '위치 · 회전 방향 미확인'
+            self.message = f'CAM {cameras} {source} 일치 · {quantity}'
+
+    def _camera_preview(self, previous, *, live_without_tracking=False):
+        with self.lock:
+            if self.meta is None or (self.phase != 'tracking' and not live_without_tracking):
+                return None, (self.epoch, 'idle')
+            width, height = self.meta['size']
+            now = time.perf_counter_ns()
+            if (self.pose is not None and now - self.observation_ready_ns < 350_000_000
+                    and now - self.last_measurement_stamp < 1_000_000_000):
+                views, overlays = self.observation
+                overlay_by_slot = dict(zip(views, overlays))
+                snapshots = [worker.snapshot() for worker in self.workers.values()]
+                frames = [views[s].data[0] if s in views else
+                          snap[0] if now-snap[2] < 350_000_000 else None
+                          for s,snap in zip(self.workers, snapshots)]
+                overlays = [overlay_by_slot.get(s) for s in self.workers]
+                revision = (self.epoch, 'measured', self.last_measurement_stamp,
+                            tuple(snap[1] for s,snap in zip(self.workers,snapshots) if s not in views))
+            else:
+                # The camera workers keep receiving even when a pose cannot be verified.
+                snapshots = [worker.snapshot() for worker in self.workers.values()]
+                frames = [frame if frame is not None and now - stamp < 2_000_000_000 else None
+                          for frame, _, stamp, *_ in snapshots]
+                revision = (self.epoch, 'raw', tuple((s[1], s[2]) if f is not None else None
+                                                     for s, f in zip(snapshots, frames)))
+                overlays = [None] * len(frames)
+        if revision == previous:
+            return None, revision
+        scale = min(1., 360 / width)
+        size = (round(width * scale), round(height * scale))
+        images = []
+        for slot, frame, overlay in zip(self.workers, frames, overlays):
+            if frame is None:
+                image = np.zeros((size[1], size[0], 3), dtype=np.uint8)
+                cv2.putText(image, f'CAM {slot:02} - no signal', (12, size[1] // 2),
+                            cv2.FONT_HERSHEY_SIMPLEX, .55, (170, 170, 170), 1, cv2.LINE_AA)
+            else:
+                image = cv2.resize(frame, size, interpolation=cv2.INTER_AREA)
+                if overlay is not None:
+                    segments, verified = overlay
+                    for (a, b), confirmed in zip(np.int32(np.round(segments * scale)), verified):
+                        color = (80, 245, 100) if confirmed else (150, 150, 150)
+                        cv2.line(image, a, b, color, 2 if confirmed else 1, cv2.LINE_AA)
+            images.append(image)
+        return np.hstack(images), revision
 
     def preview(self):
-        with self.lock:
-            if not self.pose:
-                return None
-            views, overlays = self.observation
-        images = []
-        for i, (segments, verified) in enumerate(overlays, 1):
-            frame = views[i].data[0]
-            scale = min(1., 360 / frame.shape[1])
-            image = cv2.resize(frame, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
-            for (a, b), confirmed in zip(np.int32(np.round(segments * scale)), verified):
-                color = (80, 245, 100) if confirmed else (150, 150, 150)
-                cv2.line(image, a, b, color, 2 if confirmed else 1, cv2.LINE_AA)
-            images.append(image)
-        return np.hstack(images)
+        return self._camera_preview(None)[0]
 
     def preview_update(self, previous):
-        with self.lock:
-            revision = (self.epoch, self.pose['frame'] if self.pose else None)
-            if revision == previous:
-                return None, revision
-            frame = self.preview()
-        if frame is None:
+        frame, revision = self._camera_preview(previous, live_without_tracking=True)
+        if frame is None and previous != revision:
             frame = np.zeros((200, 720, 3), dtype=np.uint8)
-            cv2.putText(frame, 'Waiting for a measured pair', (30, 108),
+            cv2.putText(frame, 'Waiting for tracking', (30, 108),
                         cv2.FONT_HERSHEY_SIMPLEX, .8, (180, 180, 180), 1, cv2.LINE_AA)
         return frame, revision
 
     def mark_gap(self, stamp):
         if self.pose and self.first_stamp is not None:
-            self.history.append(dict(t=(stamp - self.first_stamp) / 1e9, delta=None))
+            self.history.append(dict(t=(stamp - self.first_stamp) / 1e9, delta=None, rotation=None))
         self.pose = None
 
     def run(self):
-        while not self.closed.wait(.04):
+        last_inspection = 0
+        while not self.closed.wait(.005 if self.phase == 'tracking' else .04):
             with self.lock:
                 epoch, phase = self.epoch, self.phase
                 consumed, tracker = self.consumed.copy(), self.tracker
@@ -214,59 +337,122 @@ class StereoSession:
                 if phase not in ('calibrating', 'tracking'):
                     continue
                 now = time.perf_counter_ns()
-                skew = 35_000_000 if phase == 'calibrating' else 40_000_000
-                views = synchronized_views(self.workers, consumed, now, skew)
+                if phase == 'calibrating':
+                    # Five checks per second cover a held pose while camera workers keep receiving HD frames.
+                    if now - last_inspection < 1_000_000_000 // CALIBRATION_CHECK_HZ:
+                        continue
+                    views, skew_ms = calibration_views(self.workers, consumed, now)
+                elif isinstance(tracker, FrameMotion):
+                    choices = tracking_view_sets(self.workers, consumed, now, self.last_measurement_stamp)
+                    views = choices[0] if choices else {}
+                else:
+                    views = synchronized_views(self.workers, consumed, now)
                 if not views:
-                    if phase == 'tracking' and now - consumed.get(1, 0) > 650_000_000:
+                    if phase == 'calibrating' and (skew_ms is not None or
+                                                   now - consumed.get(1, 0) > 650_000_000):
+                        with self.lock:
+                            if self.epoch == epoch:
+                                self.calibration_progress = dict(self.calibration_progress,
+                                                                 stage='sync', skew_ms=skew_ms)
+                                self.message = '모든 카메라에서 함께 사용할 수 있는 새 영상을 기다립니다.'
+                    elif phase == 'tracking' and now - max(consumed.values(), default=0) > 650_000_000:
                         with self.lock:
                             if self.epoch == epoch:
                                 self.mark_gap(now)
                                 self.counter.interrupt()
-                                self.message = '측정 보류 · 40 ms 이내의 새 영상 쌍을 기다립니다.'
+                                self.message = '측정 보류 · 동기화된 카메라 두 대 이상을 기다립니다.'
                     continue
                 stamps = {i: v.data[2] for i, v in views.items()}
                 with self.lock:
                     if self.epoch != epoch or self.closed.is_set():
                         continue
-                    self.consumed = stamps
+                    self.consumed.update(stamps)
                 if phase == 'tracking':
                     with self.measure_gate:
-                        result = tracker.measure(views[1].data[0], views[2].data[0],
-                                                 edges_only=tracker.segmenter is None)
+                        frames = [v.data[0] for v in views.values()]
+                        if isinstance(tracker, FrameMotion):
+                            for index, candidate in enumerate(choices):
+                                frames = [candidate[s].data[0] if s in candidate else None for s in self.workers]
+                                stamps = {s:v.data[2] for s,v in candidate.items()}
+                                try:
+                                    result = tracker.measure(frames, stamps)
+                                except TrackingGap:
+                                    if index+1 == len(choices):
+                                        raise
+                                    continue
+                                views = {s: candidate[s] for s in tracker.used_slots}
+                                with self.lock:
+                                    if self.epoch == epoch:
+                                        self.consumed.update(stamps)
+                                break
+                        else:
+                            result = tracker.measure_views(frames, edges_only=tracker.segmenter is None)
                         with self.lock:
                             if self.epoch == epoch:
                                 self.measured(views, result)
                                 if self.take:
                                     self.take.add_result(tracker, views, result)
                 else:
+                    last_inspection = now
                     self.calibration_step(views, epoch)
             except (ValueError, OSError, RuntimeError, cv2.error, KeyError) as exc:
                 with self.lock:
                     if self.epoch == epoch:
-                        self.mark_gap(self.consumed.get(1, time.perf_counter_ns()))
+                        self.mark_gap(max(self.consumed.values(), default=time.perf_counter_ns()))
                         self.counter.interrupt()
                         self.message = str(exc) if not isinstance(exc, TrackingGap) else '측정 보류 · ' + str(exc)
 
     def calibration_step(self, views, epoch):
-        corners = inspect_views(views)
+        corners = inspect_views(views, fast=True)
+        stamps = [v.data[2] for v in views.values()]
         with self.lock:
             if self.epoch != epoch or self.closed.is_set():
                 return
-            if any(p is None for p in corners.values()):
-                self.message = '두 영상 모두에서 체커보드 전체가 보이게 하세요.'
+            cameras = [dict(slot=i, corners=0 if p is None else len(p)) for i,p in corners.items()]
+            self.calibration_progress = dict(self.calibration_progress, stage='detect', cameras=cameras,
+                                             skew_ms=(max(stamps) - min(stamps)) / 1e6)
+            missing = [f'CAM {i:02}' for i,p in corners.items() if p is None]
+            if missing:
+                self.sampler.reset_pose()
+                self.message = f'{", ".join(missing)}에 체커보드 내부 교점 8×6개가 모두 보이게 하세요.'
                 return
-            action, note = self.sampler.select({i: (views[i], p) for i, p in corners.items()}, self.samples)
+            self.calibration_progress = dict(self.calibration_progress, stage='diversity')
+            action, note = self.sampler.select({i: (views[i], p) for i,p in corners.items()},
+                                               self.samples, require_stable=True)
             if action != 'accept':
                 self.message = note
                 return
-            self.samples.append(dict(ids=list(range(48)), xy=[corners[i].tolist() for i in (1, 2)],
+            self.samples.append(dict(ids=list(range(48)), xy=[corners[i].tolist() for i in self.workers],
                                      auto_order=True))
-            samples = self.samples.copy()
             self.message = '표본을 추가했습니다. 보드의 위치와 기울기를 바꾸세요.'
-        if len(samples) >= MIN_PAIRS:
-            rig = solve_pair(samples, self.meta)
+            if len(self.samples) < MIN_PAIRS:
+                return
+            samples = self.samples.copy()
+            self.validation_attempt += 1
+            self.calibration_progress = dict(self.calibration_progress, stage='solving')
+            self.message = '수집한 표본으로 카메라 보정값을 계산하고 검증하고 있습니다.'
+        pair = 'CAM 01·02'
+        try:
+            rig = solve_pair([dict(s, xy=s['xy'][:2]) for s in samples], self.meta,
+                             max_train=MAX_TRAINING_SETS)
+            if 3 in self.workers:
+                pair = 'CAM 01·03'
+                third = solve_pair([dict(s, xy=[s['xy'][0], s['xy'][2]]) for s in samples],
+                                   self.meta, reference=(rig['K'][0], rig['D'][0]),
+                                   max_train=MAX_TRAINING_SETS)
+                rig['K'].append(third['K'][1])
+                rig['D'].append(third['D'][1])
+                rig['third'] = {k: third[k] for k in ('R', 't', 'stereo_rms_px', 'held_out_rms_px')}
+        except (ValueError, cv2.error) as exc:
             with self.lock:
                 if self.epoch == epoch and not self.closed.is_set():
-                    write_json(self.path, dict(meta=self.meta, rig=rig))
-                    self.rig = rig
-                    self.reset()
+                    self.message = f'{pair} · {exc}'
+                    last = dict(message=self.message, samples=len(samples), attempt=self.validation_attempt)
+                    self.calibration_progress = dict(self.calibration_progress, stage='diversity',
+                                                     last_validation=last)
+            return
+        with self.lock:
+            if self.epoch == epoch and not self.closed.is_set():
+                write_json(self.path, dict(meta=self.meta, rig=rig))
+                self.rig = rig
+                self.reset()

@@ -8,10 +8,12 @@ from __future__ import annotations
 
 import argparse
 import csv
+import errno
 import json
 import mimetypes
 import os
 import re
+import socket
 import subprocess
 import sys
 import threading
@@ -290,10 +292,10 @@ class StudioState:
                 raise ValueError("각 슬롯에 서로 다른 카메라를 선택하세요.")
             if self.group.workers:
                 self.camera_disconnect()
-            use_pair = {1, 2}.issubset(selected)
-            self.group.history_size = 6 if use_pair else 0
+            track_three = {1, 2, 3}.issubset(selected)
+            self.group.history_size = 6 if track_three else 0
             self.group.connect(selected, (w, h), int(fps))
-            if use_pair:
+            if track_three:
                 self.stereo = StereoSession(self.group.workers, ROOT / "outputs" / "pair_calibration")
         return self.camera_status()
 
@@ -314,7 +316,8 @@ class StudioState:
     def camera_record_start(self, directory: str, fps: int = 30, note: str = "") -> dict[str, Any]:
         target_dir = directory.strip() or str(ROOT / "recordings")
         with self.lock:
-            rec = self.group.start_recording(target_dir, int(fps), note)
+            minimum = self.stereo.recording_minimum() if self.stereo else None
+            rec = self.group.start_recording(target_dir, int(fps), note, minimum=minimum)
             self.motion.add_root(rec.folder.parent)
             try:
                 if self.stereo:
@@ -378,6 +381,8 @@ class StudioState:
                             "status": "수신 지연" if stalled else state,
                             "error": err,
                             "fps": round(float(rate), 1),
+                            "capture_backend": worker.actual.get("backend"),
+                            "requested_fps": worker.requested_fps,
                             "size_px": worker.actual.get("size_px"),
                             "stalled": stalled,
                             "written": rec.counts.get(slot, 0) if rec else 0,
@@ -391,7 +396,7 @@ class StudioState:
             last = rec or self.last_recording
             rec_info = {
                 "active": active_rec,
-                "ready": self.group.ready(),
+                "ready": self.group.ready(self.stereo.recording_minimum() if self.stereo else None),
                 "elapsed_s": round(time.monotonic() - self.recording_start_wall, 1)
                 if active_rec and self.recording_start_wall
                 else 0.0,
@@ -417,15 +422,22 @@ class StudioState:
         with self.lock:
             stereo = self.stereo
             if stereo is None:
-                raise ValueError("1·2번 슬롯에 서로 다른 카메라를 연결하세요.")
+                raise ValueError("CAM 01·02·03에 서로 다른 카메라를 연결하세요.")
             if self.group.recording:
                 raise ValueError("녹화를 마친 후 보정이나 추적 설정을 변경하세요.")
             if action == "freeze":
                 return stereo.freeze()
+            if action == "recognize":
+                return stereo.freeze(recognize=True)
             if action == "calibrate":
                 stereo.calibrate()
+            elif action == "autotrack":
+                stereo.start_automatic()
+            elif action == "rotation_reference":
+                stereo.reset_rotation_reference()
             elif action == "start":
-                stereo.start(params.get("token"), params.get("points"), params.get("use_sam") is True)
+                stereo.start(params.get("token"), params.get("points"), params.get("use_sam") is True,
+                             int(params.get("source_slot", 1)))
             elif action == "stop":
                 stereo.reset()
             return stereo.status()
@@ -970,7 +982,10 @@ class StudioState:
             "motion.replay": lambda p: self.motion.build_replay(str(p.get("id", ""))),
             "motion.replay_status": lambda p: self.motion.replay_status(str(p.get("id", ""))),
             "stereo.calibrate": lambda p: self.stereo_action("calibrate", p),
+            "stereo.autotrack": lambda p: self.stereo_action("autotrack", p),
+            "stereo.rotation_reference": lambda p: self.stereo_action("rotation_reference", p),
             "stereo.freeze": lambda p: self.stereo_action("freeze", p),
+            "stereo.recognize": lambda p: self.stereo_action("recognize", p),
             "stereo.start": lambda p: self.stereo_action("start", p),
             "stereo.stop": lambda p: self.stereo_action("stop", p),
             "camera.record_start": lambda p: self.camera_record_start(
@@ -1270,7 +1285,7 @@ class StudioHandler(BaseHTTPRequestHandler):
                     frame, seq, _, _, _, _ = worker.snapshot()
                 if frame is not None and seq != last_seq:
                     last_seq = seq
-                    jpeg = _encode_jpeg(frame, max_width=720 if slot is None else 640, quality=78)
+                    jpeg = _encode_jpeg(frame, max_width=1080 if slot is None else 640, quality=78)
                     header = (
                         b"--"
                         + boundary
@@ -1320,6 +1335,16 @@ class StudioHandler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
 
+class StudioHTTPServer(ThreadingHTTPServer):
+    # On Windows SO_REUSEADDR can let two listeners split requests for one port.
+    allow_reuse_address = os.name != "nt"
+
+    def server_bind(self):
+        if os.name == "nt":
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Team 7 Studio local server")
     parser.add_argument("--host", default="127.0.0.1")
@@ -1328,7 +1353,13 @@ def main() -> None:
     args = parser.parse_args()
 
     cv2.setNumThreads(2)
-    server = ThreadingHTTPServer((args.host, args.port), StudioHandler)
+    try:
+        server = StudioHTTPServer((args.host, args.port), StudioHandler)
+    except OSError as exc:
+        if exc.errno == errno.EADDRINUSE or getattr(exc, "winerror", None) in (10013, 10048):
+            parser.exit(1, f"{args.host}:{args.port}에서 서버를 시작할 수 없습니다. "
+                           "같은 포트에서 실행 중인 Studio가 있는지 확인하세요.\n")
+        raise
     server.daemon_threads = True
     url = f"http://{args.host}:{args.port}"
     print(f"Team 7 Studio running at {url} (Compute: {STATE.device_info['name']})")

@@ -29,15 +29,21 @@ def table_heading(initial, current):
 
 
 class CuboidMotion:
-    def __init__(self, rig, segmenter):
+    def __init__(self, rig, segmenter, view_indices=None):
         self.segmenter = segmenter
         self.box = BoxModel(tuple(BOX_M))
         r,t = np.array(rig['R']),np.array(rig['t'])
-        self.views = (Camera('1',np.array(rig['K'][0]),np.eye(3),np.zeros(3),tuple(rig['size'])),
-                      Camera('2',np.array(rig['K'][1]),r,-r.T@t,tuple(rig['size'])))
+        extrinsics = [(np.eye(3), np.zeros(3)), (r, t)]
+        if 'third' in rig:
+            extrinsics.append((np.array(rig['third']['R']), np.array(rig['third']['t'])))
+        self.views = tuple(Camera(str(i+1), np.array(rig['K'][i]), rot, -rot.T@offset, tuple(rig['size']))
+                           for i, (rot, offset) in enumerate(extrinsics))
         self.dist = np.array(rig['D'])
+        if view_indices is not None:
+            self.views = tuple(self.views[i] for i in view_indices)
+            self.dist = self.dist[list(view_indices)]
         self.lines = cv2.createLineSegmentDetector(cv2.LSD_REFINE_STD)
-        self.config = Config(min_views=2,edge_distance_px=11,point_gate_px=17,
+        self.config = Config(min_views=len(self.views),edge_distance_px=11,point_gate_px=17,
                              support_median_px=4,max_residual_rms_px=5,budget_ms=180)
         self.seeds = []
         self.origin = None
@@ -50,11 +56,12 @@ class CuboidMotion:
         return cv2.projectPoints(self.box.vertices,cv2.Rodrigues(cam.rotation@pose.rotation)[0],
                                  cam.rotation@(pose.translation-cam.center),cam.intrinsic,self.dist[i])[0].reshape(8,2)
 
-    def initial_seeds(self, points):
+    def initial_seeds(self, points, view=0):
         points = np.asarray(points,np.float32)
-        k = self.views[0].intrinsic
-        pose_from_face(points,k,self.dist[0])
-        _,rs,ts,errors = cv2.solvePnPGeneric(FACE,points,k,self.dist[0],flags=cv2.SOLVEPNP_IPPE)
+        camera = self.views[view]
+        k = camera.intrinsic
+        pose_from_face(points,k,self.dist[view])
+        _,rs,ts,errors = cv2.solvePnPGeneric(FACE,points,k,self.dist[view],flags=cv2.SOLVEPNP_IPPE)
         seeds = []
         for rv,tv,error in zip(rs,ts,errors):
             rot = cv2.Rodrigues(rv)[0]
@@ -62,7 +69,8 @@ class CuboidMotion:
             if not np.isfinite(error).all() or error.item()>5 or center[2]<=0:
                 continue
             normal = rot[:,2]
-            seeds.append(Pose(rot,center+np.sign(center@normal)*normal*BOX_M[2]/2))
+            center = center+np.sign(center@normal)*normal*BOX_M[2]/2
+            seeds.append(Pose(camera.rotation.T@rot, camera.center+camera.rotation.T@center))
         return seeds
 
     def observe(self, frame, pose, i):
@@ -198,7 +206,7 @@ class CuboidMotion:
                 shifts.extend(center-(normal*middle+direction*np.median(mids@direction)))
                 gaps = np.abs((pos-middle)[:,None]-measured)
                 cost += abs(np.ptp(pos)-np.ptp(measured)) + np.mean(gaps.min(axis=0))
-            if len(shifts)!=4:
+            if len(shifts)!=2*len(self.views):
                 continue
             shift = np.linalg.lstsq(jacobians,shifts,rcond=None)[0]
             if np.linalg.norm(shift)>.07:
@@ -209,19 +217,52 @@ class CuboidMotion:
         return None if best is None else best[1]
 
     def measure(self, frame, second=None, initial=None, *, edges_only=False):
+        return self.measure_views((frame, second), initial, edges_only=edges_only)
+
+    def verified_overlay(self, result, observations, edges_only):
+        scores, overlays = [], []
+        for i, (cam, obs, pairs) in enumerate(zip(self.views, observations, result.verified_edge_pairs)):
+            ids = np.unique(pairs[:, 0])
+            if len(ids) < 3 or len(np.unique(EDGE_AXES[ids])) < 2:
+                return None
+            vertices = self.pixels(result.pose, i)
+            edges = visible(self.box, result.pose, cam)[2]
+            if edges_only:
+                if len(ids) < max(4, .5 * len(edges)):
+                    return None
+                scores.append(len(ids) / len(edges))
+            else:
+                hull = cv2.convexHull(np.float32(vertices))
+                overlap, _ = cv2.intersectConvexConvex(hull, obs.hull)
+                union = cv2.contourArea(hull) + cv2.contourArea(obs.hull) - overlap
+                scores.append(overlap / max(union, 1))
+            overlays.append((vertices[EDGES[edges]], np.isin(edges, ids)))
+        if not edges_only and min(scores) < .74:
+            return None
+        return min(scores) - .007 * result.diagnostics.residual_rms_px, result.pose, overlays
+
+    def fit_image_seed(self, frames, seed):
+        """Verify one current-frame hypothesis without reading or changing tracking history."""
+        observations = [self.line_observation(frame, seed, i) for i, frame in enumerate(frames)]
+        result = refine_frame(seed, self.views, [obs.detection for obs in observations],
+                              self.box, config=self.config)
+        return self.verified_overlay(result, observations, True) if result.valid else None
+
+    def measure_views(self, frames, initial=None, *, edges_only=False, initial_view=0):
         if initial is not None:
-            self.seeds = self.initial_seeds(initial)
+            self.seeds = self.initial_seeds(initial, initial_view)
             self.last = None
             self.origin = None
             self.rotation_step = None
             self.search_rotation = False
         if not self.seeds:
             raise ValueError('100×100 mm 면의 네 꼭짓점을 선택하세요.')
-        if second is None:
-            raise TrackingGap('두 카메라의 같은 시점 영상을 기다리는 중')
+        if len(frames) != len(self.views) or any(image is None for image in frames):
+            raise TrackingGap('보정된 모든 카메라의 같은 시점 영상을 기다리는 중')
         detect = self.line_observation if edges_only else self.observe
-        observations = [detect(image,self.seeds[0],i) for i,image in enumerate((frame,second))]
+        observations = [detect(image,self.seeds[0],i) for i,image in enumerate(frames)]
         best = None
+        start_evidence = None
         seeds = list(self.seeds)
         if self.last is not None:
             if edges_only:
@@ -248,39 +289,31 @@ class CuboidMotion:
         for seed in seeds:
             prior = seed if edges_only else self.shift_seed(seed,observations)
             result = refine_frame(prior,self.views,[o.detection for o in observations],self.box,config=self.config)
+            if initial is not None and edges_only:
+                counts = [len(np.unique(pairs[:,0])) for pairs in result.verified_edge_pairs]
+                rank = (min(counts), sum(counts), -result.diagnostics.residual_rms_px)
+                if start_evidence is None or rank > start_evidence[0]:
+                    start_evidence = rank, counts, result.reason
             if not result.valid:
                 continue
             if self.last is not None:
                 cosine = (np.trace(self.last.rotation.T@result.pose.rotation)-1)/2
                 if cosine<np.cos(np.deg2rad(45)):
                     continue
-            scores, overlays = [],[]
-            for i,(cam,obs,pairs) in enumerate(zip(self.views,observations,result.verified_edge_pairs)):
-                ids = np.unique(pairs[:,0])
-                if len(ids)<3 or len(np.unique(EDGE_AXES[ids]))<2:
-                    break
-                vertices = self.pixels(result.pose,i)
-                edges = visible(self.box,result.pose,cam)[2]
-                if edges_only:
-                    if len(ids)<4 or len(ids)<.5*len(edges):
-                        break
-                    scores.append(len(ids)/len(edges))
-                else:
-                    hull = cv2.convexHull(np.float32(vertices))
-                    overlap,_ = cv2.intersectConvexConvex(hull,obs.hull)
-                    union = cv2.contourArea(hull)+cv2.contourArea(obs.hull)-overlap
-                    scores.append(overlap/max(union,1))
-                overlays.append((vertices[EDGES[edges]],np.isin(edges,ids)))
-            if len(scores)!=2 or (not edges_only and min(scores)<.74):
-                continue
-            score = min(scores)-.007*result.diagnostics.residual_rms_px
-            if best is None or score>best[0]:
-                best = score,result.pose,overlays
+            checked = self.verified_overlay(result, observations, edges_only)
+            if checked is not None and (best is None or checked[0] > best[0]):
+                best = checked
         if best is None:
             self.search_rotation = True
+            if start_evidence is not None:
+                _, counts, reason = start_evidence
+                per_camera = ' · '.join(f'CAM {i:02} {count}개' for i,count in enumerate(counts, 1))
+                if reason == 'budget_exhausted':
+                    raise TrackingGap(f'초기 자세 계산 시간 초과 · 후보에서 확인한 모서리: {per_camera}')
+                raise TrackingGap(f'초기 자세 검증 실패 · 후보에서 확인한 모서리: {per_camera}')
             if edges_only:
-                raise TrackingGap('두 영상에서 같은 상자의 모서리를 확인하는 중')
-            raise TrackingGap('두 화면의 상자 윤곽과 모서리를 맞추는 중')
+                raise TrackingGap('모든 시점에서 같은 상자의 모서리를 확인하는 중')
+            raise TrackingGap('카메라 영상의 상자 윤곽과 모서리를 맞추는 중')
         _,pose,overlays = best
         self.search_rotation = False
         if self.last is not None:
