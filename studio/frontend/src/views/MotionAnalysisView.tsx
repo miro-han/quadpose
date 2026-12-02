@@ -3,14 +3,14 @@ import { Activity, Camera, Check, ChevronLeft, ChevronRight, Copy, Download,
   Film, Focus, Pause, Play, RefreshCw, Video } from "lucide-react";
 import { API_BASE, rpc } from "../api";
 import { axes, AxisLegend, ChartPoint, colors, MotionChart, Quantity, timeLabel, XYZ } from "./MotionChart";
-import { PoseScene, recordedOrientation, type SceneReference } from "./PoseScene";
+import { PoseScene, recordedOrientation, type SceneCamera, type SceneReference } from "./PoseScene";
 
 type Take = { id: string; name: string; variant: string; created_at: string; duration: number };
 type Sample = ChartPoint & { frame1: number | null; frame2: number | null; frame3?: number | null; center: XYZ | null; used_slots?: number[] | null;
   measured_rpy?: XYZ | null; source?: "primary" | "assist" | "position_only" | null; output_age_ms?: number | null };
 type Replay = { phase: "ready" | "missing" | "building" | "error" | "unavailable"; message?: string };
 type Data = { rows: Sample[]; cameras: boolean[]; camera_times?: (number[] | null)[]; rotation_frame_slot?: number | null;
-  scene_reference?: SceneReference | null; replay: Replay };
+  scene_reference?: SceneReference | null; scene_cameras?: SceneCamera[]; tracking_origin_mm?: XYZ | null; replay: Replay };
 const errorText = (err: unknown) => err instanceof Error ? err.message : String(err);
 // tools.motion_replay exports at 24 Hz and renders the last frame at the take's end.
 const replayFps = 24;
@@ -79,9 +79,9 @@ function MeasurementPlayer({ take, data }: { take: Take; data: Data }) {
   const [segmentBusy, setSegmentBusy] = useState(false);
   const hasSegment = React.useMemo(() => data.rotation_frame_slot === 1 && data.rows.some(r => r.segment != null), [data]);
   const [replay, setReplay] = useState(data.replay);
-  const firstPosition = React.useMemo(() => data.rows.find(r => r.delta != null), [data.rows]);
-  const firstPose = React.useMemo(() => data.rows.find(r => r.delta && r.measured_rpy), [data.rows]);
-  const hasScene = firstPosition != null;
+  const firstPosition = React.useMemo(() => data.rows.find(r => r.delta || r.center), [data.rows]);
+  const firstPose = React.useMemo(() => data.rows.find(r => (r.delta || r.center) && r.measured_rpy), [data.rows]);
+  const hasScene = firstPosition != null || !!data.scene_cameras?.length;
   const [mode, setMode] = useState<"pose" | "replay" | "raw">(hasScene ? "pose"
     : !data.cameras.some(Boolean) && data.replay.phase === "ready" ? "replay" : "raw");
   const [details, setDetails] = useState(false);
@@ -230,6 +230,8 @@ function MeasurementPlayer({ take, data }: { take: Take; data: Data }) {
               onClick={() => { stop(); setMode("replay"); }}>분석 영상</button>
           </div></header>
         {mode === "pose" ? <PoseScene delta={row?.delta ?? null} rotation={rotation} reference={data.scene_reference ?? null}
+          center={row?.center ?? null} trackingOrigin={data.tracking_origin_mm ?? null}
+          cameras={data.scene_cameras ?? []} usedSlots={row?.used_slots} archived
           normalized={!!firstPose && !data.scene_reference}
           positionOnlyArchive={!firstPose} trail={data.rows} until={rows[index]?.t ?? -Infinity}/>
           : mode === "replay" ? <video ref={video} className="replay-screen" playsInline preload="auto"
@@ -343,7 +345,7 @@ export function MotionAnalysisView({ initialFolder, onCapture }: { initialFolder
       {take && <a className="csv-link" download href={API_BASE + "/api/motion/" + take.id + "/motion_pose.csv"}><Download/>전체 좌표 CSV</a>}
     </div></header>
     {error && <div className="studio-error-banner" role="alert">{error}</div>}
-    {take && data && (data.rows.length > 0 || data.camera_times?.some(times => times?.length))
+    {take && data && (data.rows.length > 0 || data.camera_times?.some(times => times?.length) || !!data.scene_cameras?.length)
       ? <MeasurementPlayer key={take.id} take={take} data={data}/>
       : !error && <div className="motion-empty"><Focus/><h2>{loading || (take && !data) ? "측정 기록을 읽는 중…" :
         take ? "이 촬영에 저장된 프레임이 없습니다" : "분석할 촬영이 없습니다"}</h2>

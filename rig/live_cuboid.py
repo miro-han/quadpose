@@ -29,16 +29,24 @@ def table_heading(initial, current):
     return np.rad2deg(np.arctan2(edge[2],edge[0]))
 
 
+def calibrated_views(rig):
+    """Calibrated cameras in the CAM 01 optical frame, with centres in metres."""
+    extrinsics = [(np.eye(3), np.zeros(3)), (rig['R'], rig['t'])]
+    if 'third' in rig:
+        extrinsics.append((rig['third']['R'], rig['third']['t']))
+    views = []
+    for i, (rotation, translation) in enumerate(extrinsics):
+        rotation = np.asarray(rotation, dtype=np.float64)
+        center = -rotation.T @ np.reshape(translation, 3)
+        views.append(Camera(str(i+1), np.array(rig['K'][i]), rotation, center, tuple(rig['size'])))
+    return tuple(views)
+
+
 class CuboidMotion:
     def __init__(self, rig, segmenter, view_indices=None):
         self.segmenter = segmenter
         self.box = BoxModel(tuple(BOX_M))
-        r,t = np.array(rig['R']),np.array(rig['t'])
-        extrinsics = [(np.eye(3), np.zeros(3)), (r, t)]
-        if 'third' in rig:
-            extrinsics.append((np.array(rig['third']['R']), np.array(rig['third']['t'])))
-        self.views = tuple(Camera(str(i+1), np.array(rig['K'][i]), rot, -rot.T@offset, tuple(rig['size']))
-                           for i, (rot, offset) in enumerate(extrinsics))
+        self.views = calibrated_views(rig)
         self.dist = np.array(rig['D'])
         if view_indices is not None:
             self.views = tuple(self.views[i] for i in view_indices)

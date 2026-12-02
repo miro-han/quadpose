@@ -9,6 +9,7 @@ from pathlib import Path
 import cv2
 from rig.common import load_json, write_json
 from rig.rotation_angles import RotationReadout, camera1_rotation_vector, rpy_matrix
+from studio.scene_geometry import camera_layout
 
 
 def number(row, field):
@@ -96,9 +97,12 @@ class MotionLibrary:
         reference = None
         try:
             # Reprocessed variants can have a different zero from their parent take.
-            scene_reference = load_json(folder / 'calibration.json').get('pose_reference')
+            calibration = load_json(folder / 'calibration.json')
+            scene_reference = calibration.get('pose_reference')
+            scene_cameras = camera_layout(calibration.get('rig'))
         except (OSError, ValueError, AttributeError):
             scene_reference = None
+            scene_cameras = []
         if segment_start is not None and (not isinstance(segment_start, (int,float)) or not math.isfinite(segment_start)):
             raise ValueError('유효한 구간 시작 시각을 선택하세요.')
         with (folder / 'motion_pose.csv').open(encoding='utf-8-sig', newline='') as src:
@@ -145,7 +149,10 @@ class MotionLibrary:
                 camera_times.append(times if all(t is not None for t in times) else None)
             else:
                 camera_times.append(None)
-        return dict(rows=rows, rotation_frame_slot=rotation_frame_slot, scene_reference=scene_reference, camera_times=camera_times,
+        anchor = next((r for r in rows if r['center'] is not None and r['delta'] is not None), None)
+        tracking_origin = [c-d for c,d in zip(anchor['center'], anchor['delta'])] if anchor else None
+        return dict(rows=rows, rotation_frame_slot=rotation_frame_slot, scene_reference=scene_reference,
+                    scene_cameras=scene_cameras, tracking_origin_mm=tracking_origin, camera_times=camera_times,
                     cameras=[(take / f'camera_{i}.avi').is_file() for i in slots],
                     replay=self.replay_status(key))
 

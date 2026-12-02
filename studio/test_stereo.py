@@ -73,6 +73,7 @@ class StudioStereoTests(unittest.TestCase):
         self.workers[2].device['path'] = 'different-device'
         session = self.connect()
         self.assertEqual(session.status()['phase'], 'needs_calibration')
+        self.assertEqual(session.scene()['cameras'], [])
         with self.assertRaises(ValueError):
             session.freeze()
 
@@ -116,6 +117,20 @@ class StudioStereoTests(unittest.TestCase):
                    third=dict(R=cv2.Rodrigues(np.array([-.05,-.1,.04]))[0].tolist(), t=[.10,-.035,0.]))
         write_json(self.folder/'active.json', dict(meta=meta, rig=rig))
         session = self.connect()
+        layout = session.scene()
+        self.assertIsNone(layout['tracking_origin_mm'])
+        self.assertIsNone(layout['pose'])
+        self.assertNotIn('cameras', session.scene(known_calibration=layout['calibration_id']))
+        self.assertEqual([c['slot'] for c in layout['cameras']], [1,2,3])
+        extrinsics = [(np.eye(3), np.zeros(3)), (rig['R'], rig['t']), (rig['third']['R'],rig['third']['t'])]
+        for camera, (rot, offset), k in zip(layout['cameras'], extrinsics, rig['K']):
+            rot = np.array(rot)
+            np.testing.assert_allclose(rot @ np.array(camera['center_mm'])/1000 + offset, 0, atol=1e-12)
+            np.testing.assert_allclose(rot @ camera['forward'], [0,0,1], atol=1e-12)
+            local = np.array(camera['image_plane_mm'])/1000 @ rot.T + offset
+            np.testing.assert_allclose(local[:,2], .1)
+            uv = local @ np.transpose(k)
+            np.testing.assert_allclose(uv[:,:2]/uv[:,2:], [[0,0],[799,0],[799,599],[0,599]], atol=1e-8)
         geometry = CuboidMotion(rig,None)
         truth = Pose(cv2.Rodrigues(np.array([.2,.24,.06]))[0],np.array([-.02,-.015,.62]))
         for i, worker in self.workers.items():
@@ -141,6 +156,8 @@ class StudioStereoTests(unittest.TestCase):
                 np.testing.assert_allclose(scene['pose']['rotation'], scene['reference']['rotation'])
                 np.testing.assert_allclose(scene['reference']['rotation'], truth.rotation, atol=.08)
                 np.testing.assert_allclose(scene['pose']['delta'], [0.,0.,0.])
+                self.assertEqual(scene['pose']['used_slots'], [2,3])
+                np.testing.assert_allclose(np.array(scene['tracking_origin_mm']) + scene['pose']['delta'], scene['pose']['center_mm'])
                 self.assertEqual(scene['trail'], [dict(t=0., delta=scene['pose']['delta'])])
                 self.assertEqual(session.scene(scene['trail_id'], 1)['trail'], [])
                 self.assertEqual(session.scene('old-session', 1)['trail'], scene['trail'])
@@ -163,6 +180,8 @@ class StudioStereoTests(unittest.TestCase):
         library = MotionLibrary(self.folder)
         payload = library.samples(library.list()[0]['id'])
         self.assertEqual(payload['camera_times'][0], [])
+        self.assertEqual(payload['scene_cameras'], layout['cameras'])
+        np.testing.assert_allclose(payload['tracking_origin_mm'], scene['tracking_origin_mm'], atol=1e-6)
         self.assertEqual(payload['rotation_frame_slot'], 1)
         np.testing.assert_allclose(payload['scene_reference']['rotation'], truth.rotation, atol=.08)
         row, = payload['rows']
@@ -346,6 +365,8 @@ class StudioStereoTests(unittest.TestCase):
         (take / 'camera_2_timestamps.csv').write_text(
             'seconds_from_record_start\n0.080\n0.148\n0.211\n', encoding='utf8')
         result = library.samples(key)
+        self.assertEqual(result['scene_cameras'], [])
+        self.assertIsNone(result['tracking_origin_mm'])
         self.assertIsNone(result['rotation_frame_slot'])
         self.assertIsNone(result['scene_reference'])
         self.assertIsNone(result['rows'][0]['measured_rpy'])
@@ -358,6 +379,26 @@ class StudioStereoTests(unittest.TestCase):
         self.assertIsNone(result['rows'][1]['frame2'])
         self.assertEqual(result['camera_times'], [None, [.08, .148, .211]])
         self.assertEqual(result['replay']['phase'], 'unavailable')
+
+    def test_replay_uses_the_recorded_rig_and_measured_displacement_origin(self):
+        take = self.folder / 'recordings' / 'old-take'
+        write_json(take / 'session.json', dict(status='completed', start_monotonic_ns=0, stop_monotonic_ns=1_000_000_000))
+        table = ('time_s,delta_x_mm,delta_y_mm,delta_z_mm,center_x_mm,center_y_mm,center_z_mm\n'
+                 '0,nan,nan,nan,nan,nan,nan\n0.5,20,-30,40,120,70,640\n')
+        (take / 'motion_pose.csv').write_text(table, encoding='utf8')
+        write_json(take / 'calibration.json', dict(rig=dict(self.rig, t=[0,-.25,0])))
+        variant = take / 'reprocessed'
+        variant.mkdir()
+        (variant / 'motion_pose.csv').write_text(table, encoding='utf8')
+        library = MotionLibrary(self.folder)
+        original, reprocessed = library.list()
+        sample = library.samples(original['id'])
+        self.assertIsNone(sample['scene_reference'])
+        self.assertEqual(sample['tracking_origin_mm'], [100,100,600])
+        self.assertEqual([c['center_mm'] for c in sample['scene_cameras']], [[0,0,0],[0,250,0]])
+        self.assertEqual(library.samples(reprocessed['id'])['scene_cameras'], [])
+        write_json(variant / 'calibration.json', dict(rig={'R':[]}))
+        self.assertEqual(library.samples(reprocessed['id'])['scene_cameras'], [])
 
     def test_rebase_recorded_rotation_across_vertical_pitch_and_a_gap(self):
         take = self.folder / 'recordings' / 'rotation'
@@ -459,6 +500,8 @@ class StudioStereoTests(unittest.TestCase):
             np.testing.assert_allclose(session.rig['third']['t'], [.08, -.04, .01], atol=.006)
         reopened = self.connect()
         self.assertEqual(reopened.status()['calibration_id'], session.rig['calibration_id'])
+        self.assertEqual(len(reopened.scene()['cameras']), count)
+        self.assertEqual(reopened.scene()['cameras'], session.scene(known_calibration='old-calibration')['cameras'])
 
     def test_recognize_track_record_three_views_and_reject_missing_evidence(self):
         self.workers[3] = FrameSource('c')

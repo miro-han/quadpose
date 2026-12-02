@@ -26,6 +26,7 @@ from rig.frame_motion import FrameMotion
 from rig.rotation_angles import RotationReadout, camera1_motion_rpy, camera1_rotation_vector
 from rig.turn_counter import TurnCounter
 from studio.pose_assist import LivePoseAssist
+from studio.scene_geometry import camera_layout
 
 
 MAX_TRAINING_SETS = 24
@@ -50,6 +51,7 @@ class StereoSession:
         self.message = '카메라 영상 수신을 기다립니다.'
         self.pose = None
         self.scene_reference = None
+        self.scene_cameras = []
         self.scene_trail = []
         self.history = deque(maxlen=600)
         self.first_stamp = None
@@ -98,6 +100,7 @@ class StereoSession:
             self.epoch += 1
             self.tracker = self.frozen = self.pose = None
             self.scene_reference = None
+            self.scene_cameras = camera_layout(self.rig)
             self.scene_trail.clear()
             self.history.clear()
             self.first_stamp = None
@@ -128,7 +131,7 @@ class StereoSession:
                         calibration_progress=self.calibration_progress,
                         slots=list(self.workers), pose=self.pose, history=list(self.history))
 
-    def scene(self, trail_id=None, trail_cursor=0):
+    def scene(self, trail_id=None, trail_cursor=0, known_calibration=None):
         """Small live payload for the 3D viewer, on the measurement clock."""
         with self.lock:
             pose = self.pose
@@ -137,10 +140,16 @@ class StereoSession:
             session_id = str(self.first_stamp) if self.first_stamp is not None else None
             start = trail_cursor if (trail_id == session_id and isinstance(trail_cursor, int)
                                      and 0 <= trail_cursor <= len(self.scene_trail)) else 0
-            return dict(reference=self.scene_reference, trail_id=session_id, trail_from=start,
-                        trail=self.scene_trail[start:],
-                        pose=dict(t=pose['time_s'], delta=pose['delta_mm'],
-                                  rotation=pose['object_to_cam1_rotation']) if fresh else None)
+            calibration_id = (self.rig or {}).get('calibration_id') if self.phase != 'calibrating' else None
+            origin = getattr(self.tracker, 'origin', None)
+            result = dict(reference=self.scene_reference, trail_id=session_id, trail_from=start,
+                          trail=self.scene_trail[start:], calibration_id=calibration_id,
+                          tracking_origin_mm=(origin.translation*1000).tolist() if origin is not None else None,
+                          pose=dict(t=pose['time_s'], delta=pose['delta_mm'], center_mm=pose['center_mm'],
+                                    used_slots=pose['used_slots'], rotation=pose['object_to_cam1_rotation']) if fresh else None)
+            if not calibration_id or known_calibration != calibration_id:
+                result['cameras'] = self.scene_cameras if calibration_id else []
+            return result
 
     def attach_take(self, recording):
         with self.lock:

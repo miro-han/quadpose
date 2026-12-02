@@ -5,12 +5,17 @@ import type { ChartPoint, XYZ } from "./MotionChart";
 
 export type Matrix3 = [XYZ, XYZ, XYZ];
 export type SceneReference = { delta: XYZ; rotation: Matrix3 };
-type ScenePose = { delta: XYZ; rotation: Matrix3 | null; t: number };
-type CameraScene = { reference: SceneReference | null; pose: ScenePose | null; trail: ChartPoint[] };
-type SceneResponse = CameraScene & { trail_id: string | null; trail_from: number };
+export type SceneCamera = { slot: number; center_mm: XYZ; forward: XYZ; image_plane_mm: XYZ[] };
+type ScenePose = { delta: XYZ; center_mm: XYZ; rotation: Matrix3 | null; used_slots: number[]; t: number };
+type SceneTrailPoint = ChartPoint & { center?: XYZ | null };
+type CameraScene = { reference: SceneReference | null; pose: ScenePose | null; trail: ChartPoint[];
+  tracking_origin_mm: XYZ | null; cameras: SceneCamera[] };
+type SceneResponse = Omit<CameraScene, "cameras"> & { cameras?: SceneCamera[]; calibration_id: string | null;
+  trail_id: string | null; trail_from: number };
+const noCameras: SceneCamera[] = [];
 const origin: XYZ = [0, 0, 0];
 const identity: Matrix3 = [[1,0,0], [0,1,0], [0,0,1]];
-const initialView = { yaw: .56, pitch: .47, zoom: 1 };
+const initialView = { yaw: 0, pitch: 0, zoom: 1 };
 const axisColors = ["#f18476", "#83d59c", "#79b2ff"];
 const corners: XYZ[] = [
   [-50,-50,-25], [50,-50,-25], [50,50,-25], [-50,50,-25],
@@ -21,6 +26,7 @@ const faceColors = ["#428e98", "#346e79", "#68aeb4", "#2f6974", "#397a87", "#599
 const edges = [[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]];
 const dot = (a: XYZ, b: XYZ) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2];
 const minus = (a: XYZ, b: XYZ): XYZ => [a[0]-b[0], a[1]-b[1], a[2]-b[2]];
+const plus = (a: XYZ, b: XYZ, scale = 1): XYZ => [a[0]+scale*b[0], a[1]+scale*b[1], a[2]+scale*b[2]];
 const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n));
 const transform = (r: Matrix3, v: XYZ, p: XYZ): XYZ =>
   [dot(r[0],v)+p[0], dot(r[1],v)+p[1], dot(r[2],v)+p[2]];
@@ -44,25 +50,66 @@ export function recordedOrientation(rpy: XYZ | null, reference?: SceneReference 
 
 type SceneProps = {
   delta: XYZ | null; rotation: Matrix3 | null; reference: SceneReference | null;
-  trail: ChartPoint[]; until: number; normalized?: boolean; positionOnlyArchive?: boolean;
+  center: XYZ | null; trackingOrigin: XYZ | null; cameras: SceneCamera[]; usedSlots?: number[] | null;
+  trail: SceneTrailPoint[]; until: number; normalized?: boolean; positionOnlyArchive?: boolean;
+  archived?: boolean;
 };
 
-export const PoseScene = memo(function PoseScene({ delta, rotation, reference, trail, until,
-    normalized = false, positionOnlyArchive = false }: SceneProps) {
+// CAM 01 positions and displacements have different origins, even when their axes agree.
+function scenePosition(delta: XYZ | null, center: XYZ | null | undefined, wide: boolean, offset: XYZ | null) {
+  if (wide && center) return center;
+  return delta && offset ? plus(delta, offset) : null;
+}
+
+export const PoseScene = memo(function PoseScene({ delta, center, rotation, reference, trail, until,
+    cameras, trackingOrigin, usedSlots, normalized = false, positionOnlyArchive = false, archived = false }: SceneProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const drag = useRef<{id: number; x: number; y: number} | null>(null);
   const [view, setView] = useState(initialView);
+  const [focus, setFocus] = useState<"rig" | "box">("rig");
   const [size, setSize] = useState({ w: 0, h: 0 });
   const zero = reference?.delta ?? origin;
-  const extent = useMemo(() => {
-    let radius = 0;
-    for (const row of trail) if (row.delta) radius = Math.max(radius, Math.hypot(...minus(row.delta, zero)));
-    return Math.max(120, Math.ceil((radius+75)/25)*25);
-  }, [trail, zero[0], zero[1], zero[2]]);
+  const wide = cameras.length > 0 && focus === "rig";
+  const offset = useMemo(() => wide ? trackingOrigin : minus(origin,zero),
+    [wide, trackingOrigin?.[0], trackingOrigin?.[1], trackingOrigin?.[2], zero[0], zero[1], zero[2]]);
+  const centerPoint = scenePosition(delta, center, wide, offset);
+  const bodyRotation = wide && normalized ? null : rotation;
+  const ghost = wide ? reference && offset && plus(offset,zero) : reference || normalized ? origin : null;
+  const yaw = view.yaw + (wide ? .18 : .56), basePitch = wide ? .86 : .47, pitch = basePitch + view.pitch;
+  const frame = useMemo(() => {
+    const a=Math.cos(yaw), b=Math.sin(yaw), c=Math.cos(pitch), d=Math.sin(pitch);
+    const right: XYZ = [a,0,-b], down: XYZ = [-b*d,c,-a*d], depth: XYZ = [b*c,d,a*c];
+    let radius=0, extent=150, minX=0, maxX=0, minY=0, maxY=0;
+    function include(p: XYZ, margin = 0) {
+      const x=dot(p,right), y=dot(p,down);
+      minX=Math.min(minX,x-margin); maxX=Math.max(maxX,x+margin);
+      minY=Math.min(minY,y-margin); maxY=Math.max(maxY,y+margin);
+      extent=Math.max(extent,Math.abs(p[0])+margin,Math.abs(p[2])+margin);
+    }
+    if (wide) {
+      include([120,0,0]); include([0,120,0]); include([0,0,120]);
+      for (const cam of cameras) {
+        include(cam.center_mm); include(plus(cam.center_mm,cam.forward,145));
+        cam.image_plane_mm.forEach(p => include(p));
+      }
+      if (ghost) include(ghost,75);
+    }
+    for (const row of trail) {
+      const p = scenePosition(row.delta,row.center,wide,offset);
+      if (p && wide) include(p,75); else if (p) radius = Math.max(radius, Math.hypot(...p));
+    }
+    if (!wide) {
+      extent=Math.max(120,Math.ceil((radius+75)/25)*25);
+      return {right,down,depth,extent,midX:0,midY:0,halfX:extent,halfY:extent};
+    }
+    return {right,down,depth,extent,midX:(minX+maxX)/2,midY:(minY+maxY)/2,
+      halfX:Math.max(75,(maxX-minX)/2),halfY:Math.max(75,(maxY-minY)/2)};
+  }, [trail, cameras, wide, offset, ghost?.[0], ghost?.[1], ghost?.[2], yaw, pitch]);
+  const {extent} = frame;
   const spacing = Math.max(25, 25 * 2**Math.max(0, Math.ceil(Math.log2(extent/400))));
   const zoomBy = (factor: number) => setView(v => ({...v, zoom: clamp(v.zoom*factor, .3, 6)}));
   const orbit = (dx: number, dy: number) => setView(v => ({
-    ...v, yaw: v.yaw+dx, pitch: clamp(v.pitch+dy, -1.48, 1.48),
+    ...v, yaw: v.yaw+dx, pitch: clamp(basePitch+v.pitch+dy,-1.48,1.48)-basePitch,
   }));
 
   useLayoutEffect(() => {
@@ -90,11 +137,11 @@ export const PoseScene = memo(function PoseScene({ delta, rotation, reference, t
     if (!g) return;
     g.setTransform(dpr,0,0,dpr,0,0);
     g.clearRect(0,0,w,h);
-    const a=Math.cos(view.yaw), b=Math.sin(view.yaw), c=Math.cos(view.pitch), d=Math.sin(view.pitch);
-    const right: XYZ = [a,0,-b], down: XYZ = [-b*d,c,-a*d], depth: XYZ = [b*c,d,a*c];
-    const scale = Math.min(w*.46,h*.43)/extent * view.zoom;
+    const {right, down, depth, halfX, halfY, midX, midY} = frame;
+    const scale = Math.min(Math.max(w*.5-42,w*.3)/halfX, Math.max(h*.5-32,h*.3)/halfY) * view.zoom;
     type Point = [number, number];
-    const project = (v: XYZ): Point => [w*.5 + scale*dot(v,right), h*.52 + scale*dot(v,down)];
+    const project = (v: XYZ): Point =>
+      [w*.5 + scale*(dot(v,right)-midX), h*.51 + scale*(dot(v,down)-midY)];
     function line(p: Point, q: Point, color: string, width = 1) {
       g.beginPath(); g.moveTo(...p); g.lineTo(...q); g.strokeStyle=color; g.lineWidth=width; g.stroke();
     }
@@ -108,16 +155,17 @@ export const PoseScene = memo(function PoseScene({ delta, rotation, reference, t
       line(project([-grid,0,n]),project([grid,0,n]),color);
     }
     g.beginPath();
-    let previous: ChartPoint | null = null;
+    let previous: SceneTrailPoint | null = null;
     for (const row of trail) {
       if (row.t > until) break;
-      if (!row.delta) { previous=null; continue; }
-      const p = project(minus(row.delta,zero));
+      const position = scenePosition(row.delta,row.center,wide,offset);
+      if (!position) { previous=null; continue; }
+      const p = project(position);
       if (!previous || row.t-previous.t > .35) g.moveTo(...p); else g.lineTo(...p);
       previous = row;
     }
-    if (delta && previous && until > previous.t && until-previous.t <= .35) {
-      g.lineTo(...project(minus(delta,zero)));
+    if (centerPoint && previous && until > previous.t && until-previous.t <= .35) {
+      g.lineTo(...project(centerPoint));
     }
     g.strokeStyle="#ebbc70"; g.lineWidth=2; g.stroke();
 
@@ -141,35 +189,54 @@ export const PoseScene = memo(function PoseScene({ delta, rotation, reference, t
       }
     }
     const makeBox = (r: Matrix3, p: XYZ) => corners.map(v => transform(r,v,p));
-    if (reference || normalized) {
-      const ghost = makeBox(reference?.rotation ?? identity, origin).map(project);
+    if (ghost) {
+      const outline = makeBox(reference?.rotation ?? identity, ghost).map(project);
       g.setLineDash([4,4]);
-      for (const [i,j] of edges) line(ghost[i],ghost[j],"#a3b3bb",1.2);
+      for (const [i,j] of edges) line(outline[i],outline[j],"#a3b3bb",1.2);
       g.setLineDash([]);
     }
-    triad(origin, identity, Math.min(150,extent*.78), true);
-    if (!delta) return;
-    const p = minus(delta,zero);
-    if (!rotation) {
-      const center = project(p);
-      marker(center,6,"#efbf72"); marker(center,2,"#151e26");
+    triad(origin, identity, wide ? 120 : Math.min(150,extent*.78), true);
+    if (wide) {
+      for (const cam of cameras) {
+        const base = project(cam.center_mm), plane = cam.image_plane_mm.map(project);
+        const color = usedSlots?.includes(cam.slot) ? "#76e4cf" : "#a4b9d6";
+        for (let i=0; i<plane.length; i++) {
+          line(base,plane[i],color,1); line(plane[i],plane[(i+1)%plane.length],color,1.4);
+        }
+        const tip = project(plus(cam.center_mm,cam.forward,145));
+        line(base,tip,color,1.8); marker(tip,2,color); marker(base,3.4,color);
+        const labelRight = base[0] >= tip[0];
+        const labelX=base[0]+(labelRight ? 7 : -7), labelY=base[1]+(base[1] > tip[1] ? 12 : -5);
+        g.font="600 11px system-ui"; g.textAlign=labelRight ? "left" : "right"; g.textBaseline="bottom";
+        const label = "CAM " + String(cam.slot).padStart(2,"0");
+        g.strokeStyle="#101a22"; g.lineWidth=3;
+        g.strokeText(label,labelX,labelY); g.fillStyle=color; g.fillText(label,labelX,labelY);
+      }
+    }
+    const p = centerPoint;
+    if (!p) return;
+    if (!bodyRotation) {
+      const point = project(p);
+      marker(point,6,"#efbf72"); marker(point,2,"#151e26");
       return;
     }
-    const body = makeBox(rotation,p), points = body.map(project);
+    const body = makeBox(bodyRotation,p), points = body.map(project);
     const byDepth = faces.map((ids,i) => ({ids,i,depth:ids.reduce((sum,j) => sum+dot(body[j],depth),0)}));
     for (const face of byDepth.sort((left,right) => right.depth-left.depth)) {
       g.beginPath(); face.ids.forEach((j,k) => k ? g.lineTo(...points[j]) : g.moveTo(...points[j]));
       g.closePath(); g.fillStyle=faceColors[face.i]; g.fill();
       g.strokeStyle="#9bd1d2"; g.lineWidth=1.1; g.stroke();
     }
-    triad(p,rotation,62,false);
+    triad(p,bodyRotation,62,false);
     marker(project(p),2.5,"#e8f5f4");
-  }, [size, view, extent, spacing, delta, rotation, reference, zero, trail, until, normalized]);
+  }, [size, view.zoom, extent, spacing, frame, centerPoint, bodyRotation, reference, ghost, trail, until,
+    wide, offset, cameras, usedSlots]);
 
-  const state = !delta ? "위치·회전 미측정" : !rotation ? "중심만 측정" : "위치·회전 측정";
+  const state = !centerPoint ? (wide && delta ? "상자 절대 위치 기록 없음" : "위치·회전 미측정")
+    : wide && rotation && normalized ? "중심 측정 · 시작 방향 기록 없음" : !bodyRotation ? "중심만 측정" : "위치·회전 측정";
   return <div className="pose-scene" aria-label="CAM 01 기준 3D 자세">
     <div className="pose-viewport">
-      <canvas ref={canvas} tabIndex={0} role="img" aria-label={`상자 3D 자세 · ${state}. 드래그 또는 방향키로 시점 회전, 휠로 확대`}
+      <canvas ref={canvas} tabIndex={0} role="img" aria-label={`${wide ? "보정 카메라 "+cameras.length+"대와 상자" : "상자"} 3D 자세 · ${state}. 드래그 또는 방향키로 시점 회전, 휠로 확대`}
         onPointerDown={e => { if (e.button !== 0) return; e.currentTarget.focus({preventScroll:true});
           e.currentTarget.setPointerCapture(e.pointerId); drag.current={id:e.pointerId,x:e.clientX,y:e.clientY}; }}
         onPointerMove={e => { const p=drag.current; if (p?.id !== e.pointerId) return;
@@ -181,7 +248,7 @@ export const PoseScene = memo(function PoseScene({ delta, rotation, reference, t
           if (steps[e.key]) { e.preventDefault(); orbit(...steps[e.key]); }
           if (e.key === "Home") { e.preventDefault(); setView(initialView); }
         }}/>
-      <div className="pose-frame-label">CAM 01 고정축 <span>격자 {spacing} mm</span></div>
+      <div className="pose-frame-label">{wide ? "CAM 01 광학 중심" : "시작 자세 · CAM 01 고정축"} <span>격자 {spacing} mm</span></div>
       <div className="pose-tools">
         <button title="축소" aria-label="3D 축소" onClick={() => zoomBy(1/1.25)}><Minus/></button>
         <button title="확대" aria-label="3D 확대" onClick={() => zoomBy(1.25)}><Plus/></button>
@@ -189,36 +256,54 @@ export const PoseScene = memo(function PoseScene({ delta, rotation, reference, t
       </div>
     </div>
     <div className="pose-caption">
-      {(reference || normalized) && <span className="pose-key"><i className="reference"/>{normalized ? "시작 방향 정규화" : "기준 자세"}</span>}
-      <span className="pose-key"><i className={rotation ? "current" : "center"}/>{rotation ? "현재 자세" : "현재 중심"}</span>
+      {cameras.length > 0 && <div className="pose-scope" role="group" aria-label="3D 표시 범위">
+        {(["rig","box"] as const).map(scope => <button key={scope} aria-pressed={focus===scope}
+          onClick={() => {setFocus(scope); setView(initialView);}}>{scope==="rig" ? "전체 배치" : "상자 확대"}</button>)}</div>}
+      {ghost && <span className="pose-key"><i className="reference"/>{normalized ? "시작 방향 정규화" : "기준 자세"}</span>}
+      <span className="pose-key"><i className={bodyRotation ? "current" : "center"}/>{bodyRotation ? "현재 자세" : "현재 중심"}</span>
       <span className="pose-key"><i className="trail"/>중심 궤적</span>
+      {wide && !!usedSlots?.length && <span className="pose-key"><i className="camera"/>
+        측정 CAM {usedSlots.map(s => String(s).padStart(2,"0")).join(" · ")}</span>}
       <strong>{positionOnlyArchive ? "CAM 01 회전 기록 없음" : state}</strong>
     </div>
+    {cameras.length > 0 ? <details className="pose-coordinates"><summary>보정 카메라 좌표 · mm</summary>
+      <table aria-label="CAM 01 기준 보정 카메라 위치"><thead><tr><th>카메라</th><th>X</th><th>Y</th><th>Z</th>
+        {usedSlots != null && <th>현재 측정</th>}</tr></thead>
+        <tbody>{cameras.map(cam => <tr key={cam.slot}><th>CAM {String(cam.slot).padStart(2,"0")}</th>
+          {cam.center_mm.map((n,i) => <td key={i}>{n.toFixed(1)}</td>)}
+          {usedSlots != null && <td>{usedSlots.includes(cam.slot) ? "기여" : "—"}</td>}</tr>)}</tbody></table>
+    </details> : archived && <div className="pose-coordinates">촬영 당시의 카메라 보정 기록 없음</div>}
   </div>;
 });
 
-export function LivePoseScene() {
-  const [scene, setScene] = useState<CameraScene>({reference:null, pose:null, trail:[]});
+export function LivePoseScene({tracking}: {tracking: boolean}) {
+  const [scene, setScene] = useState<CameraScene>({reference:null, pose:null, trail:[], tracking_origin_mm:null, cameras:noCameras});
   useEffect(() => {
     let active=true, timer: number, expiry: number;
     let trailId: string | null = null, trail: ChartPoint[] = [];
+    let calibrationId: string | null = null, cameras: SceneCamera[] = noCameras;
     const clearPose = () => setScene(s => s.pose ? {...s,pose:null} : s);
     const poll = async () => {
       try {
-        const sample = await rpc<SceneResponse>("stereo.scene", {trail_id: trailId, trail_cursor: trail.length});
+        const sample = await rpc<SceneResponse>("stereo.scene",
+          {trail_id: trailId, trail_cursor: trail.length, known_calibration: calibrationId});
         if (!active) return;
         window.clearTimeout(expiry);
         if (sample.trail_id !== trailId || sample.trail_from === 0) trail = sample.trail;
         else if (sample.trail.length) trail = trail.concat(sample.trail);
         trailId = sample.trail_id;
-        setScene({reference:sample.reference, pose:sample.pose, trail});
-        expiry=window.setTimeout(clearPose,350);
+        if (sample.cameras) cameras = sample.cameras;
+        calibrationId = sample.calibration_id;
+        setScene({reference:sample.reference, pose:sample.pose, tracking_origin_mm:sample.tracking_origin_mm, trail, cameras});
+        if (sample.pose) expiry=window.setTimeout(clearPose,350);
       } catch { if (active) clearPose(); }
-      if (active) timer=window.setTimeout(poll, document.hidden ? 500 : 40);
+      if (active) timer=window.setTimeout(poll, !tracking ? 1200 : document.hidden ? 500 : 40);
     };
     void poll();
     return () => { active=false; window.clearTimeout(timer); window.clearTimeout(expiry); };
-  }, []);
+  }, [tracking]);
   return <PoseScene delta={scene.pose?.delta ?? null} rotation={scene.pose?.rotation ?? null}
+    center={scene.pose?.center_mm ?? null} cameras={scene.cameras} usedSlots={scene.pose?.used_slots}
+    trackingOrigin={scene.tracking_origin_mm}
     reference={scene.reference} trail={scene.trail} until={scene.pose?.t ?? Infinity}/>;
 }

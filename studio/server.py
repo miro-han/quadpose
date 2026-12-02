@@ -424,7 +424,7 @@ class StudioState:
             if stereo is None:
                 raise ValueError("CAM 01·02·03에 서로 다른 카메라를 연결하세요.")
             if action == "scene":
-                return stereo.scene(params.get('trail_id'), params.get('trail_cursor', 0))
+                return stereo.scene(params.get('trail_id'), params.get('trail_cursor', 0), params.get('known_calibration'))
             if action == "segment_reference":
                 stereo.start_rotation_segment()
                 return stereo.status()

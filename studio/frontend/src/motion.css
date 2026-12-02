@@ -74,6 +74,15 @@
 .pose-key .current { height: 8px; background: #599fa8; border: 1px solid #9bd1d2; }
 .pose-key .trail { border-top: 2px solid #ebbc70; }
 .pose-key .center { width: 7px; height: 7px; background: #efbf72; border-radius: 50%; }
+.pose-key .camera { width: 7px; height: 7px; border: 1px solid #76e4cf; }
+.pose-scope { display: inline-flex; gap: 2px; padding: 2px; background: #111b23; border: 1px solid #364750; border-radius: 6px; }
+.pose-scope button { border: 0; padding: 3px 7px; color: #bdcbd4; background: transparent; font-size: 11px; }
+.pose-scope button[aria-pressed="true"] { background: #354954; color: #f0f7f8; }
+.pose-coordinates { padding: 5px 14px 8px; color: #b9c9d6; font-size: 11px; }
+.pose-coordinates summary { width: fit-content; cursor: pointer; }
+.pose-coordinates table { margin-top: 7px; width: min(100%, 430px); border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.pose-coordinates th, .pose-coordinates td { padding: 3px 8px; text-align: right; border-bottom: 1px solid #2b3b47; }
+.pose-coordinates th:first-child { text-align: left; }
 .source-pair { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 3px; }
 .source-frame { margin: 0; position: relative; display: grid; place-items: center; background: #11161d; color: #a8b5c4; aspect-ratio: 16/9; font-size: 11px; }
 .source-frame img { width: 100%; height: 100%; object-fit: contain; position: absolute; inset: 0; }
