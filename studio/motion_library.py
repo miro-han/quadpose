@@ -95,6 +95,7 @@ class MotionLibrary:
         readout = RotationReadout()
         with (folder / 'motion_pose.csv').open(encoding='utf-8-sig', newline='') as src:
             reader = csv.DictReader(src)
+            rotation_frame_slot = 1 if 'rotation_frame_slot' in (reader.fieldnames or []) else None
             slots = [1, 2, 3] if 'camera3_frame' in (reader.fieldnames or []) else [1, 2]
             for row in reader:
                 t = number(row, 'time_s')
@@ -117,7 +118,8 @@ class MotionLibrary:
                 camera_times.append(times if all(t is not None for t in times) else None)
             else:
                 camera_times.append(None)
-        return dict(rows=rows, camera_times=camera_times, cameras=[(take / f'camera_{i}.avi').is_file() for i in slots],
+        return dict(rows=rows, rotation_frame_slot=rotation_frame_slot, camera_times=camera_times,
+                    cameras=[(take / f'camera_{i}.avi').is_file() for i in slots],
                     replay=self.replay_status(key))
 
     def replay_status(self, key):

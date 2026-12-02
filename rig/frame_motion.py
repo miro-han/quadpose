@@ -8,7 +8,7 @@ import numpy as np
 from pose.fusion import Pose, SIGNS, visible
 from rig.frame_detector import FrameDetector, SCALE, protrudes_into_background
 from rig.box_motion import TrackingGap
-from rig.rotation_angles import relative_rpy
+from rig.rotation_angles import camera1_motion_rpy
 from rig.surface_pose import surface_fit
 
 
@@ -396,5 +396,5 @@ class FrameMotion:
                 track = self.image_tracks(aligned, i, images[i], stamps[i])
                 if track is not None:
                     self.anchors[i] = track
-            angles = self.last_angles = relative_rpy(self.rotation_origin.rotation.T @ aligned.rotation, self.last_angles)
+            angles = self.last_angles = camera1_motion_rpy(self.rotation_origin.rotation, aligned.rotation, self.last_angles)
         return overlays, (pose.translation-self.origin.translation)*1000, angles

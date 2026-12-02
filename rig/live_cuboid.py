@@ -8,7 +8,7 @@ from pose.fusion import BoxModel, Camera, Detections, EDGES, EDGE_AXES, Pose, vi
 from pose.refinement import Config, refine_frame
 from rig.box_motion import FACE, TrackingGap, pose_from_face
 from rig.box_pair import BOX_M
-from rig.rotation_angles import relative_rpy
+from rig.rotation_angles import camera1_motion_rpy
 
 
 @dataclass
@@ -72,7 +72,7 @@ class CuboidMotion:
                 continue
             normal = rot[:,2]
             center = center+np.sign(center@normal)*normal*BOX_M[2]/2
-            seeds.append(Pose(camera.rotation.T@rot, camera.center+camera.rotation.T@center))
+            seeds.append(camera.pose_to_world(rot, center))
         return seeds
 
     def observe(self, frame, pose, i):
@@ -326,5 +326,5 @@ class CuboidMotion:
         self.seeds = [pose]
         if self.origin is None:
             self.origin = pose
-        angles = self.last_angles = relative_rpy(self.origin.rotation.T@pose.rotation, self.last_angles)
+        angles = self.last_angles = camera1_motion_rpy(self.origin.rotation, pose.rotation, self.last_angles)
         return overlays,(pose.translation-self.origin.translation)*1000,angles

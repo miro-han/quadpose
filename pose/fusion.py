@@ -38,6 +38,10 @@ class Camera:
     center: np.ndarray
     image_size: tuple[int, int] | None = None
 
+    def pose_to_world(self, rotation, translation):
+        """Map an object-to-camera pose into the calibrated world (CAM 01 in Studio)."""
+        return Pose(self.rotation.T @ rotation, self.center + self.rotation.T @ np.reshape(translation, 3))
+
 
 @dataclass(frozen=True)
 class BoxModel:

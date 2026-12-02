@@ -2,7 +2,6 @@
 import cv2
 import numpy as np
 
-from pose.fusion import Pose
 from rig.frame_detector import SCALE, protrudes_into_background
 from rig.silhouette_pose import fit_edges, observed_edges, pose_step, solve_step
 
@@ -71,7 +70,7 @@ def surface_fit(detector, pairs, prepared, anchors, stamps):
             continue
         if not ok or inliers is None or len(inliers) < 5 or not (np.isfinite(tvec).all() and np.isfinite(rvec).all()):
             continue
-        seed = Pose(cam.rotation.T @ cv2.Rodrigues(rvec)[0], cam.center + cam.rotation.T @ tvec.ravel())
+        seed = cam.pose_to_world(cv2.Rodrigues(rvec)[0], tvec)
         fit = refine_points(detector, seed, tracks)
         if fit is None:
             continue

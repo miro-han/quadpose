@@ -90,7 +90,7 @@ function LivePlots({ stereo }: { stereo: StereoStatus }) {
   return <div className="demo-plots">{livePlots.map(({quantity, title, unit}) => {
     const range = quantity === "delta" ? savedBounds : angleAxis;
     return <section className="demo-plot" key={quantity} aria-label={title}>
-      <header><h3>{title} <small>{unit}</small></h3>{quantity !== "heading" && <AxisLegend quantity={quantity}/>}</header>
+      <header><h3>{title} <small>{quantity === "rotation" && stereo.pose_frame_slot === 1 ? "CAM 01 고정축 · " : ""}{unit}</small></h3>{quantity !== "heading" && <AxisLegend quantity={quantity}/>}</header>
       {range ? <MotionChart rows={history} quantity={quantity} start={start} end={end} fixedAxis={range} showTime={quantity === "delta"}/>
         : <p>첫 위치 측정을 기다립니다.</p>}
     </section>;
@@ -222,10 +222,11 @@ export function CameraStudioView({ defaultRecordingsDir, onAnalyze }: {
     {rec?.motion_status && !recording && <div className="demo-saved"><span role="status">{rec.motion_status}</span>
       {rec.has_motion && <button className="demo-primary" onClick={() => onAnalyze(rec.folder_name)}>이 촬영의 결과 보기</button>}</div>}
     {tracking && <section className="demo-metrics" aria-label="실시간 위치 측정">
-      <div className="demo-position"><h2>상자 중심 위치 <small>CAM 01 기준 · mm</small></h2>
+      <div className="demo-position"><h2>상자 중심 위치 <small>CAM 01 광학 중심 · mm</small></h2>
         <div className="demo-axis-row">{axes.map((axis,i) => <div key={axis}>
           <b style={{color: colors[i]}}>{axis}</b><strong>{stereo.pose?.center_mm[i]?.toFixed(1) ?? "—"}</strong></div>)}</div>
-        <h2>상자 회전 <small>기준 자세 대비 · °</small></h2>
+        <small>+X 오른쪽 · +Y 아래 · +Z 카메라 앞쪽</small>
+        <h2>상자 회전 <small>{stereo.pose_frame_slot === 1 ? "CAM 01 고정축 · 영점 대비" : "기준 자세 대비"} · °</small></h2>
         <div className="demo-axis-row">{["롤","피치","요"].map((a,i) => <div key={a}><b style={{color:colors[i]}}>{a}</b>
           <strong>{stereo.pose?.rotation_deg?.[i]?.toFixed(1) ?? "—"}</strong></div>)}</div></div>
       <LivePlots key={stereo.calibration_id} stereo={stereo}/></section>}
