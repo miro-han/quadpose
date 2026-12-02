@@ -1,6 +1,7 @@
 """Measure current-frame tracking on synchronized original AVI frames, without editing a take."""
 import argparse
 from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from pathlib import Path
 from time import perf_counter
@@ -17,17 +18,18 @@ from tools.motion_results import timestamps
 
 def replay(folder, start_s, end_s, every):
     rig = load_json(folder/'calibration.json')['rig']
-    tracker = FrameMotion(rig)
-    slots = range(1, len(tracker.detector.cameras)+1)
     origin = load_json(folder/'session.json')['start_monotonic_ns']
-    times = [timestamps(folder,s) for s in slots]
-    indices = [int(t.searchsorted(origin+start_s*1e9)) for t in times]
-    read = indices.copy()
-    history = {s:deque(maxlen=5) for s in slots}
     count = positions = rotations = matched = 0
     latency = []
     heading = None
     with ExitStack() as stack:
+        pool = stack.enter_context(ThreadPoolExecutor(max_workers=3))
+        tracker = FrameMotion(rig, camera_pool=pool)
+        slots = range(1, len(tracker.detector.cameras)+1)
+        times = [timestamps(folder,s) for s in slots]
+        indices = [int(t.searchsorted(origin+start_s*1e9)) for t in times]
+        read = indices.copy()
+        history = {s:deque(maxlen=5) for s in slots}
         cameras = []
         for slot, index in zip(slots, indices):
             cam = cv2.VideoCapture(str(folder/f'camera_{slot}.avi'))

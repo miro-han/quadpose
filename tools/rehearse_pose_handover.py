@@ -1,4 +1,4 @@
-"""Exercise the live Studio pipeline on recorded camera arrivals with one controlled primary gap."""
+"""Measure Studio on recorded camera arrivals, optionally inserting a controlled primary gap."""
 import argparse
 from collections import deque
 from contextlib import ExitStack
@@ -38,7 +38,7 @@ class ReplayCamera:
             return image, seq, stamp, 0., '연결됨', ''
 
 
-def rehearse(folder, start, end):
+def rehearse(folder, start, end, *, natural=False):
     meta = load_json(folder/'session.json')
     calibration = load_json(folder/'calibration.json')
     cams = {int(s):cam for s,cam in meta['cameras'].items()}
@@ -62,7 +62,8 @@ def rehearse(folder, start, end):
             stack.callback(cap.release)
             cap.set(cv2.CAP_PROP_POS_FRAMES, next(i for _,slot,i in arrivals if slot==s))
             streams[s] = cap
-        stack.enter_context(patch('studio.stereo.tracking_view_sets', select))
+        if not natural:
+            stack.enter_context(patch('studio.stereo.tracking_view_sets', select))
         session = StereoSession(workers, root)
         rec = Recording(root/'recordings', cams, 30)
         rec.begin()
@@ -81,7 +82,7 @@ def rehearse(folder, start, end):
                 if session.phase == 'ready':
                     session.start_automatic()
                     session.attach_take(rec)
-                if not gap_start and session.assist and session.assist.status()['agreements'] >= 2:
+                if not natural and not gap_start and session.assist and session.assist.status()['agreements'] >= 2:
                     gap_start = time.perf_counter_ns()
         finally:
             session.closed.set()
@@ -96,8 +97,13 @@ def rehearse(folder, start, end):
         lib = MotionLibrary(root)
         rows = lib.samples(lib.list()[0]['id'])['rows']
         report = summarize(rec.folder)
+        assist_status = session.assist.status() if session.assist else None
+        if assist_status is None or assist_status['error']:
+            raise RuntimeError(f'Pose assistance unavailable during replay: {assist_status}')
         gap_s = (gap_start-rec.start_ns)/1e9
-        report.update(input=folder.name, interval=[start,end], forced_gap_ms=250 if gap_start else 0,
+        report.update(input=folder.name, interval=[start,end],
+                      full_pose_hz=round((report['primary']+report['assist'])/report['duration_s'], 2),
+                      forced_gap_ms=250 if gap_start else 0,
                       assist_during_gap=sum(r['source']=='assist' and gap_s <= r['t'] < gap_s+.25 for r in rows),
                       primary_after_gap=bool(gap_start and any(r['source']=='primary' and r['t'] >= gap_s+.25 for r in rows)))
         return report
@@ -108,6 +114,7 @@ if __name__ == '__main__':
     parser.add_argument('folder', type=Path)
     parser.add_argument('--start', required=True, type=float)
     parser.add_argument('--end', required=True, type=float)
+    parser.add_argument('--natural', action='store_true', help='Use original arrivals without injecting a primary gap')
     args = parser.parse_args()
     cv2.setNumThreads(2)
-    print(json.dumps(rehearse(args.folder, args.start, args.end), ensure_ascii=False, indent=2))
+    print(json.dumps(rehearse(args.folder, args.start, args.end, natural=args.natural), ensure_ascii=False, indent=2))

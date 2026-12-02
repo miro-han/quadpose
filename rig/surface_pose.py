@@ -75,13 +75,14 @@ def surface_fit(detector, pairs, prepared, anchors, stamps):
         if fit is None:
             continue
         pose, ids = fit
-        verified = []
+        verified = {}
         for j in ids:
             _, image, edges, _ = prepared[j]
             if j not in gradients:
                 gradients[j] = (cv2.Sobel(image,cv2.CV_32F,1,0), cv2.Sobel(image,cv2.CV_32F,0,1), edges)
-            if observed_edges(detector, pose, j, gradients[j], SCALE)[3]:
-                verified.append(j)
+            evidence = observed_edges(detector, pose, j, gradients[j], SCALE)
+            if evidence[3]:
+                verified[j] = evidence
         ids = tuple(sorted(verified))
         if len(ids) < 2:
             continue
@@ -91,7 +92,8 @@ def surface_fit(detector, pairs, prepared, anchors, stamps):
             rays /= np.linalg.norm(rays,axis=1,keepdims=True)
             if np.linalg.norm(np.cross(*rays)) < np.sin(np.deg2rad(5)):
                 continue
-        fit = fit_edges(geometry, pose, [gradients[j] for j in ids], SCALE)
+        fit = fit_edges(geometry, pose, [gradients[j] for j in ids], SCALE,
+                        first_views=[verified[j] for j in ids])
         if fit is None:
             continue
         fitted, overlays = fit

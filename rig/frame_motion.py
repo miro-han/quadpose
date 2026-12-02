@@ -52,6 +52,19 @@ class CornerTracks:
             return None
         return CornerTracks(self.local[good], points[good], self.surface[good], image, stamp, self.measured)
 
+    def advance_through(self, image, stamp, history):
+        if stamp < self.stamp:
+            return self
+        track = self
+        for received, _, _, frame in history:
+            if track.stamp < received < stamp:
+                gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+                small = cv2.resize(gray, None, fx=SCALE, fy=SCALE, interpolation=cv2.INTER_AREA)
+                advanced = track.advance(small, received)
+                if advanced is not None:
+                    track = advanced
+        return track.advance(image, stamp)
+
 
 @dataclass
 class SurfaceFeatures:
@@ -61,7 +74,8 @@ class SurfaceFeatures:
 
 
 class FrameMotion:
-    def __init__(self, rig):
+    def __init__(self, rig, *, camera_pool=None):
+        self.camera_pool = camera_pool
         self.detector = FrameDetector(rig)
         self.pairs = {ids: FrameDetector(rig, ids) for ids in combinations(range(3), 2)} if 'third' in rig else {}
         self.used_slots = ()
@@ -228,9 +242,33 @@ class FrameMotion:
                     return aligned
         return None
 
-    def prepare_views(self, frames):
-        return {i:self.detector.prepare(f) for i,f in enumerate(frames)
-                if f is not None and np.ptp(f[::12,::12]) >= 12}
+    def prepare_views(self, frames, stamp=None, history=None):
+        def observe(item):
+            i, frame = item
+            if frame is None or np.ptp(frame[::12, ::12]) < 12:
+                return i, None, None
+            view = self.detector.prepare(frame)
+            track = self.anchors.get(i)
+            if track is not None and stamp is not None:
+                received = stamp[i+1] if isinstance(stamp, dict) else stamp
+                track = track.advance_through(view[1], received, history.get(i+1, ()) if history else ())
+            return i, view, track
+
+        # Only same-camera observations run concurrently. Commit them in slot
+        # order before multi-view fitting, even if this bundle later has no 3D fit.
+        dispatch = self.camera_pool.map if self.camera_pool is not None else map
+        observations = list(dispatch(observe, enumerate(frames)))
+        prepared = {}
+        for i, view, track in observations:
+            if view is None:
+                continue
+            prepared[i] = view
+            if stamp is not None and i in self.anchors:
+                if track is None:
+                    del self.anchors[i]
+                else:
+                    self.anchors[i] = track
+        return prepared
 
     def detect_views(self, frames, prepared=None, stamps=None):
         if prepared is None:
@@ -338,25 +376,8 @@ class FrameMotion:
     def measure(self, frames, stamp, *, history=None):
         if len(frames) != len(self.detector.cameras):
             raise ValueError('보정 순서에 맞는 카메라 슬롯이 필요합니다.')
-        prepared = self.prepare_views(frames)
+        prepared = self.prepare_views(frames, stamp, history)
         stamps = {i:stamp[i+1] if isinstance(stamp, dict) else stamp for i in prepared}
-        # Advance image observations even when this frame has no valid 3D fit.
-        # Each camera keeps its own reception clock when the selected pair changes.
-        for i, track in list(self.anchors.items()):
-            if i in prepared and stamps[i] >= track.stamp:
-                if history is not None:
-                    for received, _, _, frame in history.get(i+1, ()):
-                        if track.stamp < received < stamps[i]:
-                            gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-                            small = cv2.resize(gray, None, fx=SCALE, fy=SCALE, interpolation=cv2.INTER_AREA)
-                            advanced = track.advance(small, received)
-                            if advanced is not None:
-                                track = advanced
-                current = track.advance(prepared[i][1], stamps[i])
-                if current is None:
-                    del self.anchors[i]
-                else:
-                    self.anchors[i] = current
         ids, (pose, overlays, selected_images, self.source) = self.detect_views(frames, prepared, stamps)
         self.used_slots = tuple(i+1 for i in ids)
         if self.source == 'silhouette':

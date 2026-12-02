@@ -1,4 +1,5 @@
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 
 import cv2
@@ -195,6 +196,9 @@ class FrameMotionTests(unittest.TestCase):
         self.assertEqual(self.motion.used_slots, (1,2))
 
     def test_each_pair_preserves_the_world_origin_and_returns_to_three(self):
+        pool = ThreadPoolExecutor(max_workers=3)
+        self.addCleanup(pool.shutdown)
+        self.motion.camera_pool = pool
         frames = self.render(self.center, self.rotation)
         self.motion.measure(frames, 1_000_000_000)
         movement = np.array([.012, .003, -.005])
@@ -205,6 +209,21 @@ class FrameMotionTests(unittest.TestCase):
                 _, delta, _ = self.motion.measure(views, 1_000_000_000+step*100_000_000)
                 self.assertEqual(self.motion.used_slots, tuple(i+1 for i in range(3) if i!=absent))
                 np.testing.assert_allclose(delta, movement*1000, atol=4)
+
+    def test_batched_outline_fits_keep_each_seeds_independent_solution(self):
+        from rig.silhouette_pose import DIRECTIONS, fit_outlines, fit_outline_seeds
+        detector = self.motion.detector
+        truth = Pose(self.rotation, self.center)
+        views = [(i, (detector.geometry.pixels(truth, i) @ DIRECTIONS).max(axis=0))
+                 for i in range(len(detector.cameras))]
+        seeds = [Pose(np.eye(3), self.center + [.01, .005, -.02]), truth,
+                 Pose(self.rotation, self.center + [-.02, .01, .035])]
+        for references in (views, views[1:]):
+            fitted = fit_outline_seeds(detector, seeds, references)
+            for seed, result in zip(seeds, fitted, strict=True):
+                single = fit_outlines(detector, seed, references)
+                np.testing.assert_allclose(result.rotation, single.rotation, atol=1e-10)
+                np.testing.assert_allclose(result.translation, single.translation, atol=1e-10)
 
     def test_only_one_closed_outline_can_seed_three_view_detection(self):
         from rig.silhouette_pose import silhouettes

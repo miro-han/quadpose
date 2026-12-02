@@ -132,8 +132,8 @@ def outline_seeds(detector, contours):
 def image_jacobian(jacobian, camera, normals, offsets):
     # projectPoints gives d(pixel)/d(camera translation). Chain through
     # camera extrinsics and the infinitesimal rotation about the box center.
-    derivative = np.einsum('ni,nij->nj', normals, jacobian @ camera.rotation)
-    return np.column_stack((np.cross(offsets, derivative), derivative))
+    derivative = np.einsum('...i,...ij->...j', normals, jacobian @ camera.rotation)
+    return np.concatenate((np.cross(offsets, derivative), derivative), axis=-1)
 
 
 def pose_step(pose, step):
@@ -146,33 +146,48 @@ def solve_step(jacobian, residual):
 
 
 def fit_outlines(detector, pose, references):
-    def evaluate(candidate, derivatives):
-        offsets = detector.vertices @ candidate.rotation.T
+    return fit_outline_seeds(detector, [pose], references)[0]
+
+
+def fit_outline_seeds(detector, seeds, references):
+    """Fit independent seeds together; each keeps its own robust step and stopping decision."""
+    def evaluate(rotations, centers):
+        offsets = detector.vertices @ rotations.transpose(0, 2, 1)
+        batch = np.arange(len(centers))[:, None]
         errors, jacobians = [], []
         for i, reference in references:
             cam = detector.cameras[i]
-            xyz = (offsets + candidate.translation - cam.center) @ cam.rotation.T
-            uv, jac = cv2.projectPoints(xyz, np.zeros(3), np.zeros(3), cam.intrinsic, detector.geometry.dist[i])
-            projected = uv.reshape(8,2) @ DIRECTIONS
-            vertices = projected.argmax(axis=0)
-            errors.extend(reference - projected.max(axis=0))
-            if derivatives:
-                jacobians.extend(image_jacobian(jac[:,3:6].reshape(8,2,3)[vertices], cam,
-                                                DIRECTIONS.T, offsets[vertices]))
-        return np.asarray(errors), np.asarray(jacobians)
+            xyz = (offsets + centers[:, None] - cam.center) @ cam.rotation.T
+            uv, jac = cv2.projectPoints(xyz.reshape(-1, 3), np.zeros(3), np.zeros(3),
+                                        cam.intrinsic, detector.geometry.dist[i])
+            projected = uv.reshape(-1, 8, 2) @ DIRECTIONS
+            vertices = projected.argmax(axis=1)
+            errors.append(reference - projected.max(axis=1))
+            jacobians.append(image_jacobian(jac[:, 3:6].reshape(-1, 8, 2, 3)[batch, vertices],
+                                            cam, DIRECTIONS.T, offsets[batch, vertices]))
+        return np.concatenate(errors, axis=1), np.concatenate(jacobians, axis=1)
 
+    rotations = np.stack([p.rotation for p in seeds])
+    centers = np.stack([p.translation for p in seeds])
+    active = np.arange(len(seeds))
+    residual, jacobian = evaluate(rotations, centers)
     for _ in range(10):
-        residual, jacobian = evaluate(pose, True)
-        step = solve_step(jacobian, residual)
-        step *= min(1., .2/max(1e-8, np.linalg.norm(step[:3])))
-        if np.linalg.norm(step) < .0001:
+        steps = np.stack([solve_step(j, r) for j, r in zip(jacobian, residual)])
+        steps *= np.minimum(1., .2 / np.maximum(1e-8, np.linalg.norm(steps[:, :3], axis=1)))[:, None]
+        moving = np.linalg.norm(steps, axis=1) >= .0001
+        if not moving.any():
             break
-        candidate = pose_step(pose, step)
-        new_error, _ = evaluate(candidate, False)
-        if np.sum(np.sqrt(9+new_error**2)) >= np.sum(np.sqrt(9+residual**2)):
+        active, steps = active[moving], steps[moving]
+        trial_rotations = np.stack([cv2.Rodrigues(step[:3])[0] for step in steps]) @ rotations[active]
+        trial_centers = centers[active] + steps[:, 3:]
+        errors, derivatives = evaluate(trial_rotations, trial_centers)
+        improved = np.sqrt(9 + errors**2).sum(axis=1) < np.sqrt(9 + residual[moving]**2).sum(axis=1)
+        if not improved.any():
             break
-        pose = candidate
-    return pose
+        active = active[improved]
+        rotations[active], centers[active] = trial_rotations[improved], trial_centers[improved]
+        residual, jacobian = errors[improved], derivatives[improved]
+    return [Pose(r, t) for r, t in zip(rotations, centers)]
 
 
 def observed_edges(detector, pose, i, gradient, scale):
@@ -200,9 +215,12 @@ def observed_edges(detector, pose, i, gradient, scale):
     nearest = np.where(hits, abs(NORMAL_OFFSETS), 100).argmin(axis=2)
     residual = NORMAL_OFFSETS[nearest] / scale
     matched = hits.any(axis=2)
-    for edge, samples in enumerate(matched):
-        if samples.any():
-            matched[edge] &= abs(residual[edge]-np.median(residual[edge,samples])) < 4
+    # The two middle finite samples give the exact median for each visible edge.
+    ordered = np.sort(np.where(matched, residual, np.inf), axis=1)
+    counts = matched.sum(axis=1)
+    rows = np.arange(len(counts))
+    medians = .5 * (ordered[rows, np.maximum(counts-1, 0)//2] + ordered[rows, counts//2])
+    matched &= np.abs(residual - medians[:, None]) < 4
     supported = matched.sum(axis=1) >= 6
     matched &= supported[:,None]
     jacobian = image_jacobian(jac[:,3:6].reshape(*offsets.shape[:2],2,3)[matched], cam,
@@ -213,9 +231,10 @@ def observed_edges(detector, pose, i, gradient, scale):
     return error, jacobian, (segments, supported), verified
 
 
-def fit_edges(detector, pose, gradients, scale):
+def fit_edges(detector, pose, gradients, scale, *, first_views=None):
     for iteration in range(6):
-        views = [observed_edges(detector, pose, i, g, scale) for i, g in enumerate(gradients)]
+        views = first_views if iteration == 0 and first_views is not None else [
+            observed_edges(detector, pose, i, g, scale) for i, g in enumerate(gradients)]
         residual = np.concatenate([v[0] for v in views])
         if len(residual) < 18:
             return None
@@ -338,20 +357,20 @@ def locate(detector, contours, small, edges, scale, *, extended=False, closed_on
     for _, references, seeds in proposals[:6]:
         if best is not None and np.linalg.norm(best[0].translation-seeds[0].translation) < .025:
             continue
-        fitted = [fit_outlines(detector, seed, references) for seed in seeds]
+        fitted = fit_outline_seeds(detector, seeds, references)
         def outline_error(pose):
             return max(np.abs((detector.geometry.pixels(pose,i) @ DIRECTIONS).max(axis=0)-ref).mean()
                        for i, ref in references)
-        pose = min(fitted, key=outline_error)
-        result = None
-        if len(references) == len(small) and outline_error(pose) < 2.5:
+        error, pose = min(((outline_error(p), p) for p in fitted), key=lambda item: item[0])
+        result = views = None
+        if len(references) == len(small) and error < 2.5:
             # A featureless face has no internal seams. Pulling it toward
             # unrelated lines can degrade a tightly measured external outline.
             views = [observed_edges(detector, pose, i, g, scale) for i, g in enumerate(gradients)]
             if all(v[3] for v in views):
                 result = pose, [v[2] for v in views]
         if result is None:
-            result = fit_edges(detector, pose, gradients, scale)
+            result = fit_edges(detector, pose, gradients, scale, first_views=views)
         if result is not None:
             if best is not None:
                 raise TrackingGap('여러 위치에서 같은 크기의 상자가 검출됐습니다.')

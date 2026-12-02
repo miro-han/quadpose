@@ -6,6 +6,7 @@ import threading
 import time
 import uuid
 from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 
 import cv2
 import numpy as np
@@ -56,6 +57,7 @@ class StereoSession:
         self.observation = None
         self.consumed = {}
         self.counter = TurnCounter()
+        self.camera_pool = ThreadPoolExecutor(max_workers=3, thread_name_prefix='studio-view')
         self.thread = threading.Thread(target=self.run, name='studio-stereo', daemon=True)
         self.thread.start()
 
@@ -212,7 +214,7 @@ class StereoSession:
                 return
             if not self.rig or self.phase not in ('ready', 'selecting'):
                 raise ValueError('보정이 완료된 카메라에서 자동 추적을 시작하세요.')
-            tracker = FrameMotion(self.rig)
+            tracker = FrameMotion(self.rig, camera_pool=self.camera_pool)
             self.reset()
             self.tracker = tracker
             if assist:
@@ -401,11 +403,17 @@ class StereoSession:
         self.pose = None
 
     def run(self):
+        with self.camera_pool:
+            self._run()
+
+    def _run(self):
         last_inspection = 0
-        while not self.closed.wait(.005 if self.phase == 'tracking' else .04):
+        delay = .04
+        while not self.closed.wait(delay):
             with self.lock:
                 epoch, phase = self.epoch, self.phase
                 consumed, tracker = self.consumed.copy(), self.tracker
+            delay = .005 if phase == 'tracking' else .04
             try:
                 if phase == 'waiting':
                     with self.lock:
@@ -450,6 +458,9 @@ class StereoSession:
                         continue
                     self.consumed.update(stamps)
                 if phase == 'tracking':
+                    # This bundle has been consumed. Look for new camera frames
+                    # immediately after processing; idle polling still waits.
+                    delay = 0
                     with self.measure_gate:
                         frames = [v.data[0] for v in views.values()]
                         if isinstance(tracker, FrameMotion):
