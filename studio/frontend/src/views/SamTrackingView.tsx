@@ -237,6 +237,7 @@ export function SamTrackingView({
       <div className="studio-split">
         <MaterialSurface className="sam-stage-card">
           <div className="sam-stage-head">
+            <strong className="studio-label">녹화 영상 분할</strong>
             <span
               style={{
                 fontSize: "var(--miro-type-small)",

@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { Activity, Camera, Check, ChevronLeft, ChevronRight, Copy, Download,
   Film, Focus, Pause, Play, RefreshCw, Video } from "lucide-react";
 import { API_BASE, rpc } from "../api";
+import { MaterialSurface } from "../ui";
 import { axes, AxisLegend, ChartPoint, colors, MotionChart, Quantity, timeLabel, XYZ } from "./MotionChart";
 import { noCameras, noSlots, PoseScene, recentSceneSample, recordedOrientation, type SceneCamera, type SceneReference } from "./PoseScene";
 
@@ -254,7 +255,7 @@ function MeasurementPlayer({ take, data }: { take: Take; data: Data }) {
     <SourceFrame key={i} url={url} slot={i + 1} index={data.cameras[i] ? frame ?? null : null} />)}</div>;
   return <>
     <div className="analysis-grid">
-      <section className="motion-card video-card">
+      <MaterialSurface as="section" opticalEffects={false} className="motion-card video-card">
         <header className="motion-head"><h2>{mode === "pose" ? "물체 움직임" : "촬영 영상"}</h2>
           <div className="motion-switch" aria-label="영상 선택">
             {hasScene && <button aria-pressed={mode === "pose"} onClick={() => { stop(); setMode("pose"); }}>3D 자세</button>}
@@ -284,14 +285,8 @@ function MeasurementPlayer({ take, data }: { take: Take; data: Data }) {
             value={t} onChange={e => seek(+e.target.value)}/>
           <time>{timeLabel(t)} <small>/ {timeLabel(end)}</small></time>
         </div>
-        <div className="media-footer">
-          {replay.phase === "ready" ? <a href={url + "/motion_replay.mp4"} download={take.name + ".mp4"}><Download/>분석 MP4 저장</a>
-            : replay.phase === "unavailable" ? <span>분석 영상 생성에 필요한 원본 파일이 없습니다.</span>
-            : <button disabled={requesting || replay.phase === "building"} onClick={() => void build()}><Film/>
-              {replay.phase === "building" ? "분석 영상 생성 중…" : replay.phase === "error" ? "MP4 생성 다시 시도" : "분석 MP4 만들기"}</button>}
-        </div>
-      </section>
-      <section className="motion-card readout-card">
+      </MaterialSurface>
+      <MaterialSurface as="aside" opticalEffects={false} className="motion-card readout-card">
         <header className="motion-head"><h2><Focus/>선택 시점 좌표</h2><span className={"measure-state " + (xyz ? "valid" : "")}>
           {coords ? coords === readoutRow ? "측정됨" : "직전 좌표" : "미측정"}</span></header>
         <div className="coordinate-body">
@@ -321,9 +316,16 @@ function MeasurementPlayer({ take, data }: { take: Take; data: Data }) {
             <div className="sample-stamp angle-reading"><span>롤 / 피치 / 요 · {rotationBasis}{angles && angles !== readoutRow && " · 직전값"}</span><b>{angles?.rotation?.map(a => a.toFixed(1)+"°").join(" / ") ?? "—"}</b></div>
             {details && mode === "replay" && <div className="source-inspect"><h3>같은 시점의 원본</h3>{rawFrames}</div>}
           </details>
+          <div className="result-exports">
+            <a download href={url + "/motion_pose.csv"}><Download/>전체 좌표 CSV</a>
+            {replay.phase === "ready" ? <a href={url + "/motion_replay.mp4"} download={take.name + ".mp4"}><Download/>분석 MP4 저장</a>
+              : replay.phase === "unavailable" ? <small>분석 영상 생성에 필요한 원본 파일이 없습니다.</small>
+              : <button disabled={requesting || replay.phase === "building"} onClick={() => void build()}><Film/>
+                {replay.phase === "building" ? "분석 영상 생성 중…" : replay.phase === "error" ? "MP4 생성 다시 시도" : "분석 MP4 만들기"}</button>}
+          </div>
         </div>
-      </section>
-      <section className="motion-card chart-card">
+      </MaterialSurface>
+      <MaterialSurface as="section" opticalEffects={false} className="motion-card chart-card">
         <header className="motion-head"><label><select aria-label="촬영 자세 그래프" value={graph} onChange={e => setGraph(e.target.value as typeof graph)}>
           <option value="heading">책상 위 회전 · °</option><option value="rotation">롤·피치·요 · {rotationBasis} · °</option><option value="delta">변위 그래프 · mm</option>
           {hasSegment && <option value="segment">구간 회전벡터 · CAM 01 · °</option>}
@@ -335,7 +337,7 @@ function MeasurementPlayer({ take, data }: { take: Take; data: Data }) {
         }}/>
         <footer className="chart-footer"><span>그래프를 눌러 해당 시점의 영상과 좌표를 확인하세요.</span>
           <b>측정 {valid} / {rows.length} 프레임</b></footer>
-      </section>
+      </MaterialSurface>
     </div>
     {(error || replay.message) && <div role="alert" className="studio-error-banner">{error || replay.message}</div>}
   </>;
@@ -368,22 +370,23 @@ export function MotionAnalysisView({ initialFolder, onCapture }: { initialFolder
     return () => { active = false; };
   }, [selected, revision]);
   const take = takes.find(item => item.id === selected);
-  return <main className="motion-workspace demo-workspace result-workspace"><div className="motion-content">
-    <header className="demo-heading"><h1>촬영 결과</h1>
+  const hasPlayer = take && data && (data.rows.length > 0 || data.camera_times?.some(times => times?.length) || !!data.scene_cameras?.length);
+  return <div className="motion-workspace result-workspace"><div className="motion-content">
+    <header className="result-heading"><h1>촬영 결과</h1>
     <div className="take-toolbar"><label><span>촬영 세션</span>
       <select aria-label="촬영 세션" disabled={!takes.length} value={selected}
         onChange={e => { setData(null); setError(""); setSelected(e.target.value); }}>
         {!takes.length && <option value="">선택 가능한 촬영 없음</option>}
         {takes.map(item => <option key={item.id} value={item.id}>{takeLabel(item)}</option>)}</select></label>
       <button aria-label="촬영 목록 새로고침" onClick={() => setRevision(n => n + 1)}><RefreshCw/></button>
-      {take && <a className="csv-link" download href={API_BASE + "/api/motion/" + take.id + "/motion_pose.csv"}><Download/>전체 좌표 CSV</a>}
+      {take && !hasPlayer && <a className="csv-link" download href={API_BASE + "/api/motion/" + take.id + "/motion_pose.csv"}><Download/>전체 좌표 CSV</a>}
     </div></header>
     {error && <div className="studio-error-banner" role="alert">{error}</div>}
-    {take && data && (data.rows.length > 0 || data.camera_times?.some(times => times?.length) || !!data.scene_cameras?.length)
+    {hasPlayer
       ? <MeasurementPlayer key={take.id} take={take} data={data}/>
       : !error && <div className="motion-empty"><Focus/><h2>{loading || (take && !data) ? "측정 기록을 읽는 중…" :
         take ? "이 촬영에 저장된 프레임이 없습니다" : "분석할 촬영이 없습니다"}</h2>
         {!loading && (!take || data) && <><p>실시간 촬영에서 상자 추적을 시작하고 영상·자세를 녹화하세요.</p>
           <button onClick={onCapture}><Camera/>실시간 촬영 열기</button></>}</div>}
-  </div></main>;
+  </div></div>;
 }

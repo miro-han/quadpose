@@ -156,21 +156,23 @@ export function StereoControls({ stereo, ready, recording, refresh, recordButton
     hint = "세 카메라에 상자를 보여주고 물체 인식을 시작하세요.";
   }
   return (
-    <section className="demo-actionbar" aria-label="추적 제어">
-      <div aria-live={calibrating ? "polite" : undefined}><h2>{title}</h2><p>{hint}</p></div>
-      <div className="demo-actions">
+    <section className="sidebar-section" aria-label="추적 제어">
+      <div className={tracking ? "tracking-status" : undefined} aria-live={calibrating ? "polite" : undefined}>
+        <h2>{title}</h2><p>{hint}</p>
+      </div>
+      <div className="sidebar-section">
         {phase === "ready" && calibrated && stereo.assist_supported && !recording &&
           <label><input type="checkbox" checked={assist} disabled={busy} onChange={e => setAssist(e.target.checked)}/> 보조 융합</label>}
         {(calibrating || selecting || tracking) && !recording &&
-          <button disabled={busy} onClick={() => void act("stop")}>
+          <UtilityAction variant="danger" disabled={busy} onClick={() => void act("stop")}>
             {tracking ? "추적 종료" : calibrating ? (stereo.samples > 0 ? "표본 지우고 보정 취소" : "보정 취소") : "취소"}
-          </button>}
+          </UtilityAction>}
         {tracking || recording ? recordButton : !calibrating &&
-          <button className="demo-primary" disabled={busy || !ready || phase === "waiting"}
+          <UtilityAction variant="solid" disabled={busy || !ready || phase === "waiting"}
             onClick={() => void act(calibrated && stereo.frame_detection ? "autotrack" : "recognize")}>
-            {busy ? "인식 중…" : calibrated && stereo.frame_detection ? "물체 인식 · 추적 시작" : "물체 인식"}</button>}
+            {busy ? "인식 중…" : calibrated && stereo.frame_detection ? "물체 인식 · 추적 시작" : "물체 인식"}</UtilityAction>}
         {tracking && !recording && stereo.needs_rotation_reference &&
-          <button disabled={busy} onClick={() => void act("rotation_reference")}>현재 회전을 0°로 설정</button>}
+          <UtilityAction disabled={busy} onClick={() => void act("rotation_reference")}>현재 회전을 0°로 설정</UtilityAction>}
       </div>
       {calibrating && <div className="calibration-feedback">
         <div className="calibration-summary">

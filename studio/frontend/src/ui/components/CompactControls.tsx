@@ -355,7 +355,7 @@ export interface CompactSegmentedOption<T extends string = string> {
 
 export interface CompactSegmentedProps<T extends string = string> {
   value: T;
-  options: CompactSegmentedOption<T>[];
+  options: readonly CompactSegmentedOption<T>[];
   onChange: (value: T) => void;
   ariaLabel?: string;
   panelIdPrefix?: string;
@@ -377,10 +377,8 @@ export function CompactSegmented<T extends string = string>({
   className = "",
   style
 }: CompactSegmentedProps<T>) {
-  const activeIndex = Math.max(
-    0,
-    options.findIndex((o) => o.value === value)
-  );
+  const activeIndex = options.findIndex((o) => o.value === value);
+  const focusIndex = activeIndex < 0 || options[activeIndex].disabled ? options.findIndex(o => !o.disabled) : activeIndex;
   const count = Math.max(1, options.length);
 
   return (
@@ -408,12 +406,13 @@ export function CompactSegmented<T extends string = string>({
       <span
         className="miro-compact-segmented-thumb compact-segmented-thumb"
         aria-hidden="true"
+        hidden={activeIndex < 0}
         style={{
           width: `calc((100% - (var(--miro-compact-control-inset, 2px) * 2) - ${(count - 1) * 2}px) / ${count})`,
           transform: `translateX(calc(${activeIndex} * (100% + 2px)))`
         }}
       />
-      {options.map((opt) => {
+      {options.map((opt, index) => {
         const selected = opt.value === value;
         return (
           <button
@@ -422,7 +421,7 @@ export function CompactSegmented<T extends string = string>({
             role="tab"
             id={panelIdPrefix ? `${panelIdPrefix}-tab-${opt.value}` : undefined}
             aria-controls={panelIdPrefix ? `${panelIdPrefix}-${opt.value}` : undefined}
-            tabIndex={panelIdPrefix ? (selected ? 0 : -1) : undefined}
+            tabIndex={panelIdPrefix ? (index === focusIndex ? 0 : -1) : undefined}
             aria-selected={selected}
             disabled={opt.disabled}
             className="miro-compact-segmented-item compact-segmented-item"

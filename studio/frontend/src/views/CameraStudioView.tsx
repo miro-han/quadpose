@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Camera, ChevronDown, Circle, ExternalLink, FolderOpen, Plug, RefreshCw, SlidersHorizontal, Square, Video } from "lucide-react";
+import { Box, Camera, ChevronDown, Circle, ExternalLink, FolderOpen, Plug, RefreshCw, SlidersHorizontal, Square, Video } from "lucide-react";
 import { API_BASE, cameraStreamUrl, rpc } from "../api";
+import { CompactSelector, MaterialSurface, StatusPill, UtilityAction, UtilityInput, UtilitySelect } from "../ui";
 import { axes, AxisLegend, AxisRange, colors, MotionChart } from "./MotionChart";
 import { StereoControls, type StereoStatus } from "./StereoControls";
 import { LivePoseScene } from "./PoseScene";
@@ -101,13 +102,21 @@ function LivePlots({ stereo, segment }: { stereo: StereoStatus; segment: boolean
   })}</div>;
 }
 
-function CameraPreview({ slot, info, revision }: { slot: number; info?: SlotStatus; revision: number }) {
+function CameraPreview({ slot, info, revision, recording, selector }: {
+  slot: number; info?: SlotStatus; revision: number; recording: boolean; selector?: React.ReactNode;
+}) {
   const live = receiving(info);
-  return <figure className="demo-camera">
-    {live ? <img alt={`카메라 ${slot} 실시간 영상`} src={cameraStreamUrl(slot, revision)}/>
-      : <div className="demo-camera-wait"><Camera/><span>{info?.error || (info?.stalled ? "영상 수신 지연" : info?.connected ? "영상 수신 대기" : "카메라 연결 대기")}</span></div>}
-    <figcaption><b>CAM 0{slot}</b>{live && <span>수신 {info!.fps.toFixed(1)} fps</span>}</figcaption>
-  </figure>;
+  return <MaterialSurface as="section" opticalEffects={false} className="camera-card" aria-label={`CAM 0${slot} 원본`}>
+    <header className="camera-card-head"><div className="camera-card-title-group"><strong><Camera size={14}/> CAM 0{slot}</strong>{selector}</div>
+      <StatusPill label={live ? `${info!.fps.toFixed(1)} fps` : info?.error ? "오류" : info?.stalled ? "수신 지연" : "대기"}
+        tone={live ? "success" : info?.error ? "danger" : info?.stalled ? "warning" : "neutral"}/></header>
+    <div className="camera-viewport">{live
+      ? <img alt={`카메라 ${slot} 실시간 영상`} src={cameraStreamUrl(slot, revision)}/>
+      : <span className="camera-placeholder">{info?.error || (info?.stalled ? "영상 수신 지연" : info?.connected ? "영상 수신 대기" : "카메라 연결 대기")}</span>}
+    </div>
+    {info?.connected && <div className="camera-meta-row"><span>{info?.size_px?.join(" × ")}</span>
+      <span title={info?.device_name}>{recording ? `저장 ${info?.written ?? 0} · 누락 ${info?.dropped ?? 0}` : info?.device_name}</span></div>}
+  </MaterialSurface>;
 }
 
 export function CameraStudioView({ defaultRecordingsDir, onAnalyze }: {
@@ -126,8 +135,10 @@ export function CameraStudioView({ defaultRecordingsDir, onAnalyze }: {
   const [statusError, setStatusError] = useState("");
   const [revision, setRevision] = useState(0);
   const [settings, setSettings] = useState(false);
-  const [monitor, setMonitor] = useState<"pose" | "overlay" | "raw" | null>(() =>
-    new URLSearchParams(window.location.search).get("view") === "rig" ? "pose" : null);
+  const [monitor, setMonitor] = useState<"split" | "pose" | "overlay">(() =>
+    new URLSearchParams(window.location.search).get("view") === "rig" ? "pose" : "split");
+  const [fourthCamera, setFourthCamera] = useState(false);
+  const [graphsOpen, setGraphsOpen] = useState(false);
   const [rotationView, setRotationView] = useState("segment");
   const lastSelection = useRef<Record<number, string> | null>(null);
 
@@ -138,10 +149,10 @@ export function CameraStudioView({ defaultRecordingsDir, onAnalyze }: {
       const external = found.devices.filter(d => !/ativ|integrated|built-in|virtual|obs/i.test(d.name));
       const preferred = external.length ? external : found.devices;
       setDevices(found.devices);
-      setSelection(Object.fromEntries(slots.map(slot => {
+      setSelection(Object.fromEntries([...slots, 4].map(slot => {
         const old = previous?.[slot];
         if (old === none || found.devices.some(d => d.key === old)) return [slot, old];
-        return [slot, !previous ? preferred[slot - 1]?.key ?? none : none];
+        return [slot, !previous && slot !== 4 ? preferred[slot - 1]?.key ?? none : none];
       })));
     } catch (e) { setError(message(e)); }
     finally { setBusy(false); }
@@ -192,106 +203,121 @@ export function CameraStudioView({ defaultRecordingsDir, onAnalyze }: {
     void act(recording ? "camera.record_stop" : "camera.record_start", recording ? {} :
       { directory, fps: Number(fps), note });
   }
-  const recordButton = <button className={recording ? "demo-stop" : "demo-primary"} onClick={record}
-    disabled={busy || (!recording && !rec?.ready)}>{recording ? <Square/> : <Circle/>}
-    {recording ? "녹화 종료" : "영상·좌표 녹화"}</button>;
+  const recordButton = <UtilityAction variant={recording ? "danger" : "solid"} onClick={record}
+    icon={recording ? <Square size={14}/> : <Circle size={14}/>} disabled={busy || (!recording && !rec?.ready)}>
+    {recording ? "녹화 종료" : tracking ? "영상·좌표 녹화" : "원본만 녹화"}</UtilityAction>;
   const selectedCount = Object.values(selection).filter(v => v !== none).length;
   const canShowScene = tracking || (stereo?.phase === "ready" && !!stereo.calibration_id);
-  const activeMonitor = monitor ?? (tracking ? "pose" : "raw");
-  const showScene = canShowScene && activeMonitor === "pose";
-  const showOverlay = tracking && activeMonitor === "overlay";
-  const showTrackingStream = showOverlay && (stereo?.continuous_preview || stereo?.pose);
-  const stage = tracking ? 2 : stereo?.phase === "selecting" ? 1 : 0;
+  const mode = monitor === "pose" && canShowScene ? "pose" : monitor === "overlay" && tracking ? "overlay" : "split";
+  const fourth = status?.slots.find(s => s.slot === 4);
+  const showFourth = mode === "split" && fourth?.connected && (fourthCamera || !canShowScene);
+  const legacyRaw = mode === "overlay" && !stereo?.continuous_preview && !stereo?.pose;
+  const deviceOptions = [{value:none, label:"사용 안 함"}, ...devices.map(d => ({value:d.key, label:d.key}))];
+  const connect = () => void act("camera.connect", {slots:selection, resolution, fps:Number(fps)});
 
-  return <main className={`motion-workspace demo-workspace${tracking ? " is-tracking" : ""}`}><div className="motion-content">
-    <header className="demo-heading"><h1>상자 움직임 추적</h1>
-      <span className={"measure-state " + (recording ? "recording" : inputCount ? "valid" : "")}>
-        {recording ? `녹화 중 · ${rec!.elapsed_s.toFixed(0)}초` : `카메라 ${inputCount} / 3대 수신`}</span></header>
-    {(error || statusError || rec?.error) && <p role="alert" className="studio-error-banner">{error || statusError || rec?.error}</p>}
-    <section className="demo-stage" aria-label="실시간 영상과 추적 제어">
-      <ol className="demo-progress" aria-label="시연 진행 단계">{["영상 확인","물체 인식","자세 추적"].map((label,i) =>
-        <li key={label} aria-current={i === stage ? "step" : undefined}>{label}</li>)}</ol>
-      {canShowScene && <div className="demo-monitor-bar">
-        <div className="motion-switch" aria-label="실시간 영상 선택">
-          <button aria-pressed={showScene} onClick={() => setMonitor("pose")}>3D 자세</button>
-          {tracking && <button aria-pressed={showOverlay} onClick={() => setMonitor("overlay")}>추적 영상</button>}
-          <button aria-pressed={!showScene && !showOverlay} onClick={() => setMonitor("raw")}>원본 영상</button></div>
-        {tracking && <a href={API_BASE + "/api/stereo/stream"} target="_blank" rel="noreferrer">송출 열기 <ExternalLink/></a>}</div>}
-      {showScene ? <LivePoseScene key={stereo?.calibration_id} tracking={tracking}/>
-        : showTrackingStream ? <div className="demo-overlay"><img src={API_BASE + "/api/stereo/stream"} alt="세 카메라 영상과 측정한 상자 모서리"/>
-        <span>{stereo?.pose ? (stereo.pose.source === "assist" ? "보조 융합 CAM " : "측정 CAM ") + (stereo.pose.used_slots ?? stereo.slots).map(s => String(s).padStart(2,"0")).join(" · ") : "측정 보류 · 실시간 원본"}</span></div>
-        : <div className="demo-views">{views.map((info, i) => <CameraPreview key={i} slot={i+1} info={info} revision={revision}/>)}</div>}
-      {stereo ? <StereoControls stereo={stereo} ready={ready || Boolean(stereo.calibration_id && inputCount >= 2)} recording={recording} refresh={poll}
-        recordButton={recordButton}/>
-        : <div className="demo-actionbar"><div><h2>{connected ? "카메라 입력 확인" : "카메라 연결"}</h2>
-          <p>{connected ? "CAM 01·02·03의 영상을 확인하세요." :
-            busy ? "카메라를 찾고 있습니다." : selectedCount ? "세 카메라에 상자가 함께 보이도록 배치하세요." : "설정에서 사용할 카메라 세 대를 선택하세요."}</p></div>
-          {recording ? recordButton : connected || !selectedCount
-            ? <button onClick={() => setSettings(true)}>카메라 설정</button>
-            : <button className="demo-primary" disabled={busy || !status}
-              onClick={() => void act("camera.connect", { slots: selection, resolution, fps: Number(fps) })}><Plug/>카메라 연결</button>}
-        </div>}
-    </section>
-    {rec?.motion_status && !recording && <div className="demo-saved"><span role="status">{rec.motion_status}</span>
-      {rec.has_motion && <button className="demo-primary" onClick={() => onAnalyze(rec.folder_name)}>이 촬영의 결과 보기</button>}</div>}
-    {tracking && <section className="demo-metrics" aria-label="실시간 위치 측정">
-      <div className="demo-position"><h2>상자 중심 위치 <small>CAM 01 광학 중심 · mm{readings?.held_position && " · 직전값"}</small></h2>
-        <div className="demo-axis-row">{axes.map((axis,i) => <div key={axis}>
-          <b style={{color: colors[i]}}>{axis}</b><strong>{readings?.center_mm[i]?.toFixed(1) ?? "—"}</strong></div>)}</div>
-        <small>+X 오른쪽 · +Y 아래 · +Z 카메라 앞쪽</small>
-        <h2>상자 회전 <small>{stereo.pose_frame_slot === 1 ? "CAM 01" : "기준 자세 대비"} · °{readings?.held_rotation && " · 직전값"}</small></h2>
-        {hasSegment && <select aria-label="회전 표시 방식" value={rotationView} onChange={e => setRotationView(e.target.value)}>
-          <option value="segment">구간 회전벡터</option><option value="euler">영점 대비 롤·피치·요</option>
-        </select>}
-        <div className="demo-axis-row">{(showSegment ? axes : ["롤","피치","요"]).map((a,i) => <div key={a}><b style={{color:colors[i]}}>{a}</b>
-          <strong>{(showSegment ? readings?.segment_deg : readings?.rotation_deg)?.[i]?.toFixed(1) ?? "—"}</strong></div>)}</div>
-        {showSegment && <button disabled={busy || !stereo.pose?.segment_deg || !readings?.segment_deg} onClick={() => void act("stereo.segment_reference")}>현재 자세에서 구간 시작</button>}
-      </div><LivePlots key={stereo.calibration_id} stereo={stereo} segment={showSegment}/></section>}
+  return <div className="studio-main capture-workbench">
+    {(error || statusError || rec?.error) && <div role="alert" className="studio-error-banner">{error || statusError || rec?.error}</div>}
+    <div className="studio-split">
+      <div className={`camera-grid monitor-grid${mode !== "split" && !legacyRaw ? " monitor-expanded" : ""}`} aria-label="실시간 모니터">
+        {(mode === "split" || legacyRaw) && slots.map((slot,i) => <CameraPreview key={slot} slot={slot} info={views[i]}
+          revision={revision} recording={recording} selector={!connected ? <CompactSelector className="camera-inline-selector" ariaLabel={`CAM 0${slot} 장치`}
+            value={selection[slot] ?? none} options={deviceOptions} disabled={busy}
+            onChange={value => setSelection(previous => ({...previous,[slot]:value}))}/> : undefined}/>)}
+        {showFourth && <CameraPreview slot={4} info={fourth} revision={revision} recording={recording}/>}
+        {mode !== "overlay" && !showFourth && <MaterialSurface key="pose" as="section" opticalEffects={false} className="camera-card live-scene-card" aria-label="3D 자세 모니터">
+          <header className="camera-card-head"><strong><Box size={14}/> 3D 자세</strong>
+            <span className="studio-label">CAM 01 기준</span></header>
+          {canShowScene ? <LivePoseScene key={stereo.calibration_id} tracking={tracking}/>
+            : <div className="camera-viewport"><span className="camera-placeholder">
+              {connected ? "보정이 완료되면 카메라 배치를 표시합니다." : "카메라 연결 및 보정 대기"}</span></div>}
+        </MaterialSurface>}
+        {mode === "overlay" && !legacyRaw && <MaterialSurface as="section" opticalEffects={false} className="camera-card" aria-label="추적 영상">
+          <header className="camera-card-head"><strong><Video size={14}/> 추적 영상</strong></header>
+          <div className="camera-viewport"><img src={API_BASE + "/api/stereo/stream"} alt="세 카메라 영상과 측정한 상자 모서리"/></div>
+          <div className="camera-meta-row">{stereo.pose ? (stereo.pose.source === "assist" ? "보조 융합 CAM " : "측정 CAM ")
+            + (stereo.pose.used_slots ?? stereo.slots).map(s => String(s).padStart(2,"0")).join(" · ") : "측정 보류 · 실시간 원본"}</div>
+        </MaterialSurface>}
+      </div>
 
-    <section className="demo-settings">
-      <button className="demo-disclosure" aria-expanded={settings} aria-controls="capture-settings"
-        onClick={() => setSettings(v => !v)}><SlidersHorizontal/>카메라 및 녹화 설정<ChevronDown/></button>
-      {settings && <div id="capture-settings" className="demo-settings-body">
-        <fieldset><legend>입력 장치</legend>
-          <div className="demo-fields">{slots.map(slot => {
-            const active = status?.slots.find(s => s.slot === slot);
-            const current = connected ? active?.device_key || none : selection[slot] || none;
-            return <label key={slot}>CAM 0{slot}
-              <select disabled={connected || busy} value={current}
-                onChange={e => setSelection(prev => ({...prev, [slot]: e.target.value}))}>
-                <option value={none}>사용 안 함</option>
-                {current !== none && !devices.some(d => d.key === current) && <option value={current}>{current}</option>}
-                {devices.map(d => <option key={d.key} value={d.key}>{d.key}</option>)}</select></label>;
-          })}</div>
-          {!connected && <div className="demo-fields">
-            <label>백엔드<select value={backend} disabled={busy} onChange={e => {setBackend(e.target.value); void scan(e.target.value);}}>
-              <option>DirectShow</option><option>MSMF</option></select></label>
-            <label>해상도<select value={resolution} onChange={e => setResolution(e.target.value)}>
-              {["640x480","1280x720","1920x1080"].map(v => <option key={v}>{v}</option>)}</select></label>
-            <label>요청 FPS<select value={fps} onChange={e => setFps(e.target.value)}><option>15</option><option>30</option></select></label></div>}
-          <div className="demo-setting-actions">{connected
-            ? <button disabled={busy || recording} onClick={() => void act("camera.disconnect")}>카메라 연결 해제</button>
-            : <><button disabled={busy} onClick={() => void scan(backend, selection)}><RefreshCw/>장치 다시 찾기</button>
-              <button disabled={busy || !selectedCount || !status} onClick={() => void act("camera.connect", {slots:selection,resolution,fps:Number(fps)})}>선택한 카메라 연결</button></>}
-            {connected && <small>{sources.map(s => `CAM 0${s.slot} · ${s.size_px?.join("×") || s.status}`).join(" / ")}</small>}</div>
-        </fieldset>
-        <fieldset><legend>녹화</legend><div className="demo-fields">
-          <label>저장 폴더<input value={directory} onChange={e => setSaveDir(e.target.value)} disabled={recording}/></label>
-          <label>촬영 메모<input value={note} onChange={e => setNote(e.target.value)} disabled={recording}/></label></div>
-          <div className="demo-setting-actions"><button disabled={!directory && !rec?.folder}
-            onClick={() => void act("system.open_folder", {path: rec?.folder || directory})}><FolderOpen/>저장 폴더 열기</button>
-            {!tracking && !recording && <button disabled={busy || !rec?.ready} onClick={record}><Video/>원본만 녹화</button>}
+      <MaterialSurface as="aside" opticalEffects={false} className="studio-sidebar capture-rail" aria-label="실시간 추적 및 녹화 제어">
+        <header className="rail-heading"><h1>추적 · 녹화</h1><StatusPill
+          label={recording ? `녹화 중 · ${rec!.elapsed_s.toFixed(0)}초` : `수신 ${inputCount} / 3`}
+          tone={recording ? "danger" : inputCount ? "success" : "neutral"}/></header>
+        {stereo ? <StereoControls stereo={stereo} ready={ready || Boolean(stereo.calibration_id && inputCount >= 2)} recording={recording}
+          refresh={poll} recordButton={recordButton}/>
+          : <section className="sidebar-section"><p>{connected ? "연결된 카메라의 원본을 녹화할 수 있습니다." :
+            busy ? "카메라를 찾고 있습니다." : "카메라 장치를 선택하고 연결하세요."}</p>
+            {connected || recording ? recordButton : <UtilityAction variant="solid" icon={<Plug size={14}/>}
+              disabled={busy || !status || !selectedCount} onClick={connect}>카메라 연결</UtilityAction>}
+          </section>}
+        {rec?.motion_status && !recording && <section className="sidebar-section"><span role="status">{rec.motion_status}</span>
+          {rec.has_motion && <UtilityAction onClick={() => onAnalyze(rec.folder_name)}>이 촬영의 결과 보기</UtilityAction>}</section>}
+
+        {tracking && <section className="sidebar-section demo-position" aria-label="실시간 위치 측정">
+          <h2>상자 중심 위치 <small>CAM 01 · mm{readings?.held_position && " · 직전값"}</small></h2>
+          <div className="demo-axis-row">{axes.map((axis,i) => <div key={axis}>
+            <b style={{color: colors[i]}}>{axis}</b><strong>{readings?.center_mm[i]?.toFixed(1) ?? "—"}</strong></div>)}</div>
+          <small>+X 오른쪽 · +Y 아래 · +Z 카메라 앞쪽</small>
+          <h2>상자 회전 <small>{stereo.pose_frame_slot === 1 ? "CAM 01" : "기준 자세 대비"} · °{readings?.held_rotation && " · 직전값"}</small></h2>
+          {hasSegment && <UtilitySelect aria-label="회전 표시 방식" value={rotationView} onChange={e => setRotationView(e.target.value)}>
+            <option value="segment">구간 회전벡터</option><option value="euler">영점 대비 롤·피치·요</option></UtilitySelect>}
+          <div className="demo-axis-row">{(showSegment ? axes : ["롤","피치","요"]).map((axis,i) => <div key={axis}>
+            <b style={{color:colors[i]}}>{axis}</b><strong>{(showSegment ? readings?.segment_deg : readings?.rotation_deg)?.[i]?.toFixed(1) ?? "—"}</strong>
+          </div>)}</div>
+          <small>기여 카메라　{stereo.pose?.used_slots?.map(s => `CAM 0${s}`).join(" · ") || "—"}</small>
+          {showSegment && <UtilityAction disabled={busy || !stereo.pose?.segment_deg || !readings?.segment_deg}
+            onClick={() => void act("stereo.segment_reference")}>현재 자세에서 구간 시작</UtilityAction>}
+          <details open={graphsOpen} onToggle={e => setGraphsOpen(e.currentTarget.open)}><summary>실시간 회전·변위 그래프</summary>
+            {graphsOpen && <LivePlots key={stereo.calibration_id} stereo={stereo} segment={showSegment}/>}</details>
+        </section>}
+
+        {canShowScene && <section className="sidebar-section monitor-controls">
+          <h2>보기</h2><div className="monitor-switch" role="group" aria-label="실시간 영상 선택">
+            <UtilityAction active={mode === "split"} onClick={() => setMonitor("split")}>분할 보기</UtilityAction>
+            <UtilityAction active={mode === "pose"} onClick={() => setMonitor("pose")}>3D 크게</UtilityAction>
+            {tracking && <UtilityAction active={mode === "overlay"} onClick={() => setMonitor("overlay")}>추적 영상</UtilityAction>}</div>
+          {mode === "split" && fourth?.connected && <label>네 번째 칸<UtilitySelect value={showFourth ? "camera" : "pose"}
+            onChange={e => setFourthCamera(e.target.value === "camera")}><option value="pose">3D 자세</option><option value="camera">CAM 04 원본</option></UtilitySelect></label>}
+          {tracking && <a href={API_BASE + "/api/stereo/stream"} target="_blank" rel="noreferrer">송출 열기 <ExternalLink size={12}/></a>}
+        </section>}
+
+        <section className="sidebar-section capture-settings">
+          <button className="settings-toggle" aria-expanded={settings} aria-controls="capture-settings"
+            onClick={() => setSettings(v => !v)}><SlidersHorizontal size={15}/>카메라 및 녹화 설정<ChevronDown size={14}/></button>
+          {settings && <div id="capture-settings" className="sidebar-section">
+            {!connected && <>
+              <label>백엔드<UtilitySelect value={backend} disabled={busy} onChange={e => {setBackend(e.target.value); void scan(e.target.value);}}>
+                <option>DirectShow</option><option>MSMF</option></UtilitySelect></label>
+              <div className="sidebar-row-2"><label>해상도<UtilitySelect value={resolution} disabled={busy} onChange={e => setResolution(e.target.value)}>
+                {["640x480","1280x720","1920x1080"].map(v => <option key={v}>{v}</option>)}</UtilitySelect></label>
+              <label>요청 FPS<UtilitySelect value={fps} disabled={busy} onChange={e => setFps(e.target.value)}>
+                <option>15</option><option>30</option></UtilitySelect></label></div>
+              <label>추가 원본 · CAM 04<UtilitySelect value={selection[4] ?? none} disabled={busy}
+                onChange={e => setSelection({...selection,4:e.target.value})}>
+                {deviceOptions.map(d => <option key={d.value} value={d.value}>{d.label}</option>)}</UtilitySelect></label>
+              <UtilityAction disabled={busy} icon={<RefreshCw size={14}/>} onClick={() => void scan(backend, selection)}>장치 다시 찾기</UtilityAction>
+            </>}
+            {connected && <>
+              <small>{sources.map(s => `CAM 0${s.slot} · ${s.size_px?.join("×") || s.status}`).join(" / ")}</small>
+              <UtilityAction disabled={busy || recording} onClick={() => void act("camera.disconnect")}>카메라 연결 해제</UtilityAction></>}
+            {stereo && !recording && ["needs_calibration","ready"].includes(stereo.phase) &&
+              <UtilityAction disabled={!ready || busy} onClick={() => void act("stereo.calibrate")}>{stereo.calibration_id ? "체커보드 다시 보정" : "세 카메라 보정 시작"}</UtilityAction>}
+            <label>저장 폴더<UtilityInput value={directory} onChange={e => setSaveDir(e.target.value)} disabled={recording}/></label>
+            <label>촬영 메모<UtilityInput value={note} onChange={e => setNote(e.target.value)} disabled={recording}/></label>
+            <UtilityAction disabled={!directory && !rec?.folder} icon={<FolderOpen size={14}/>}
+              onClick={() => void act("system.open_folder", {path:rec?.folder || directory})}>저장 폴더 열기</UtilityAction>
+            {stereo && !tracking && !recording && <UtilityAction disabled={busy || !rec?.ready} onClick={record}>원본만 녹화</UtilityAction>}
             {rec?.done && !rec.motion_status && <small>저장 완료 · {rec.folder_name}</small>}
-            {recording && <small>저장 {rec!.total_written} · 누락 {rec!.total_dropped} 프레임</small>}</div></fieldset>
-        {stereo && !recording && ["needs_calibration","ready"].includes(stereo.phase) &&
-          <button disabled={!ready || busy} onClick={() => void act("stereo.calibrate")}>{stereo.calibration_id ? "체커보드 다시 보정" : "세 카메라 보정 시작"}</button>}
-        {tracking && <small>롤·피치·요 {readings?.rotation_deg?.map(v => v.toFixed(1)).join(" / ") ?? "—"}° ·
-          책상 요 {readings?.table_yaw_deg?.toFixed(1) ?? "—"}°{readings?.held_rotation && " (직전값)"} · {readings?.turns ?? "—"}바퀴 ·
-          프레임 시차 {readings?.skew_ms.toFixed(1) ?? "—"} ms{readings?.held_position && " (직전값)"}</small>}
-        {tracking && stereo.assist_supported && <small>기본 회전 {stereo.primary_count}회 · 보조 {stereo.assist_enabled
-          ? `채택 ${stereo.assist_count}회 / 후보 ${stereo.assist_status?.candidates ?? 0}회 · 축·중심 일치 ${stereo.assist_status?.agreements ?? 0}회`
-          : "꺼짐"}{stereo.assist_status?.error && ` · 보조 처리 오류: ${stereo.assist_status.error}`}</small>}
-      </div>}
-    </section>
-  </div></main>;
+            {recording && <small>저장 {rec!.total_written} · 누락 {rec!.total_dropped} 프레임</small>}
+            {tracking && <small>롤·피치·요 {readings?.rotation_deg?.map(v => v.toFixed(1)).join(" / ") ?? "—"}° ·
+              책상 요 {readings?.table_yaw_deg?.toFixed(1) ?? "—"}°{readings?.held_rotation && " (직전값)"} · {readings?.turns ?? "—"}바퀴 ·
+              프레임 시차 {readings?.skew_ms.toFixed(1) ?? "—"} ms{readings?.held_position && " (직전값)"}</small>}
+            {tracking && stereo.assist_supported && <small>기본 회전 {stereo.primary_count}회 · 보조 {stereo.assist_enabled
+              ? `채택 ${stereo.assist_count}회 / 후보 ${stereo.assist_status?.candidates ?? 0}회 · 축·중심 일치 ${stereo.assist_status?.agreements ?? 0}회`
+              : "꺼짐"}{stereo.assist_status?.error && ` · 보조 처리 오류: ${stereo.assist_status.error}`}</small>}
+          </div>}
+        </section>
+      </MaterialSurface>
+    </div>
+  </div>;
 }
