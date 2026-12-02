@@ -18,6 +18,11 @@ def nearest_rpy(angles, previous):
     return tuple(wrap(best))
 
 
+def camera1_motion_rpy(reference, current, previous=None):
+    """Rotation from the reference attitude to the current one, expressed in fixed CAM 01 axes."""
+    return relative_rpy(current @ reference.T, previous)
+
+
 def relative_rpy(rotation, previous):
     horizontal = np.hypot(rotation[0,0], rotation[1,0])
     pitch = np.arctan2(-rotation[2,0], horizontal)

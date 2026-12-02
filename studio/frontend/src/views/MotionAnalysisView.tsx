@@ -7,7 +7,7 @@ import { axes, AxisLegend, ChartPoint, colors, MotionChart, Quantity, timeLabel,
 type Take = { id: string; name: string; variant: string; created_at: string; duration: number };
 type Sample = ChartPoint & { frame1: number | null; frame2: number | null; frame3?: number | null; center: XYZ | null; used_slots?: number[] | null };
 type Replay = { phase: "ready" | "missing" | "building" | "error" | "unavailable"; message?: string };
-type Data = { rows: Sample[]; cameras: boolean[]; camera_times?: (number[] | null)[]; replay: Replay };
+type Data = { rows: Sample[]; cameras: boolean[]; camera_times?: (number[] | null)[]; rotation_frame_slot?: number | null; replay: Replay };
 const errorText = (err: unknown) => err instanceof Error ? err.message : String(err);
 // tools.motion_replay exports at 24 Hz and renders the last frame at the take's end.
 const replayFps = 24;
@@ -79,7 +79,8 @@ function MeasurementPlayer({ take, data }: { take: Take; data: Data }) {
   const [graph, setGraph] = useState<Quantity>(() => rows.some(row => row.heading != null) ? "heading" : "rotation");
   const [t, setTime] = useState(rows[0]?.t ?? 0);
   const [playing, setPlaying] = useState(false);
-  const [basis, setBasis] = useState<"delta" | "center">("delta");
+  const [basis, setBasis] = useState<"delta" | "center">(() => rows.some(r => r.center != null) ? "center" : "delta");
+  const rotationBasis = data.rotation_frame_slot === 1 ? "CAM 01 고정축" : "초기 상자 축";
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [requesting, setRequesting] = useState(false);
@@ -251,14 +252,14 @@ function MeasurementPlayer({ take, data }: { take: Take; data: Data }) {
             <summary>측정 상세</summary>
             <p className="coordinate-note">CAM 01 기준으로 +X는 오른쪽, +Y는 아래, +Z는 카메라에서 멀어지는 방향입니다.</p>
             <div className="sample-stamp"><span>카메라별 프레임</span><b>{frames.map(f => f ?? "—").join(" / ")}</b></div>
-            <div className="sample-stamp"><span>롤 / 피치 / 요</span><b>{row?.rotation?.map(a => a.toFixed(1)+"°").join(" / ") ?? "—"}</b></div>
+            <div className="sample-stamp"><span>롤 / 피치 / 요 · {rotationBasis}</span><b>{row?.rotation?.map(a => a.toFixed(1)+"°").join(" / ") ?? "—"}</b></div>
             {details && mode === "replay" && <div className="source-inspect"><h3>같은 시점의 원본</h3>{rawFrames}</div>}
           </details>
         </div>
       </section>
       <section className="motion-card chart-card">
         <header className="motion-head"><label><select aria-label="촬영 자세 그래프" value={graph} onChange={e => setGraph(e.target.value as typeof graph)}>
-          <option value="heading">책상 위 회전 · °</option><option value="rotation">롤·피치·요 · °</option><option value="delta">변위 그래프 · mm</option>
+          <option value="heading">책상 위 회전 · °</option><option value="rotation">롤·피치·요 · {rotationBasis} · °</option><option value="delta">변위 그래프 · mm</option>
         </select></label><AxisLegend quantity={graph}/></header>
         <MotionChart rows={rows} quantity={graph} end={end} cursor={t} onSeek={value => {
           const i = sampleIndex(rows, value);

@@ -79,7 +79,7 @@ class FrameDetector:
                         rotation = cv2.Rodrigues(rv)[0]
                         normal = rotation[:, 2]
                         center = tv.ravel() + np.sign(tv.ravel() @ normal) * half_depth * normal
-                        yield Pose(cam.rotation.T @ rotation @ axes.T, cam.center + cam.rotation.T @ center)
+                        yield cam.pose_to_world(rotation @ axes.T, center)
 
     def image_lines(self, small, i):
         raw = self.geometry.lines.detect(small)[0]

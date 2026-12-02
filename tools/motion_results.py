@@ -127,7 +127,10 @@ def save(folder, data, duration=None, *, fields=None):
     with tempfile.TemporaryDirectory(dir=folder) as temp:
         table = Path(temp) / 'motion_pose.csv'
         columns = fields or (*FIELDS, 'camera3_frame')[:data.shape[1]]
-        np.savetxt(table,data,delimiter=',',header=','.join(columns),comments='',fmt='%.6f')
+        # Older tables express RPY about the initial object's axes and have no frame slot.
+        columns = (*columns, 'rotation_frame_slot')
+        np.savetxt(table,np.column_stack((data,np.ones(len(data)))),delimiter=',',
+                   header=','.join(columns),comments='',fmt='%.6f')
         table.replace(folder / table.name)
 
 
@@ -149,7 +152,7 @@ def draw_chart(fig, folder, data, duration):
     if len(axes)==4:
         axes[3].plot(t,data[:,9],'.',markersize=3,color='#724189')
         axes[3].axhline(0,color='.5',linewidth=.5)
-    for ax,title in zip(axes,('축별 변위 (mm)','원점에서의 거리 (mm)','상자 축 회전 (°)','책상 요 (°)')):
+    for ax,title in zip(axes,('축별 변위 (mm)','원점에서의 거리 (mm)','CAM 01 축 회전 (°)','책상 요 (°)')):
         ax.set_ylabel(title)
         ax.grid(alpha=.2)
     axes[-1].set_xlabel('녹화 시작 이후 시간 (초)')

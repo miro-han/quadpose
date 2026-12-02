@@ -101,6 +101,7 @@ class FrameMotionTests(unittest.TestCase):
                 self.assertIsNotNone(angles)
                 error = self.motion.last.rotation.T @ turn @ initial
                 self.assertLess(np.rad2deg(np.arccos(np.clip((np.trace(error)-1)/2,-1,1))), 6)
+                np.testing.assert_allclose(angles, [3*step,0,0], atol=6)
                 np.testing.assert_allclose(delta, movement*1000, atol=4)
         # Matches on the previous frames alone cannot authorize a new pose
         # when the current images contain no cuboid edges.

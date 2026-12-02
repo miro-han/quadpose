@@ -79,7 +79,8 @@ class StudioStereoTests(unittest.TestCase):
         self.workers[3] = FrameSource('c')
         meta = dict(self.meta, devices=['a','b','c'])
         rig = dict(self.rig, **meta, K=self.rig['K'][:1]*3, D=self.rig['D'][:1]*3,
-                   third=dict(R=np.eye(3).tolist(), t=[.10,-.035,0.]))
+                   R=cv2.Rodrigues(np.array([.01,.12,-.03]))[0].tolist(),
+                   third=dict(R=cv2.Rodrigues(np.array([-.05,-.1,.04]))[0].tolist(), t=[.10,-.035,0.]))
         write_json(self.folder/'active.json', dict(meta=meta, rig=rig))
         session = self.connect()
         geometry = CuboidMotion(rig,None)
@@ -101,6 +102,8 @@ class StudioStereoTests(unittest.TestCase):
                 rec.push(s,2,stamp,time.time_ns(),self.workers[s].frame)
             self.wait_for(lambda: stamp in session.take.samples)
             self.assertEqual(session.status()['pose']['used_slots'], [2,3])
+            self.assertEqual(session.status()['pose_frame_slot'], 1)
+            np.testing.assert_allclose(session.status()['pose']['object_to_cam1_rotation'], truth.rotation, atol=.08)
             self.assertEqual(session.preview().shape[1],1080)
         finally:
             rec.finish()
@@ -109,6 +112,7 @@ class StudioStereoTests(unittest.TestCase):
         library = MotionLibrary(self.folder)
         payload = library.samples(library.list()[0]['id'])
         self.assertEqual(payload['camera_times'][0], [])
+        self.assertEqual(payload['rotation_frame_slot'], 1)
         row, = payload['rows']
         self.assertEqual((row['frame1'],row['frame2'],row['frame3']), (None,0,0))
         self.assertEqual(row['used_slots'], [2,3])
@@ -187,6 +191,7 @@ class StudioStereoTests(unittest.TestCase):
         (take / 'camera_2_timestamps.csv').write_text(
             'seconds_from_record_start\n0.080\n0.148\n0.211\n', encoding='utf8')
         result = library.samples(key)
+        self.assertIsNone(result['rotation_frame_slot'])
         self.assertEqual(result['rows'][0]['delta'], [0., 2., -3.])
         self.assertIsNone(result['rows'][0]['center'])
         self.assertIsNone(result['rows'][1]['delta'])

@@ -94,7 +94,7 @@ class StereoSession:
         with self.lock:
             return dict(phase=self.phase, message=self.message, samples=len(self.samples),
                         minimum=MIN_PAIRS, calibration_id=(self.rig or {}).get('calibration_id'),
-                        continuous_preview=True,
+                        continuous_preview=True, pose_frame_slot=1,
                         frame_detection=True,
                         tracking_method='current_frame' if isinstance(self.tracker, FrameMotion) else None,
                         needs_rotation_reference=bool(getattr(self.tracker, 'needs_rotation_reference', False)),
@@ -251,6 +251,7 @@ class StereoSession:
             heading = table_heading(reference.rotation, self.tracker.last.rotation)
             self.counter.update(self.tracker.last.rotation, stamp)
         self.pose = dict(delta_mm=delta.tolist(), center_mm=(self.tracker.last.translation * 1000).tolist(),
+                         object_to_cam1_rotation=None if angles is None else self.tracker.last.rotation.tolist(),
                          time_s=seconds, rotation_deg=self.readout.update(angles),
                          measured_rotation_deg=None if angles is None else list(angles),
                          table_yaw_deg=float(heading) if np.isfinite(heading) else None,

@@ -30,6 +30,7 @@ export interface StereoStatus {
   samples: number;
   minimum: number;
   calibration_id: string | null;
+  pose_frame_slot?: number;
   continuous_preview?: boolean;
   frame_detection?: boolean;
   tracking_method?: "current_frame" | null;

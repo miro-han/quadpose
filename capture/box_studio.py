@@ -554,7 +554,7 @@ class BoxStudio(LiveBoardPair):
                             self.labels[i].configure(text=f'{i}번 · 모서리 {int(overlay[1].sum())}개 검증')
                         self.heading.set(f'카메라 1 기준   ·   ΔX {delta[0]:+.1f}    ΔY {delta[1]:+.1f}    ΔZ {delta[2]:+.1f} mm'
                                          f'     |     이동 {np.linalg.norm(delta):.1f} mm')
-                        self.hint.set(f'처음 상자 축 기준   롤(X) {angles[0]:+.1f}°   피치(Y) {angles[1]:+.1f}°   요(Z) {angles[2]:+.1f}°'
+                        self.hint.set(f'CAM 01 고정축 기준   롤(X) {angles[0]:+.1f}°   피치(Y) {angles[1]:+.1f}°   요(Z) {angles[2]:+.1f}°'
                                       '     |     이동축 +X 오른쪽 · +Y 아래 · +Z 카메라 앞쪽')
                 except TrackingGap as exc:
                     self.counter.interrupt()
