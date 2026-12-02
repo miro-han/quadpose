@@ -14,7 +14,7 @@ from capture.edge_preview import EdgePreview
 from capture.wireframe import Wireframe
 from capture.motion_take import MotionTake
 from PIL import Image, ImageTk
-from capture.live_board import BoardFrame, LiveBoardPair, black_frame, store_pair_images
+from capture.live_board import BoardFrame, LiveBoardPair, black_frame, store_pair_images, synchronized_views
 from rig.box_motion import TrackingGap
 from rig.live_cuboid import CuboidMotion, table_heading
 from rig.turn_counter import TurnCounter
@@ -23,21 +23,6 @@ from rig.common import load_json, write_json
 
 DIRECTORY = Path(__file__).resolve().parents[1] / 'outputs' / 'pair_calibration'
 ENDS = [(0,0),(0,-1),(-1,0),(-1,-1)]
-
-
-def synchronized_views(workers, consumed, now):
-    if set(workers)!={1,2}:
-        return {}
-    fresh = [[f for f in workers[i].recent_frames()
-              if f[0]>consumed.get(i,0) and 0<=now-f[0]<350_000_000] for i in (1,2)]
-    pairs = [(a,b) for a in fresh[0] for b in fresh[1] if abs(a[0]-b[0])<=40_000_000]
-    pairs.sort(key=lambda p:(min(p[0][0],p[1][0]),-abs(p[0][0]-p[1][0])),reverse=True)
-    for pair in pairs:
-        if all(not black_frame(f[3]) for f in pair):
-            return {i:BoardFrame(workers[i].device,dict(workers[i].actual),wall,
-                                 (frame,seq,stamp,0,'연결됨',''))
-                    for i,(stamp,seq,wall,frame) in enumerate(pair,1)}
-    return {}
 
 
 class BoxStudio(LiveBoardPair):

@@ -16,7 +16,10 @@ import {
   UtilityAction,
   UtilityInput,
 } from "../ui";
-import { cameraStreamUrl, rpc } from "../api";
+import { API_BASE, cameraStreamUrl, rpc } from "../api";
+import { Activity, ExternalLink, Focus } from "lucide-react";
+import { AxisLegend, MotionChart } from "./MotionChart";
+import { StereoControls, type StereoStatus } from "./StereoControls";
 
 interface CameraDevice {
   key: string;
@@ -37,11 +40,13 @@ interface SlotStatus {
   written: number;
   dropped: number;
   device_name: string;
+  device_key?: string;
 }
 
 interface CameraStatusPayload {
   connected: boolean;
   slots: SlotStatus[];
+  stereo: StereoStatus | null;
   recording: {
     active: boolean;
     ready: boolean;
@@ -52,6 +57,8 @@ interface CameraStatusPayload {
     total_dropped: number;
     error: string;
     done: boolean;
+    motion_status: string;
+    has_motion: boolean;
   };
 }
 
@@ -71,12 +78,13 @@ const FPS_OPTIONS = [
   { value: "30", label: "30 FPS" },
 ];
 
-const CAMERA_ROLES = ["+X 측면", "-Y 정면", "+Z 상단", "대각 보완"];
+const CAMERA_ROLES = ["좌표 기준", "스테레오 쌍", "추가 시점", "추가 시점"];
 
 export function CameraStudioView({
-  defaultRecordingsDir,
+  defaultRecordingsDir, onAnalyze,
 }: {
   defaultRecordingsDir: string;
+  onAnalyze: (folder: string) => void;
 }) {
   const [backend, setBackend] = useState("DirectShow");
   const [resolution, setResolution] = useState("1280x720");
@@ -93,7 +101,9 @@ export function CameraStudioView({
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [statusError, setStatusError] = useState("");
   const [streamBust, setStreamBust] = useState(0);
+  const [extraSlots, setExtraSlots] = useState(false);
 
   useEffect(() => {
     if (defaultRecordingsDir && !saveDir) {
@@ -110,6 +120,7 @@ export function CameraStudioView({
           backend: targetBackend,
         });
         setDevices(res.devices);
+        if (res.devices.length > 2) setExtraSlots(true);
         const preferred = res.devices.filter(
           (d) =>
             !["ativ", "integrated", "built-in", "virtual", "obs"].some((kw) =>
@@ -136,8 +147,10 @@ export function CameraStudioView({
     try {
       const s = await rpc<CameraStatusPayload>("camera.status");
       setStatus(s);
+      setStatusError("");
     } catch {
-      // ignore transient polling errors
+      setStatus(null);
+      setStatusError("Studio 연결을 확인하는 중입니다. 수신이 복구되면 영상을 다시 표시합니다.");
     }
   }, []);
 
@@ -215,19 +228,24 @@ export function CameraStudioView({
 
   const isConnected = Boolean(status?.connected);
   const isRecording = Boolean(status?.recording.active);
+  const tracking = status?.stereo?.phase === "tracking";
+  const history = status?.stereo?.history ?? [];
+  const showFour = extraSlots || Boolean(status?.slots.slice(2).some(slot => slot.connected));
 
   return (
-    <div className="studio-main">
-      {error ? <div className="studio-error-banner">{error}</div> : null}
+    <div className="studio-main capture-main">
+      <header className="capture-title"><div><h1>실시간 촬영</h1><p>카메라 1·2 연결 → 보정 → 상자 앞면 선택 → 영상·자세 녹화</p></div>
+        <button className="capture-link" onClick={() => onAnalyze("")}><Activity size={16}/>촬영 분석 열기</button></header>
+      {(error || statusError) && <div role="alert" className="studio-error-banner">{error || statusError}</div>}
 
       <div className="studio-split">
-        <div className="camera-grid">
-          {[1, 2, 3, 4].map((slot) => {
+        <div className={"camera-grid capture-grid" + (showFour ? " four-slots" : "")}>
+          {(showFour ? [1, 2, 3, 4] : [1, 2]).map((slot) => {
             const slotInfo = status?.slots.find((s) => s.slot === slot);
             const connected = Boolean(slotInfo?.connected);
             const tone = slotInfo?.error
               ? "danger"
-              : slotInfo?.stalled
+              : slotInfo?.stalled || (connected && !slotInfo?.has_frame)
                 ? "warning"
                 : connected
                   ? "success"
@@ -244,7 +262,7 @@ export function CameraStudioView({
                     <span className="camera-role-label">{CAMERA_ROLES[slot - 1]}</span>
                     <CompactSelector
                       ariaLabel={`Camera ${slot} device`}
-                      value={slotSelection[slot] ?? "none"}
+                      value={connected && slotInfo?.device_key ? slotInfo.device_key : slotSelection[slot] ?? "none"}
                       options={deviceOptions}
                       disabled={busy || isConnected}
                       className="camera-inline-selector"
@@ -264,7 +282,7 @@ export function CameraStudioView({
                 </div>
 
                 <div className="camera-viewport">
-                  {connected && slotInfo?.has_frame ? (
+                  {connected && slotInfo?.has_frame && !slotInfo.error && !slotInfo.stalled ? (
                     <img
                       src={cameraStreamUrl(slot, streamBust)}
                       alt={`Camera ${slot} live preview`}
@@ -274,12 +292,12 @@ export function CameraStudioView({
                       <b>연결 실패</b>: {slotInfo.error}
                       <br />
                       <span style={{ fontSize: "var(--miro-type-meta)", opacity: 0.85 }}>
-                        다른 앱 점유 해제 · MSMF 전환 · 640×480 또는 USB 포트 분산 시도
+                        각 카메라가 단독으로 작동한다면 USB 대역폭과 다른 앱의 점유 상태를 확인하세요.
                       </span>
                     </div>
                   ) : connected ? (
                     <div className="camera-placeholder">
-                      카메라 초기화 중… ({slotInfo?.status || "연결 중"})
+                      {slotInfo?.stalled ? "새 프레임 수신 대기" : "카메라 초기화 중…"} ({slotInfo?.status || "연결 중"})
                     </div>
                   ) : (
                     <div className="camera-placeholder">
@@ -305,6 +323,17 @@ export function CameraStudioView({
               </MaterialSurface>
             );
           })}
+          <section className="live-output motion-card">
+            <header className="motion-head"><h2><Focus/>실시간 추적 영상</h2>
+              {tracking && <a href={API_BASE + "/api/stereo/stream"} target="_blank" rel="noreferrer">송출 열기 <ExternalLink size={13}/></a>}</header>
+            {tracking ? <>
+              <img className="live-overlay" src={API_BASE + "/api/stereo/stream"} alt="양쪽 카메라에서 추적한 상자 모서리"/>
+              <span className="live-caption">{status?.stereo?.pose ? "초록색 선은 양쪽 영상에서 추적기가 확인한 모서리입니다." : status?.stereo?.message}</span>
+            </> : <div className="live-wait"><Focus/><strong>추적 시작 대기</strong>
+              <span>{status?.stereo?.message || "카메라 1·2를 연결하고 두 영상에서 같은 상자를 확인하세요."}</span></div>}
+            {history.length > 0 && <><div className="live-chart-label"><strong>실시간 변위 · mm</strong><AxisLegend/></div>
+              <MotionChart rows={history} start={history[0].t} end={history.at(-1)!.t}/></>}
+          </section>
         </div>
 
         <MaterialSurface className="studio-sidebar">
@@ -320,6 +349,8 @@ export function CameraStudioView({
               className="sidebar-full-btn"
               onClick={() => void scan(backend)}
             />
+            <label className="extra-slots"><input type="checkbox" checked={showFour} disabled={isConnected}
+              onChange={e => setExtraSlots(e.target.checked)}/>카메라 3·4 슬롯 표시</label>
             <div className="studio-field">
               <span className="studio-label">백엔드</span>
               <CompactSelector
@@ -367,7 +398,7 @@ export function CameraStudioView({
             <UtilityAction
               variant={isConnected ? "danger" : "solid"}
               icon={isConnected ? <PlugZap size={14} /> : <Plug size={14} />}
-              disabled={busy || isRecording}
+              disabled={busy || isRecording || !status}
               className="sidebar-full-btn"
               onClick={() => void toggleConnection()}
             >
@@ -380,7 +411,7 @@ export function CameraStudioView({
               className="sidebar-full-btn"
               onClick={() => void toggleRecording()}
             >
-              {isRecording ? "전체 녹화 중지" : "전체 녹화 시작"}
+              {isRecording ? "전체 녹화 중지" : tracking ? "영상·자세 녹화 시작" : "원본 영상만 녹화"}
             </UtilityAction>
             {isRecording ? (
               <StatusPill
@@ -393,9 +424,19 @@ export function CameraStudioView({
                 tone="success"
               />
             ) : null}
+            {status?.recording.motion_status && <span role="status">{status.recording.motion_status}</span>}
+            {status?.recording.has_motion && <UtilityAction icon={<Activity size={14}/>}
+              onClick={() => onAnalyze(status.recording.folder_name)}>이 촬영의 좌표 분석</UtilityAction>}
           </div>
 
           <hr className="sidebar-divider" />
+
+          {status?.stereo && <>
+            <StereoControls stereo={status.stereo}
+              ready={status.slots.slice(0,2).every(s => s.has_frame && !s.stalled && !s.error)}
+              recording={isRecording} refresh={pollStatus} />
+            <hr className="sidebar-divider" />
+          </>}
 
           <div className="sidebar-section" style={{ marginTop: "auto" }}>
             <div className="studio-field">

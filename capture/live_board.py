@@ -46,6 +46,21 @@ def black_frame(frame):
     return pixels.max() < 12
 
 
+def synchronized_views(workers, consumed, now, max_skew_ns=40_000_000):
+    if set(workers)!={1,2}:
+        return {}
+    fresh = [[f for f in workers[i].recent_frames()
+              if f[0]>consumed.get(i,0) and 0<=now-f[0]<350_000_000] for i in (1,2)]
+    pairs = [(a,b) for a in fresh[0] for b in fresh[1] if abs(a[0]-b[0])<=max_skew_ns]
+    pairs.sort(key=lambda p:(min(p[0][0],p[1][0]),-abs(p[0][0]-p[1][0])),reverse=True)
+    for pair in pairs:
+        if all(not black_frame(f[3]) for f in pair):
+            return {i:BoardFrame(workers[i].device,dict(workers[i].actual),wall,
+                                 (frame,seq,stamp,0,'연결됨',''))
+                    for i,(stamp,seq,wall,frame) in enumerate(pair,1)}
+    return {}
+
+
 class LiveBoardPair:
     def __init__(self, root, devices, size, fps, *, embedded=False):
         self.win = root if embedded else tk.Toplevel(root)

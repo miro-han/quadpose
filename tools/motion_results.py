@@ -2,6 +2,7 @@
 import argparse
 import csv
 import os
+import tempfile
 from contextlib import ExitStack
 from pathlib import Path
 
@@ -15,7 +16,8 @@ from rig.live_cuboid import CuboidMotion, table_heading
 
 ROOT = Path(__file__).resolve().parents[1]
 FIELDS = ('time_s', 'camera1_frame', 'camera2_frame', 'delta_x_mm', 'delta_y_mm',
-          'delta_z_mm', 'roll_deg', 'pitch_deg', 'yaw_deg','table_yaw_deg')
+          'delta_z_mm', 'roll_deg', 'pitch_deg', 'yaw_deg','table_yaw_deg',
+          'center_x_mm', 'center_y_mm', 'center_z_mm')
 
 
 def pick_folder():
@@ -71,7 +73,7 @@ def measure(folder, calibration, face):
             ok,frame = left.read()
             if not ok:
                 raise ValueError('1번 영상 파일과 타임스탬프 길이가 다릅니다.')
-            row = [(stamp-session['start_monotonic_ns'])/1e9,j,np.nan,*([np.nan]*7)]
+            row = [(stamp-session['start_monotonic_ns'])/1e9,j,*([np.nan]*(len(FIELDS)-2))]
             rows.append(row)
             nearest = np.searchsorted(t2,stamp)
             candidates = [i for i in (nearest-1, max(nearest,next_right)) if next_right<=i<len(t2)]
@@ -94,7 +96,8 @@ def measure(folder, calibration, face):
                 initialized = True
             try:
                 _,delta,angles = tracker.measure(frame,other,initial=initial,edges_only=True)
-                row[3:] = [*delta,*angles,table_heading(tracker.origin.rotation,tracker.last.rotation)]
+                row[3:] = [*delta,*angles,table_heading(tracker.origin.rotation,tracker.last.rotation),
+                           *(tracker.last.translation * 1000)]
             except TrackingGap:
                 pass
     if not rows or not np.isfinite(np.array(rows)[:,3]).any():
@@ -111,7 +114,10 @@ def save(folder, data, duration=None):
         FigureCanvasAgg(fig)
         draw_chart(fig, folder, data, duration)
         fig.savefig(folder/'motion_result.png',dpi=145)
-    np.savetxt(folder/'motion_pose.csv',data,delimiter=',',header=','.join(FIELDS[:data.shape[1]]),comments='',fmt='%.6f')
+    with tempfile.TemporaryDirectory(dir=folder) as temp:
+        table = Path(temp) / 'motion_pose.csv'
+        np.savetxt(table,data,delimiter=',',header=','.join(FIELDS[:data.shape[1]]),comments='',fmt='%.6f')
+        table.replace(folder / table.name)
 
 
 def draw_chart(fig, folder, data, duration):

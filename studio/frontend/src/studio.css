@@ -865,3 +865,11 @@ body,
     border-radius: var(--studio-radius-inner);
   }
 }
+.stereo-readings { display: grid; grid-template-columns: auto 1fr; gap: .4rem; margin: 0; }
+.stereo-readings dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.stereo-picker { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; background: #111a; }
+.stereo-picker-body { max-width: min(92vw, 860px); display: grid; gap: .6rem; padding: 1rem; background: Canvas; color: CanvasText; border-radius: 12px; }
+.stereo-picker-image { position: relative; width: fit-content; max-width: 100%; margin: auto; cursor: crosshair; }
+.stereo-picker-image img { display: block; max-width: 100%; max-height: 60vh; }
+.stereo-picker-image b { position: absolute; transform: translate(-50%, -50%); border-radius: 50%; width: 20px; text-align: center; background: #155dcc; color: white; pointer-events: none; }
+.stereo-picker-actions { display: flex; justify-content: flex-end; gap: .5rem; }

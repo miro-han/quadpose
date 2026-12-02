@@ -13,7 +13,6 @@ import {
   CompactSegmented,
   DesignSystemProvider,
   IconAction,
-  MaterialSurface,
   StatusPill,
   UtilityShell,
   WorkspaceShell,
@@ -23,11 +22,13 @@ import { rpc } from "./api";
 import { CameraStudioView } from "./views/CameraStudioView";
 import { SamTrackingView } from "./views/SamTrackingView";
 import { PipelineView } from "./views/PipelineView";
+import { MotionAnalysisView } from "./views/MotionAnalysisView";
 
-type TabId = "cameras" | "tracking" | "pipeline";
+type TabId = "analysis" | "cameras" | "tracking" | "pipeline";
 
 const TAB_OPTIONS: Array<{ value: TabId; label: string }> = [
-  { value: "cameras", label: "멀티 카메라" },
+  { value: "analysis", label: "모션 분석" },
+  { value: "cameras", label: "실시간 촬영" },
   { value: "tracking", label: "SAM 2.1 추적" },
   { value: "pipeline", label: "세션 · Pose" },
 ];
@@ -39,7 +40,8 @@ interface SystemInfo {
 }
 
 function StudioShell() {
-  const [tab, setTab] = useState<TabId>("cameras");
+  const [tab, setTab] = useState<TabId>("analysis");
+  const [analysisFolder, setAnalysisFolder] = useState("");
   const [appearanceOpen, setAppearanceOpen] = useState(false);
   const [sysInfo, setSysInfo] = useState<SystemInfo | null>(null);
   const nativeShell = useMemo(() => createNativeShellAdapter(), []);
@@ -61,17 +63,11 @@ function StudioShell() {
       onMouseDown={(e) => nativeShell.handleTitlebarMouseDown(e)}
     >
       <div className="studio-brand">
-        <MaterialSurface
-          profile="compact"
-          radius={9}
-          className="studio-brand-mark"
-        >
-          T7
-        </MaterialSurface>
+        <span className="studio-brand-mark qp-mark" aria-hidden="true">QP</span>
         <div style={{ minWidth: 0 }}>
-          <div className="studio-brand-title">Team 7 · Plate Tracking</div>
+          <div className="studio-brand-title">QuadPose Studio</div>
           <div className="studio-brand-sub">
-            Multi-View Capture · SAM 2.1 · 6DoF Pipeline
+            다중 시점 물체 추적
           </div>
         </div>
       </div>
@@ -122,9 +118,12 @@ function StudioShell() {
   return (
     <>
       <WorkspaceShell variant="band" upperBar={upperBar}>
-        {tab === "cameras" ? (
+        {tab === "analysis" ? (
+          <MotionAnalysisView initialFolder={analysisFolder} onCapture={() => setTab("cameras")}/>
+        ) : tab === "cameras" ? (
           <CameraStudioView
             defaultRecordingsDir={sysInfo?.default_recordings_dir || ""}
+            onAnalyze={folder => { setAnalysisFolder(folder); setTab("analysis"); }}
           />
         ) : tab === "tracking" ? (
           <SamTrackingView />
