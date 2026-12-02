@@ -8,11 +8,16 @@ export type SceneReference = { delta: XYZ; rotation: Matrix3 };
 export type SceneCamera = { slot: number; center_mm: XYZ; forward: XYZ; image_plane_mm: XYZ[] };
 type ScenePose = { delta: XYZ; center_mm: XYZ; rotation: Matrix3 | null; used_slots: number[]; t: number };
 type SceneTrailPoint = ChartPoint & { center?: XYZ | null };
-type CameraScene = { reference: SceneReference | null; pose: ScenePose | null; trail: ChartPoint[];
-  tracking_origin_mm: XYZ | null; cameras: SceneCamera[] };
-type SceneResponse = Omit<CameraScene, "cameras"> & { cameras?: SceneCamera[]; calibration_id: string | null;
-  trail_id: string | null; trail_from: number };
-const noCameras: SceneCamera[] = [];
+type SceneResponse = { reference: SceneReference | null; pose: ScenePose | null; trail: ChartPoint[];
+  tracking_origin_mm: XYZ | null; cameras?: SceneCamera[]; calibration_id: string | null;
+  trail_id: string | null; trail_from: number; scene_time_s?: number };
+export const noCameras: SceneCamera[] = [];
+export const noSlots: number[] = [];
+const sceneHoldSeconds = .35;
+
+export function recentSceneSample<T extends {t: number}>(sample: T | undefined | null, time: number): T | null {
+  return sample && time < sample.t + sceneHoldSeconds ? sample : null;
+}
 const origin: XYZ = [0, 0, 0];
 const identity: Matrix3 = [[1,0,0], [0,1,0], [0,0,1]];
 const initialView = { yaw: 0, pitch: 0, zoom: 1 };
@@ -52,7 +57,7 @@ type SceneProps = {
   delta: XYZ | null; rotation: Matrix3 | null; reference: SceneReference | null;
   center: XYZ | null; trackingOrigin: XYZ | null; cameras: SceneCamera[]; usedSlots?: number[] | null;
   trail: SceneTrailPoint[]; until: number; normalized?: boolean; positionOnlyArchive?: boolean;
-  archived?: boolean;
+  archived?: boolean; heldPosition?: boolean; heldRotation?: boolean;
 };
 
 // CAM 01 positions and displacements have different origins, even when their axes agree.
@@ -62,7 +67,8 @@ function scenePosition(delta: XYZ | null, center: XYZ | null | undefined, wide: 
 }
 
 export const PoseScene = memo(function PoseScene({ delta, center, rotation, reference, trail, until,
-    cameras, trackingOrigin, usedSlots, normalized = false, positionOnlyArchive = false, archived = false }: SceneProps) {
+    cameras, trackingOrigin, usedSlots, normalized = false, positionOnlyArchive = false, archived = false,
+    heldPosition = false, heldRotation = false }: SceneProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const drag = useRef<{id: number; x: number; y: number} | null>(null);
   const [view, setView] = useState(initialView);
@@ -164,7 +170,7 @@ export const PoseScene = memo(function PoseScene({ delta, center, rotation, refe
       if (!previous || row.t-previous.t > .35) g.moveTo(...p); else g.lineTo(...p);
       previous = row;
     }
-    if (centerPoint && previous && until > previous.t && until-previous.t <= .35) {
+    if (centerPoint && !heldPosition && previous && until > previous.t && until-previous.t <= .35) {
       g.lineTo(...project(centerPoint));
     }
     g.strokeStyle="#ebbc70"; g.lineWidth=2; g.stroke();
@@ -199,12 +205,13 @@ export const PoseScene = memo(function PoseScene({ delta, center, rotation, refe
     if (wide) {
       for (const cam of cameras) {
         const base = project(cam.center_mm), plane = cam.image_plane_mm.map(project);
-        const color = usedSlots?.includes(cam.slot) ? "#76e4cf" : "#a4b9d6";
+        const color = "#a4b9d6";
         for (let i=0; i<plane.length; i++) {
           line(base,plane[i],color,1); line(plane[i],plane[(i+1)%plane.length],color,1.4);
         }
         const tip = project(plus(cam.center_mm,cam.forward,145));
-        line(base,tip,color,1.8); marker(tip,2,color); marker(base,3.4,color);
+        line(base,tip,color,1.8); marker(tip,2,color);
+        marker(base,3.4,usedSlots?.includes(cam.slot) ? "#76e4cf" : color);
         const labelRight = base[0] >= tip[0];
         const labelX=base[0]+(labelRight ? 7 : -7), labelY=base[1]+(base[1] > tip[1] ? 12 : -5);
         g.font="600 11px system-ui"; g.textAlign=labelRight ? "left" : "right"; g.textBaseline="bottom";
@@ -230,10 +237,13 @@ export const PoseScene = memo(function PoseScene({ delta, center, rotation, refe
     triad(p,bodyRotation,62,false);
     marker(project(p),2.5,"#e8f5f4");
   }, [size, view.zoom, extent, spacing, frame, centerPoint, bodyRotation, reference, ghost, trail, until,
-    wide, offset, cameras, usedSlots]);
+    wide, offset, cameras, usedSlots, heldPosition]);
 
   const state = !centerPoint ? (wide && delta ? "상자 절대 위치 기록 없음" : "위치·회전 미측정")
-    : wide && rotation && normalized ? "중심 측정 · 시작 방향 기록 없음" : !bodyRotation ? "중심만 측정" : "위치·회전 측정";
+    : heldPosition ? (bodyRotation ? "직전 자세 유지" : "직전 중심 유지")
+    : bodyRotation && heldRotation ? "중심 측정 · 직전 방향 유지"
+    : wide && rotation && normalized ? "중심 측정 · 시작 방향 기록 없음"
+    : positionOnlyArchive ? "CAM 01 회전 기록 없음" : !bodyRotation ? "중심만 측정" : "위치·회전 측정";
   return <div className="pose-scene" aria-label="CAM 01 기준 3D 자세">
     <div className="pose-viewport">
       <canvas ref={canvas} tabIndex={0} role="img" aria-label={`${wide ? "보정 카메라 "+cameras.length+"대와 상자" : "상자"} 3D 자세 · ${state}. 드래그 또는 방향키로 시점 회전, 휠로 확대`}
@@ -260,11 +270,11 @@ export const PoseScene = memo(function PoseScene({ delta, center, rotation, refe
         {(["rig","box"] as const).map(scope => <button key={scope} aria-pressed={focus===scope}
           onClick={() => {setFocus(scope); setView(initialView);}}>{scope==="rig" ? "전체 배치" : "상자 확대"}</button>)}</div>}
       {ghost && <span className="pose-key"><i className="reference"/>{normalized ? "시작 방향 정규화" : "기준 자세"}</span>}
-      <span className="pose-key"><i className={bodyRotation ? "current" : "center"}/>{bodyRotation ? "현재 자세" : "현재 중심"}</span>
+      <span className="pose-key"><i className={bodyRotation ? "current" : "center"}/>{bodyRotation ? "상자 자세" : "상자 중심"}</span>
       <span className="pose-key"><i className="trail"/>중심 궤적</span>
-      {wide && !!usedSlots?.length && <span className="pose-key"><i className="camera"/>
-        측정 CAM {usedSlots.map(s => String(s).padStart(2,"0")).join(" · ")}</span>}
-      <strong>{positionOnlyArchive ? "CAM 01 회전 기록 없음" : state}</strong>
+      {wide && usedSlots != null && <span className="pose-key pose-camera-slots"><i className="camera"/>
+        측정 CAM {usedSlots.map(s => String(s).padStart(2,"0")).join(" · ") || "—"}</span>}
+      <strong>{state}</strong>
     </div>
     {cameras.length > 0 ? <details className="pose-coordinates"><summary>보정 카메라 좌표 · mm</summary>
       <table aria-label="CAM 01 기준 보정 카메라 위치"><thead><tr><th>카메라</th><th>X</th><th>Y</th><th>Z</th>
@@ -277,33 +287,58 @@ export const PoseScene = memo(function PoseScene({ delta, center, rotation, refe
 });
 
 export function LivePoseScene({tracking}: {tracking: boolean}) {
-  const [scene, setScene] = useState<CameraScene>({reference:null, pose:null, trail:[], tracking_origin_mm:null, cameras:noCameras});
+  const [scene, setScene] = useState<SceneProps>({reference:null, delta:null, center:null, rotation:null,
+    trackingOrigin:null, trail:[], until:Infinity, cameras:noCameras, usedSlots:noSlots});
   useEffect(() => {
     let active=true, timer: number, expiry: number;
     let trailId: string | null = null, trail: ChartPoint[] = [];
     let calibrationId: string | null = null, cameras: SceneCamera[] = noCameras;
-    const clearPose = () => setScene(s => s.pose ? {...s,pose:null} : s);
+    let position: ScenePose | null = null, oriented: ScenePose | null = null;
+    let localOrigin = 0;
+    setScene(s => ({...s, delta:null, center:null, rotation:null, heldPosition:false, heldRotation:false, usedSlots:noSlots}));
     const poll = async () => {
       try {
         const sample = await rpc<SceneResponse>("stereo.scene",
           {trail_id: trailId, trail_cursor: trail.length, known_calibration: calibrationId});
         if (!active) return;
         window.clearTimeout(expiry);
+        if (sample.trail_id !== trailId || sample.calibration_id !== calibrationId) {
+          position = null;
+          oriented = null;
+        }
         if (sample.trail_id !== trailId || sample.trail_from === 0) trail = sample.trail;
         else if (sample.trail.length) trail = trail.concat(sample.trail);
         trailId = sample.trail_id;
         if (sample.cameras) cameras = sample.cameras;
         calibrationId = sample.calibration_id;
-        setScene({reference:sample.reference, pose:sample.pose, tracking_origin_mm:sample.tracking_origin_mm, trail, cameras});
-        if (sample.pose) expiry=window.setTimeout(clearPose,350);
-      } catch { if (active) clearPose(); }
+        const receivedAt = performance.now();
+        if (sample.pose) {
+          if (sample.pose.t !== position?.t) localOrigin = receivedAt - sample.pose.t * 1000;
+          position = sample.pose;
+          if (sample.pose.rotation) oriented = sample.pose;
+        }
+        // Older servers omit the scene clock. Anchor their sample times only on new measurements.
+        const sceneTime = sample.scene_time_s ?? (receivedAt - localOrigin) / 1000;
+        function display() {
+          const now = sceneTime + (performance.now() - receivedAt) / 1000;
+          const p = recentSceneSample(position, now);
+          const r = recentSceneSample(oriented, now);
+          const measured = recentSceneSample(sample.pose, now);
+          setScene({delta:p?.delta ?? null, center:p?.center_mm ?? null, rotation:r?.rotation ?? null,
+            heldPosition:!!p && !measured, heldRotation:!!r && !measured?.rotation,
+            usedSlots:measured?.used_slots ?? noSlots, reference:sample.reference,
+            trackingOrigin:sample.tracking_origin_mm, trail, until:measured?.t ?? Infinity, cameras});
+          if (p) {
+            const nextExpiry = Math.min(p.t, r?.t ?? Infinity) + sceneHoldSeconds;
+            expiry = window.setTimeout(display, Math.ceil((nextExpiry - now) * 1000));
+          }
+        }
+        display();
+      } catch { /* The last successful response already scheduled its expiry. */ }
       if (active) timer=window.setTimeout(poll, !tracking ? 1200 : document.hidden ? 500 : 40);
     };
     void poll();
     return () => { active=false; window.clearTimeout(timer); window.clearTimeout(expiry); };
   }, [tracking]);
-  return <PoseScene delta={scene.pose?.delta ?? null} rotation={scene.pose?.rotation ?? null}
-    center={scene.pose?.center_mm ?? null} cameras={scene.cameras} usedSlots={scene.pose?.used_slots}
-    trackingOrigin={scene.tracking_origin_mm}
-    reference={scene.reference} trail={scene.trail} until={scene.pose?.t ?? Infinity}/>;
+  return <PoseScene {...scene}/>;
 }

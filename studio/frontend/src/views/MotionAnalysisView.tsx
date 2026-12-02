@@ -3,7 +3,7 @@ import { Activity, Camera, Check, ChevronLeft, ChevronRight, Copy, Download,
   Film, Focus, Pause, Play, RefreshCw, Video } from "lucide-react";
 import { API_BASE, rpc } from "../api";
 import { axes, AxisLegend, ChartPoint, colors, MotionChart, Quantity, timeLabel, XYZ } from "./MotionChart";
-import { PoseScene, recordedOrientation, type SceneCamera, type SceneReference } from "./PoseScene";
+import { noCameras, noSlots, PoseScene, recentSceneSample, recordedOrientation, type SceneCamera, type SceneReference } from "./PoseScene";
 
 type Take = { id: string; name: string; variant: string; created_at: string; duration: number };
 type Sample = ChartPoint & { frame1: number | null; frame2: number | null; frame3?: number | null; center: XYZ | null; used_slots?: number[] | null;
@@ -14,6 +14,7 @@ type Data = { rows: Sample[]; cameras: boolean[]; camera_times?: (number[] | nul
 const errorText = (err: unknown) => err instanceof Error ? err.message : String(err);
 // tools.motion_replay exports at 24 Hz and renders the last frame at the take's end.
 const replayFps = 24;
+const readoutHz = 5;
 const takeLabel = (take: Take) => (take.created_at ? take.created_at.slice(0, 19).replace("T", " ") : take.name)
   + (take.variant ? " · " + take.variant : "");
 
@@ -26,6 +27,21 @@ function sampleIndex(rows: Sample[] | number[], t: number) {
   }
   return lo - 1;
 }
+
+function recentReading(rows: Sample[], index: number, t: number, field: "center" | "delta" | "rotation" | "heading" | "segment") {
+  let segmentId = rows[index]?.segment_id;
+  for (let i = index; i >= 0 && recentSceneSample(rows[i], t); i--) {
+    const sample = rows[i];
+    if (field === "segment" && sample.segment_id != null) {
+      segmentId ??= sample.segment_id;
+      if (sample.segment_id !== segmentId) break;
+    }
+    if (sample[field] != null) return sample;
+  }
+}
+
+const framesOf = (row: Sample | undefined, count: number) => count === 3
+  ? [row?.frame1, row?.frame2, row?.frame3] : [row?.frame1, row?.frame2];
 
 function SourceFrame({ url, slot, index }: { url: string; slot: number; index: number | null }) {
   const screen = useRef<HTMLDivElement>(null);
@@ -79,8 +95,11 @@ function MeasurementPlayer({ take, data }: { take: Take; data: Data }) {
   const [segmentBusy, setSegmentBusy] = useState(false);
   const hasSegment = React.useMemo(() => data.rotation_frame_slot === 1 && data.rows.some(r => r.segment != null), [data]);
   const [replay, setReplay] = useState(data.replay);
-  const firstPosition = React.useMemo(() => data.rows.find(r => r.delta || r.center), [data.rows]);
-  const firstPose = React.useMemo(() => data.rows.find(r => (r.delta || r.center) && r.measured_rpy), [data.rows]);
+  const positions = React.useMemo(() => data.rows.filter(r => r.delta || r.center), [data.rows]);
+  const poses = React.useMemo(() => positions.filter(r => r.measured_rpy), [positions]);
+  const firstPosition = positions[0], firstPose = poses[0];
+  const hasSlots = React.useMemo(() => data.rows.some(r => r.used_slots != null), [data.rows]);
+  const hasSource = React.useMemo(() => data.rows.some(r => r.source != null), [data.rows]);
   const hasScene = firstPosition != null || !!data.scene_cameras?.length;
   const [mode, setMode] = useState<"pose" | "replay" | "raw">(hasScene ? "pose"
     : !data.cameras.some(Boolean) && data.replay.phase === "ready" ? "replay" : "raw");
@@ -95,19 +114,33 @@ function MeasurementPlayer({ take, data }: { take: Take; data: Data }) {
   const [requesting, setRequesting] = useState(false);
   const video = useRef<HTMLVideoElement>(null);
   const current = useRef(t);
+  const playbackStart = useRef(t);
   const end = Math.max(take.duration, rows.at(-1)?.t ?? 0);
   const url = API_BASE + "/api/motion/" + take.id;
   const index = sampleIndex(rows, t);
   const row = rows[index] && t - rows[index].t <= .35 ? rows[index] : undefined;
-  const rotation = React.useMemo(() => recordedOrientation(row?.measured_rpy ?? null, data.scene_reference),
-    [row, data.scene_reference]);
-  const xyz = row?.[basis];
+  // Look up each component on the playhead clock so reverse seeks never inherit a future pose.
+  const position = recentSceneSample(positions[sampleIndex(positions, t)], t);
+  const pose = recentSceneSample(poses[sampleIndex(poses, t)], t);
+  const rotation = React.useMemo(() => recordedOrientation(pose?.measured_rpy ?? null, data.scene_reference),
+    [pose, data.scene_reference]);
+  const readoutTime = playing
+    ? playbackStart.current + Math.floor(Math.max(0, t - playbackStart.current) * readoutHz) / readoutHz : t;
+  const readoutIndex = playing ? sampleIndex(rows, readoutTime) : index;
+  const readoutRow = recentSceneSample(rows[readoutIndex], readoutTime);
+  const coords = recentReading(rows, readoutIndex, readoutTime, basis);
+  const heading = recentReading(rows, readoutIndex, readoutTime, "heading");
+  const angles = recentReading(rows, readoutIndex, readoutTime, "rotation");
+  const segment = hasSegment ? recentReading(rows, readoutIndex, readoutTime, "segment") : undefined;
+  const xyz = coords?.[basis];
+  const metadata = coords ?? readoutRow;
+  const readoutFrames = framesOf(metadata, data.cameras.length);
   const hasCenter = React.useMemo(() => rows.some(row => row.center !== null), [rows]);
   async function startSegment() {
-    if (!row?.rotation || segmentBusy) return;
-    stop(); setSegmentBusy(true); setError("");
+    if (!readoutRow?.rotation || segmentBusy) return;
+    seek(readoutRow.t); setSegmentBusy(true); setError("");
     try {
-      const updated = await rpc<Data>("motion.samples", { id: take.id, segment_start: row.t });
+      const updated = await rpc<Data>("motion.samples", { id: take.id, segment_start: readoutRow.t });
       setRows(updated.rows); setGraph("segment");
     } catch (err) { setError(errorText(err)); }
     finally { setSegmentBusy(false); }
@@ -159,6 +192,7 @@ function MeasurementPlayer({ take, data }: { take: Take; data: Data }) {
     if (mode === "replay" && video.current) {
       try { await video.current.play(); } catch (err) { setError(errorText(err)); return; }
     }
+    playbackStart.current = current.current;
     setPlaying(true);
   }
   useEffect(() => {
@@ -200,17 +234,16 @@ function MeasurementPlayer({ take, data }: { take: Take; data: Data }) {
     finally { setRequesting(false); }
   }
   async function copy() {
-    if (!xyz || !row) return;
+    if (!xyz || !coords) return;
     const prefix = basis === "center" ? "center" : "delta";
-    const frames = data.cameras.length === 3 ? [row.frame1, row.frame2, row.frame3] : [row.frame1, row.frame2];
-    const header = ["time_s", ...frames.map((_,i) => `camera${i+1}_frame`), ...axes.map(a => prefix + "_" + a.toLowerCase() + "_mm")];
+    const header = ["time_s", ...readoutFrames.map((_,i) => `camera${i+1}_frame`), ...axes.map(a => prefix + "_" + a.toLowerCase() + "_mm")];
     try {
       await navigator.clipboard.writeText(header.join("\t") + "\n"
-        + [row.t, ...frames, ...xyz].join("\t"));
+        + [coords.t, ...readoutFrames, ...xyz].join("\t"));
       setNotice("열 이름과 좌표를 복사했습니다.");
     } catch { setError("클립보드에 접근할 수 없습니다. 전체 CSV에서 선택한 프레임을 확인하세요."); }
   }
-  const frames = data.cameras.length === 3 ? [row?.frame1, row?.frame2, row?.frame3] : [row?.frame1, row?.frame2];
+  const frames = framesOf(row, data.cameras.length);
   const raw = frames.map((matched, slot) => {
     const times = data.camera_times?.[slot];
     if (!times) return matched;
@@ -229,9 +262,10 @@ function MeasurementPlayer({ take, data }: { take: Take; data: Data }) {
             <button aria-pressed={mode === "replay"} disabled={replay.phase !== "ready"}
               onClick={() => { stop(); setMode("replay"); }}>분석 영상</button>
           </div></header>
-        {mode === "pose" ? <PoseScene delta={row?.delta ?? null} rotation={rotation} reference={data.scene_reference ?? null}
-          center={row?.center ?? null} trackingOrigin={data.tracking_origin_mm ?? null}
-          cameras={data.scene_cameras ?? []} usedSlots={row?.used_slots} archived
+        {mode === "pose" ? <PoseScene delta={position?.delta ?? null} rotation={rotation} reference={data.scene_reference ?? null}
+          center={position?.center ?? null} trackingOrigin={data.tracking_origin_mm ?? null}
+          cameras={data.scene_cameras ?? noCameras} usedSlots={row?.used_slots ?? (hasSlots ? noSlots : null)} archived
+          heldPosition={!!position && !(row?.delta || row?.center)} heldRotation={!!pose && !row?.measured_rpy}
           normalized={!!firstPose && !data.scene_reference}
           positionOnlyArchive={!firstPose} trail={data.rows} until={rows[index]?.t ?? -Infinity}/>
           : mode === "replay" ? <video ref={video} className="replay-screen" playsInline preload="auto"
@@ -259,7 +293,7 @@ function MeasurementPlayer({ take, data }: { take: Take; data: Data }) {
       </section>
       <section className="motion-card readout-card">
         <header className="motion-head"><h2><Focus/>선택 시점 좌표</h2><span className={"measure-state " + (xyz ? "valid" : "")}>
-          {xyz ? "측정됨" : "미측정"}</span></header>
+          {coords ? coords === readoutRow ? "측정됨" : "직전 좌표" : "미측정"}</span></header>
         <div className="coordinate-body">
           <label className="basis-select">좌표 기준<select aria-label="좌표 기준" value={basis}
             onChange={e => { setBasis(e.target.value as typeof basis); setNotice(""); }}>
@@ -269,22 +303,22 @@ function MeasurementPlayer({ take, data }: { take: Take; data: Data }) {
           <div className="axis-values">{axes.map((axis, i) => <div key={axis}>
             <b style={{ color: colors[i] }}>{basis === "delta" ? "Δ" : ""}{axis}</b>
             <strong>{xyz ? xyz[i].toFixed(2) : "—"}</strong><small>mm</small></div>)}</div>
-          <div className="sample-stamp"><span>측정 시각</span><b>{row ? timeLabel(row.t) : "—"}</b></div>
-          {row?.source && <div className="sample-stamp"><span>측정 방식</span><b>{{ primary: "기본 추정", assist: "보조 융합", position_only: "위치만" }[row.source]}
-            {row.output_age_ms != null && ` · 출력까지 ${row.output_age_ms.toFixed(0)} ms`}</b></div>}
-          {!!row?.used_slots?.length && <div className="sample-stamp"><span>측정 카메라</span><b>CAM {row.used_slots.map(s => String(s).padStart(2,"0")).join(" · ")}</b></div>}
-          <div className="sample-stamp"><span>책상 위 회전</span><b>{row?.heading == null ? "—" : row.heading.toFixed(1)+"°"}</b></div>
+          <div className="sample-stamp"><span>좌표 측정 시각</span><b>{coords ? timeLabel(coords.t) : "—"}</b></div>
+          {hasSource && <div className="sample-stamp"><span>측정 방식</span><b>{metadata?.source ? { primary: "기본 추정", assist: "보조 융합", position_only: "위치만" }[metadata.source] : "—"}
+            {metadata?.output_age_ms != null && ` · 출력까지 ${metadata.output_age_ms.toFixed(0)} ms`}</b></div>}
+          {hasSlots && <div className="sample-stamp"><span>측정 카메라</span><b>{metadata?.used_slots?.length ? "CAM "+metadata.used_slots.map(s => String(s).padStart(2,"0")).join(" · ") : "—"}</b></div>}
+          <div className="sample-stamp"><span>책상 위 회전{heading && heading !== readoutRow && " · 직전값"}</span><b>{heading ? heading.heading.toFixed(1)+"°" : "—"}</b></div>
           {hasSegment && <>
-            <div className="sample-stamp"><span>구간 회전벡터 · CAM 01 X/Y/Z</span><b>{row?.segment?.map(v => v.toFixed(1)+"°").join(" / ") ?? "—"}</b></div>
-            <button className="coordinate-copy" disabled={segmentBusy || !row?.rotation} onClick={() => void startSegment()}>이 시점에서 구간 시작</button>
+            <div className="sample-stamp angle-reading"><span>구간 회전벡터 · CAM 01 X/Y/Z{segment && segment !== readoutRow && " · 직전값"}</span><b>{segment?.segment?.map(v => v.toFixed(1)+"°").join(" / ") ?? "—"}</b></div>
+            <button className="coordinate-copy" disabled={segmentBusy || !readoutRow?.rotation} onClick={() => void startSegment()}>이 시점에서 구간 시작</button>
           </>}
-          <button className="coordinate-copy" disabled={!xyz} onClick={() => void copy()}><Copy/>선택 좌표 복사</button>
+          <button className="coordinate-copy" disabled={!xyz} onClick={() => void copy()}><Copy/>표시 좌표 복사</button>
           {notice && <small role="status"><Check size={13}/> {notice}</small>}
           <details className="result-details" onToggle={e => setDetails(e.currentTarget.open)}>
             <summary>측정 상세</summary>
             <p className="coordinate-note">CAM 01 기준으로 +X는 오른쪽, +Y는 아래, +Z는 카메라에서 멀어지는 방향입니다.</p>
-            <div className="sample-stamp"><span>카메라별 프레임</span><b>{frames.map(f => f ?? "—").join(" / ")}</b></div>
-            <div className="sample-stamp"><span>롤 / 피치 / 요 · {rotationBasis}</span><b>{row?.rotation?.map(a => a.toFixed(1)+"°").join(" / ") ?? "—"}</b></div>
+            <div className="sample-stamp"><span>카메라별 프레임</span><b>{readoutFrames.map(f => f ?? "—").join(" / ")}</b></div>
+            <div className="sample-stamp angle-reading"><span>롤 / 피치 / 요 · {rotationBasis}{angles && angles !== readoutRow && " · 직전값"}</span><b>{angles?.rotation?.map(a => a.toFixed(1)+"°").join(" / ") ?? "—"}</b></div>
             {details && mode === "replay" && <div className="source-inspect"><h3>같은 시점의 원본</h3>{rawFrames}</div>}
           </details>
         </div>

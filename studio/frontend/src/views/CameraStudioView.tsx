@@ -169,6 +169,7 @@ export function CameraStudioView({ defaultRecordingsDir, onAnalyze }: {
   const rec = status?.recording;
   const recording = Boolean(rec?.active);
   const stereo = status?.stereo;
+  const readings = stereo?.readings === undefined ? stereo?.pose : stereo.readings;
   const hasSegment = stereo?.segment_readout === true;
   const showSegment = hasSegment && rotationView === "segment";
   const tracking = stereo?.phase === "tracking";
@@ -234,17 +235,17 @@ export function CameraStudioView({ defaultRecordingsDir, onAnalyze }: {
     {rec?.motion_status && !recording && <div className="demo-saved"><span role="status">{rec.motion_status}</span>
       {rec.has_motion && <button className="demo-primary" onClick={() => onAnalyze(rec.folder_name)}>이 촬영의 결과 보기</button>}</div>}
     {tracking && <section className="demo-metrics" aria-label="실시간 위치 측정">
-      <div className="demo-position"><h2>상자 중심 위치 <small>CAM 01 광학 중심 · mm</small></h2>
+      <div className="demo-position"><h2>상자 중심 위치 <small>CAM 01 광학 중심 · mm{readings?.held_position && " · 직전값"}</small></h2>
         <div className="demo-axis-row">{axes.map((axis,i) => <div key={axis}>
-          <b style={{color: colors[i]}}>{axis}</b><strong>{stereo.pose?.center_mm[i]?.toFixed(1) ?? "—"}</strong></div>)}</div>
+          <b style={{color: colors[i]}}>{axis}</b><strong>{readings?.center_mm[i]?.toFixed(1) ?? "—"}</strong></div>)}</div>
         <small>+X 오른쪽 · +Y 아래 · +Z 카메라 앞쪽</small>
-        <h2>상자 회전 <small>{stereo.pose_frame_slot === 1 ? "CAM 01" : "기준 자세 대비"} · °</small></h2>
+        <h2>상자 회전 <small>{stereo.pose_frame_slot === 1 ? "CAM 01" : "기준 자세 대비"} · °{readings?.held_rotation && " · 직전값"}</small></h2>
         {hasSegment && <select aria-label="회전 표시 방식" value={rotationView} onChange={e => setRotationView(e.target.value)}>
           <option value="segment">구간 회전벡터</option><option value="euler">영점 대비 롤·피치·요</option>
         </select>}
         <div className="demo-axis-row">{(showSegment ? axes : ["롤","피치","요"]).map((a,i) => <div key={a}><b style={{color:colors[i]}}>{a}</b>
-          <strong>{(showSegment ? stereo.pose?.segment_deg : stereo.pose?.rotation_deg)?.[i]?.toFixed(1) ?? "—"}</strong></div>)}</div>
-        {showSegment && <button disabled={busy || !stereo.pose?.segment_deg} onClick={() => void act("stereo.segment_reference")}>현재 자세에서 구간 시작</button>}
+          <strong>{(showSegment ? readings?.segment_deg : readings?.rotation_deg)?.[i]?.toFixed(1) ?? "—"}</strong></div>)}</div>
+        {showSegment && <button disabled={busy || !stereo.pose?.segment_deg || !readings?.segment_deg} onClick={() => void act("stereo.segment_reference")}>현재 자세에서 구간 시작</button>}
       </div><LivePlots key={stereo.calibration_id} stereo={stereo} segment={showSegment}/></section>}
 
     <section className="demo-settings">
@@ -284,8 +285,9 @@ export function CameraStudioView({ defaultRecordingsDir, onAnalyze }: {
             {recording && <small>저장 {rec!.total_written} · 누락 {rec!.total_dropped} 프레임</small>}</div></fieldset>
         {stereo && !recording && ["needs_calibration","ready"].includes(stereo.phase) &&
           <button disabled={!ready || busy} onClick={() => void act("stereo.calibrate")}>{stereo.calibration_id ? "체커보드 다시 보정" : "세 카메라 보정 시작"}</button>}
-        {tracking && stereo.pose && <small>롤·피치·요 {stereo.pose.rotation_deg?.map(v => v.toFixed(1)).join(" / ") ?? "—"}° ·
-          책상 요 {stereo.pose.table_yaw_deg?.toFixed(1) ?? "—"}° · {stereo.pose.turns}바퀴 · 프레임 시차 {stereo.pose.skew_ms.toFixed(1)} ms</small>}
+        {tracking && <small>롤·피치·요 {readings?.rotation_deg?.map(v => v.toFixed(1)).join(" / ") ?? "—"}° ·
+          책상 요 {readings?.table_yaw_deg?.toFixed(1) ?? "—"}°{readings?.held_rotation && " (직전값)"} · {readings?.turns ?? "—"}바퀴 ·
+          프레임 시차 {readings?.skew_ms.toFixed(1) ?? "—"} ms{readings?.held_position && " (직전값)"}</small>}
         {tracking && stereo.assist_supported && <small>기본 회전 {stereo.primary_count}회 · 보조 {stereo.assist_enabled
           ? `채택 ${stereo.assist_count}회 / 후보 ${stereo.assist_status?.candidates ?? 0}회 · 축·중심 일치 ${stereo.assist_status?.agreements ?? 0}회`
           : "꺼짐"}{stereo.assist_status?.error && ` · 보조 처리 오류: ${stereo.assist_status.error}`}</small>}

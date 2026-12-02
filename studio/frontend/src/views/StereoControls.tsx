@@ -24,6 +24,17 @@ const calibrationStages: Record<string, string> = {
 // Older Studio servers expose solve_pair failures only in the transient status message.
 const legacySolveFailure = /^(?:CAM \d+·\d+ · )?(?:독립 검증 오차 |독립 검사용 보드 자세를 |공통 교점 방향을 |1번 영상의 판 자세를 |\d+번 기준으로 판을 화면 상하좌우와 |\d+번 내부 보정이 불안정|보정값이 불안정|두 카메라 사이 보정이 불안정)/;
 
+interface MeasurementReadings {
+  center_mm: number[];
+  rotation_deg: number[] | null;
+  segment_deg?: number[] | null;
+  table_yaw_deg: number | null;
+  turns: number;
+  skew_ms: number;
+  held_position?: boolean;
+  held_rotation?: boolean;
+}
+
 export interface StereoStatus {
   phase: string;
   message: string;
@@ -44,18 +55,13 @@ export interface StereoStatus {
   calibration_progress?: CalibrationProgress | null;
   history: ChartPoint[];
   slots: number[];
-  pose: {
+  readings?: MeasurementReadings | null;
+  pose: MeasurementReadings & {
     delta_mm: number[];
-    center_mm: number[];
-    rotation_deg: number[] | null;
-    segment_deg?: number[] | null;
     source?: "primary" | "assist" | "position_only";
     output_age_ms?: number;
-    table_yaw_deg: number | null;
-    turns: number;
     used_slots?: number[];
     frame: number;
-    skew_ms: number;
   } | null;
 }
 

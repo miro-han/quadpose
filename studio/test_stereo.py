@@ -153,6 +153,7 @@ class StudioStereoTests(unittest.TestCase):
             self.assertEqual(session.status()['pose_frame_slot'], 1)
             with patch('studio.stereo.time.perf_counter_ns', return_value=stamp+100_000_000):
                 scene = session.scene()
+                self.assertAlmostEqual(scene['scene_time_s'] - scene['pose']['t'], .1)
                 np.testing.assert_allclose(scene['pose']['rotation'], scene['reference']['rotation'])
                 np.testing.assert_allclose(scene['reference']['rotation'], truth.rotation, atol=.08)
                 np.testing.assert_allclose(scene['pose']['delta'], [0.,0.,0.])
@@ -347,6 +348,20 @@ class StudioStereoTests(unittest.TestCase):
             deliver()
             self.wait_for(lambda: observed('position_only'))
             self.assertIsNone(session.scene()['pose']['rotation'])
+            with session.lock:
+                position_stamp = session.last_measurement_stamp
+                with patch('studio.stereo.time.perf_counter_ns', return_value=position_stamp):
+                    readings = session.status()['readings']
+                    self.assertFalse(readings['held_position'])
+                    self.assertTrue(readings['held_rotation'])
+                    self.assertEqual(readings['rotation_deg'], [0., 0., 0.])
+                    session.mark_gap(position_stamp + 1)
+                    self.assertIsNone(session.status()['pose'])
+                    self.assertTrue(session.status()['readings']['held_position'])
+                with patch('studio.stereo.time.perf_counter_ns', return_value=stamp+350_000_000):
+                    self.assertIsNone(session.status()['readings']['rotation_deg'])
+                with patch('studio.stereo.time.perf_counter_ns', return_value=position_stamp+350_000_000):
+                    self.assertIsNone(session.status()['readings'])
             mode = 'primary'
             deliver()
             self.wait_for(lambda: observed('primary'))

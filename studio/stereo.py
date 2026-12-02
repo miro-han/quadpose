@@ -31,6 +31,7 @@ from studio.scene_geometry import camera_layout
 
 MAX_TRAINING_SETS = 24
 CALIBRATION_CHECK_HZ = 5
+DISPLAY_HOLD_NS = 350_000_000
 
 
 class StereoSession:
@@ -50,6 +51,7 @@ class StereoSession:
         self.phase = 'waiting'
         self.message = '카메라 영상 수신을 기다립니다.'
         self.pose = None
+        self.last_position_reading = self.last_rotation_reading = None
         self.scene_reference = None
         self.scene_cameras = []
         self.scene_trail = []
@@ -99,6 +101,7 @@ class StereoSession:
             self.segment_id = 0
             self.epoch += 1
             self.tracker = self.frozen = self.pose = None
+            self.last_position_reading = self.last_rotation_reading = None
             self.scene_reference = None
             self.scene_cameras = camera_layout(self.rig)
             self.scene_trail.clear()
@@ -116,6 +119,22 @@ class StereoSession:
             elif self.meta:
                 self.phase, self.message = 'needs_calibration', '3차원 측정을 위해 현재 카메라 배치를 보정하세요.'
 
+    def _display_readings(self):
+        position = self.last_position_reading
+        if self.phase != 'tracking' or position is None:
+            return None
+        cutoff = (time.perf_counter_ns() - self.first_stamp - DISPLAY_HOLD_NS) / 1e9
+        if position['time_s'] <= cutoff:
+            return None
+        rotation = self.last_rotation_reading
+        if rotation is not None and rotation['time_s'] <= cutoff:
+            rotation = None
+        return dict(center_mm=position['center_mm'], turns=position['turns'], skew_ms=position['skew_ms'],
+                    rotation_deg=rotation['rotation_deg'] if rotation else None,
+                    segment_deg=rotation['segment_deg'] if rotation else None,
+                    table_yaw_deg=rotation['table_yaw_deg'] if rotation else None,
+                    held_position=self.pose is None, held_rotation=rotation is not None and rotation is not self.pose)
+
     def status(self):
         with self.lock:
             return dict(phase=self.phase, message=self.message, samples=len(self.samples),
@@ -129,20 +148,22 @@ class StereoSession:
                         tracking_method='current_frame' if isinstance(self.tracker, FrameMotion) else None,
                         needs_rotation_reference=bool(getattr(self.tracker, 'needs_rotation_reference', False)),
                         calibration_progress=self.calibration_progress,
-                        slots=list(self.workers), pose=self.pose, history=list(self.history))
+                        slots=list(self.workers), pose=self.pose, readings=self._display_readings(), history=list(self.history))
 
     def scene(self, trail_id=None, trail_cursor=0, known_calibration=None):
         """Small live payload for the 3D viewer, on the measurement clock."""
         with self.lock:
             pose = self.pose
+            now = time.perf_counter_ns()
             fresh = (self.phase == 'tracking' and pose is not None and
-                     time.perf_counter_ns()-self.last_measurement_stamp <= 350_000_000)
+                     now-self.last_measurement_stamp <= DISPLAY_HOLD_NS)
             session_id = str(self.first_stamp) if self.first_stamp is not None else None
             start = trail_cursor if (trail_id == session_id and isinstance(trail_cursor, int)
                                      and 0 <= trail_cursor <= len(self.scene_trail)) else 0
             calibration_id = (self.rig or {}).get('calibration_id') if self.phase != 'calibrating' else None
             origin = getattr(self.tracker, 'origin', None)
             result = dict(reference=self.scene_reference, trail_id=session_id, trail_from=start,
+                          scene_time_s=(now-self.first_stamp)/1e9 if self.first_stamp is not None else 0.,
                           trail=self.scene_trail[start:], calibration_id=calibration_id,
                           tracking_origin_mm=(origin.translation*1000).tolist() if origin is not None else None,
                           pose=dict(t=pose['time_s'], delta=pose['delta_mm'], center_mm=pose['center_mm'],
@@ -283,6 +304,7 @@ class StereoSession:
             self.segment_origin = None
             self.segment_id += 1
             self.pose = None
+            self.last_position_reading = self.last_rotation_reading = None
             self.counter = TurnCounter()
 
     def start_rotation_segment(self):
@@ -355,6 +377,9 @@ class StereoSession:
                          turns=self.counter.completed, frame=views[first].data[1], frame_slot=first,
                          used_slots=sorted(views),
                          skew_ms=(max(v.data[2] for v in views.values()) - min(v.data[2] for v in views.values()))/1e6)
+        self.last_position_reading = self.pose
+        if angles is not None:
+            self.last_rotation_reading = self.pose
         if self.history and self.history[-1]['delta'] is None and self.history[-1]['t'] >= seconds:
             self.history.pop()
         self.history.append(dict(t=seconds, delta=self.pose['delta_mm'], rotation=self.pose['rotation_deg'], source=source,
