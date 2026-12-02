@@ -375,7 +375,8 @@ class StereoSession:
                                 frames = [candidate[s].data[0] if s in candidate else None for s in self.workers]
                                 stamps = {s:v.data[2] for s,v in candidate.items()}
                                 try:
-                                    result = tracker.measure(frames, stamps)
+                                    history = {s:self.workers[s].recent_frames() for s in candidate}
+                                    result = tracker.measure(frames, stamps, history=history)
                                 except TrackingGap:
                                     if index+1 == len(choices):
                                         raise

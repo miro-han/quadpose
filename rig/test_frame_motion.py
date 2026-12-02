@@ -6,7 +6,8 @@ import numpy as np
 
 from pose.fusion import EDGES, Pose, visible
 from rig.box_motion import TrackingGap
-from rig.frame_motion import FrameMotion
+from rig.frame_detector import FrameDetector, SCALE, protrudes_into_background
+from rig.frame_motion import FrameMotion, SYMMETRIES
 
 
 class FrameMotionTests(unittest.TestCase):
@@ -58,6 +59,64 @@ class FrameMotionTests(unittest.TestCase):
         self.assertIsNotNone(angles)
         self.assertGreater(np.linalg.norm(angles), 1)
         self.assertLess(np.linalg.norm(angles), 8)
+
+    def test_coloured_occluder_touching_black_box_keeps_its_outline(self):
+        image = np.full((400,500,3), 215, np.uint8)
+        cv2.rectangle(image, (180,120), (280,220), (22,22,22), -1)
+        cv2.rectangle(image, (198,65), (245,120), (16,22,47), -1)
+        _, _, _, contours = FrameDetector.prepare(image)
+        _, hull, _ = min(contours, key=lambda c: np.linalg.norm(c[0]-[230,170]))
+        np.testing.assert_allclose(cv2.boundingRect(hull), [180,120,101,101], atol=3)
+
+    def test_background_connected_to_exterior_vetoes_a_protruding_fit(self):
+        gray = np.full((220,260), 180, np.uint8)
+        gray[40:141,60:161] = 20
+        # A bright label entirely inside the target is not exterior background.
+        gray[75:115,85:125] = 190
+        outline = np.float32([[60,40],[160,40],[160,140],[60,140]])
+        sensor = (outline+.5)/SCALE-.5
+        self.assertFalse(protrudes_into_background(gray, sensor))
+        self.assertTrue(protrudes_into_background(gray, sensor+[28/SCALE,0]))
+
+    def test_one_view_can_label_only_a_recent_small_uncontested_rotation(self):
+        pose = Pose(self.rotation, self.center)
+        identity = next(i for i,(s,_) in enumerate(SYMMETRIES) if np.allclose(s,np.eye(3)))
+        vote = np.full(8, 55.)
+        vote[identity] = 1
+        self.motion.last_label = pose.rotation, 1_000_000_000
+        self.assertIsNotNone(self.motion.match_orientation(pose, [vote], 1_100_000_000))
+        self.assertIsNone(self.motion.match_orientation(pose, [vote], 1_400_000_000))
+        self.assertIsNone(self.motion.match_orientation(pose, [vote,np.roll(vote,1)], 1_100_000_000))
+        turned = Pose(self.rotation @ cv2.Rodrigues(np.float64([0,.7,0]))[0], self.center)
+        self.assertIsNone(self.motion.match_orientation(turned, [vote], 1_100_000_000))
+
+    def test_stationary_pixels_reject_a_false_two_view_pose(self):
+        frames = self.render(self.center, self.rotation)
+        self.motion.measure(frames, 1_000_000_000)
+        wrong = Pose(self.rotation, self.center + [.035, .025, -.02])
+        detector = self.motion.pairs[0,2]
+        def wrong_fit(frames, prepared, **kwargs):
+            overlays = [(np.zeros((4,2,2)),np.ones(4,bool))] * 2
+            return wrong, overlays, [v[1] for v in prepared], 'edges'
+        with patch.object(detector, 'detect', side_effect=wrong_fit), self.assertRaises(TrackingGap):
+            self.motion.measure([frames[0],None,frames[2]], 1_065_000_000)
+        _, delta, angles = self.motion.measure(frames, 1_100_000_000)
+        np.testing.assert_allclose(delta, 0, atol=1)
+        self.assertIsNotNone(angles)
+
+    def test_observed_pixels_bridge_a_gap_in_geometry_without_emitting_a_pose(self):
+        frames = self.render(self.center, self.rotation)
+        self.motion.measure(frames, 1_000_000_000)
+        moved = self.render(self.center+[.004,0,0], self.rotation)
+        history = {i:[(1_300_000_000,1,0,f), (1_600_000_000,2,0,f)]
+                   for i,f in enumerate(frames,1)}
+        with patch.object(self.motion, 'detect_views', side_effect=TrackingGap('hidden')):
+            with self.assertRaises(TrackingGap):
+                self.motion.measure(frames, 1_720_000_000, history=history)
+        with patch.object(self.motion, 'appearance_orientation', return_value=None):
+            _, delta, angles = self.motion.measure(moved, 1_830_000_000)
+        np.testing.assert_allclose(delta, [4,0,0], atol=3)
+        self.assertIsNotNone(angles)
 
     def test_solid_rotating_box_with_broken_internal_edges(self):
         def frames(r):

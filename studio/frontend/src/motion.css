@@ -185,11 +185,26 @@
 .demo-axis-row b { font: 600 13px ui-monospace,monospace; }
 .demo-axis-row strong { font-size: clamp(20px,2.5vw,36px); font-variant-numeric: tabular-nums; letter-spacing: -.05em; }
 .demo-plot header { justify-content: space-between; }
+.demo-plots { min-width: 0; display: grid; gap: 12px; }
+.demo-plot h3 { margin: 0; font-size: 14px; line-height: 1.4; }
+.demo-plot h3 small { font-weight: 500; font-size: 12px; color: var(--miro-muted); }
 .demo-position h2:not(:first-child) { margin-top: 16px; }
 .demo-position .demo-axis-row { margin-top: 5px; }
 .face-outline { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .face-outline polygon { fill: #39df9e26; stroke: #57efac; stroke-width: .004; }
 .demo-plot .motion-chart { padding: 6px 0 0; }
+@media (min-width: 850px) and (max-height: 800px) {
+  .is-tracking .motion-content { display: grid; grid-template-columns: minmax(0,1.25fr) minmax(0,1fr); column-gap: 24px; align-items: start;
+    grid-template-areas: "heading heading" "notice notice" "stage plots" "position plots" "saved plots" "settings settings"; }
+  .is-tracking .demo-heading { grid-area: heading; }
+  .is-tracking .motion-content > .studio-error-banner { grid-area: notice; }
+  .is-tracking .demo-stage { grid-area: stage; }
+  .is-tracking .demo-position { grid-area: position; margin-top: 12px; }
+  .is-tracking .demo-saved { grid-area: saved; }
+  .is-tracking .demo-settings { grid-area: settings; }
+  .is-tracking .demo-metrics { display: contents; }
+  .is-tracking .demo-plots { grid-area: plots; }
+}
 .demo-settings { margin-top: 14px; border-top: 1px solid var(--miro-line); }
 .demo-settings .demo-disclosure { padding: 12px 0; border: 0; color: var(--miro-muted); }
 .demo-disclosure[aria-expanded="true"] svg:last-child { transform: rotate(180deg); }

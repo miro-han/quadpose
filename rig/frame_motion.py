@@ -6,7 +6,7 @@ import cv2
 import numpy as np
 
 from pose.fusion import Pose, SIGNS, visible
-from rig.frame_detector import FrameDetector, SCALE
+from rig.frame_detector import FrameDetector, SCALE, protrudes_into_background
 from rig.box_motion import TrackingGap
 
 
@@ -25,6 +25,29 @@ def symmetries():
 
 SYMMETRIES = symmetries()
 MAX_FLOW_GAP_NS = 650_000_000
+MAX_UNVERIFIED_FLOW_NS = 1_200_000_000
+
+
+@dataclass
+class CornerTracks:
+    local: np.ndarray
+    points: np.ndarray
+    image: np.ndarray
+    stamp: int
+    measured: int
+
+    def advance(self, image, stamp):
+        if stamp == self.stamp:
+            return self
+        if not 0 < stamp-self.stamp <= MAX_FLOW_GAP_NS or stamp-self.measured > MAX_UNVERIFIED_FLOW_NS:
+            return None
+        points, ok, _ = cv2.calcOpticalFlowPyrLK(self.image, image, self.points, None)
+        back, returned, _ = cv2.calcOpticalFlowPyrLK(image, self.image, points, None)
+        good = ok.ravel().astype(bool) & returned.ravel().astype(bool)
+        good &= np.linalg.norm(back-self.points, axis=1) < 1.5
+        if good.sum() < 3 or cv2.contourArea(cv2.convexHull(points[good])) < 35:
+            return None
+        return CornerTracks(self.local[good], points[good], image, stamp, self.measured)
 
 
 @dataclass
@@ -40,6 +63,8 @@ class FrameMotion:
         self.pairs = {ids: FrameDetector(rig, ids) for ids in combinations(range(3), 2)} if 'third' in rig else {}
         self.used_slots = ()
         self.origin = self.last = self.rotation_origin = None
+        self.last_label = None
+        self.last_outline_stamp = None
         self.anchors = {}
         self.source = None
         self.needs_rotation_reference = False
@@ -50,12 +75,28 @@ class FrameMotion:
     def reset_rotation(self):
         self.anchors.clear()
         self.rotation_origin = None
+        self.last_label = None
         self.needs_rotation_reference = False
         self.appearance.clear()
 
+    def surface_coordinates(self, pose, i, xy):
+        geometry = self.detector.geometry
+        cam = geometry.views[i]
+        half = self.detector.sizes / 2
+        sensor = (xy + .5)/SCALE - .5
+        rays = cv2.undistortPoints(sensor.reshape(-1,1,2), cam.intrinsic, geometry.dist[i])
+        directions = np.column_stack((rays.reshape(-1,2), np.ones(len(xy)))) @ cam.rotation @ pose.rotation
+        origin = pose.rotation.T @ (cam.center - pose.translation)
+        with np.errstate(divide='ignore', invalid='ignore'):
+            near = (-half-origin) / directions
+            far = (half-origin) / directions
+            entry = np.minimum(near,far).max(axis=1)
+            exit_dist = np.maximum(near,far).min(axis=1)
+        good = (entry > 0) & (entry <= exit_dist) & np.isfinite(entry)
+        return good, origin + directions[good]*entry[good,None]
+
     def surface_features(self, pose, images):
         geometry = self.detector.geometry
-        half = self.detector.sizes / 2
         features = []
         for i, (cam, gray) in enumerate(zip(geometry.views, images)):
             if gray is None:
@@ -77,19 +118,32 @@ class FrameMotion:
                 features.append(None)
                 continue
             xy = np.float64([p.pt for p in points]) + [x, y]
-            sensor = (xy + .5)/SCALE - .5
-            rays = cv2.undistortPoints(sensor.reshape(-1,1,2), cam.intrinsic, geometry.dist[i])
-            directions = np.column_stack((rays.reshape(-1,2), np.ones(len(xy)))) @ cam.rotation @ pose.rotation
-            origin = pose.rotation.T @ (cam.center - pose.translation)
-            with np.errstate(divide='ignore', invalid='ignore'):
-                near = (-half-origin) / directions
-                far = (half-origin) / directions
-                entry = np.minimum(near,far).max(axis=1)
-                exit_dist = np.maximum(near,far).min(axis=1)
-            good = (entry > 0) & (entry <= exit_dist) & np.isfinite(entry)
-            features.append(SurfaceFeatures(xy[good], origin + directions[good]*entry[good,None],
+            good, local = self.surface_coordinates(pose, i, xy)
+            features.append(SurfaceFeatures(xy[good], local,
                                             desc[good]) if good.sum() >= 4 else None)
         return features
+
+    def image_tracks(self, pose, i, gray, stamp):
+        geometry = self.detector.geometry
+        corners = visible(geometry.box, pose, geometry.views[i])[0]
+        uv = (geometry.pixels(pose,i).astype(np.float32) + .5)*SCALE - .5
+        local, points = self.detector.vertices[corners], uv[corners]
+        hull = cv2.convexHull(np.int32(np.rint(uv)))
+        left, top, width, height = cv2.boundingRect(hull)
+        x, y = max(0,left), max(0,top)
+        crop = gray[y:max(0,top+height),x:max(0,left+width)]
+        if crop.size:
+            mask = np.zeros_like(crop)
+            cv2.fillConvexPoly(mask, hull-np.int32([x,y]), 255)
+            mask = cv2.erode(mask, np.ones((9,9),np.uint8), borderType=cv2.BORDER_CONSTANT, borderValue=0)
+            mask[crop >= 95] = 0
+            extra = cv2.goodFeaturesToTrack(crop, 16, .025, 10, mask=mask)
+            if extra is not None:
+                xy = extra.reshape(-1,2) + np.float32([x,y])
+                good, surface = self.surface_coordinates(pose, i, xy.astype(float))
+                local = np.vstack((local,surface))
+                points = np.vstack((points,xy[good]))
+        return CornerTracks(local, points, gray, stamp, stamp) if len(points) >= 3 else None
 
     def appearance_orientation(self, pose, current):
         """Match distinctive points on labelled surfaces, even across a tracking gap."""
@@ -125,66 +179,101 @@ class FrameMotion:
                 return Pose(pose.rotation @ SYMMETRIES[votes[0]][0], pose.translation)
         return None
 
-    def match_orientation(self, pose, images, stamp):
-        """Label equivalent corners after the fit, using observed pixel motion."""
-        if not any(0 < stamp-t <= MAX_FLOW_GAP_NS for _, _, t in self.anchors.values()):
-            self.needs_rotation_reference = True
-            return None
-        geometry = self.detector.geometry
-        votes = []
-        for i, (cam, after) in enumerate(zip(geometry.views, images)):
-            if after is None or i not in self.anchors:
+    def flow_costs(self, pose, ids, stamps):
+        costs = []
+        for i in ids:
+            track = self.anchors.get(i)
+            if track is None or track.stamp != stamps[i]:
                 continue
-            previous, before, t = self.anchors[i]
-            if not 0 < stamp-t <= MAX_FLOW_GAP_NS:
-                continue
-            ids = visible(geometry.box, previous, cam)[0]
-            if len(ids) < 3:
-                continue
-            old = (geometry.pixels(previous, i)[ids].astype(np.float32) + .5)*SCALE - .5
-            current, status, _ = cv2.calcOpticalFlowPyrLK(before, after, old, None)
-            back, back_status, _ = cv2.calcOpticalFlowPyrLK(after, before, current, None)
-            good = (status.ravel() != 0) & (back_status.ravel() != 0) & (np.linalg.norm(back-old, axis=1) < 1.5)
-            if good.sum() < 3:
-                continue
-            projected = (geometry.pixels(pose, i) + .5)*SCALE - .5
-            costs = [np.median(np.linalg.norm(projected[indices[ids[good]]] - current[good], axis=1))
-                     for _, indices in SYMMETRIES]
-            order = np.argsort(costs)
-            if costs[order[0]] < 5 and costs[order[1]] - costs[order[0]] > 3:
-                votes.append(int(order[0]))
-        if len(votes) < 2 or len(set(votes)) != 1:
-            return None
-        return Pose(pose.rotation @ SYMMETRIES[votes[0]][0], pose.translation)
+            geometry = self.detector.geometry
+            cam = geometry.views[i]
+            equivalent = np.stack([track.local @ symmetry.T for symmetry, _ in SYMMETRIES])
+            rotation = cv2.Rodrigues(cam.rotation @ pose.rotation)[0]
+            pixels = cv2.projectPoints(equivalent.reshape(-1,3), rotation,
+                                       cam.rotation @ (pose.translation-cam.center), cam.intrinsic,
+                                       geometry.dist[i])[0].reshape(len(SYMMETRIES),-1,2)
+            residual = (pixels+.5)*SCALE-.5 - track.points
+            costs.append(np.median(np.linalg.norm(residual, axis=2), axis=1))
+        return costs
 
-    def detect_views(self, frames):
-        available = tuple(i for i, f in enumerate(frames)
-                          if f is not None and np.ptp(f[::12,::12]) >= 12)
-        if len(available) == len(self.detector.cameras):
-            try:
-                return available, self.detector.detect(frames)
-            except TrackingGap:
-                if not self.pairs:
-                    raise
-        candidates = []
-        for ids in combinations(available, 2):
-            detector = self.pairs.get(ids)
-            if detector is None:
-                continue
-            try:
-                fit = detector.detect([frames[i] for i in ids])
-            except TrackingGap:
-                continue
-            pose, overlays, _, _ = fit
-            rays = np.array([pose.translation-c.center for c in detector.cameras])
-            rays /= np.linalg.norm(rays, axis=1, keepdims=True)
-            baseline = np.linalg.norm(np.cross(*rays))
-            if baseline < np.sin(np.deg2rad(5)):
-                continue
-            support = min(np.mean(mask) for _,mask in overlays)
-            candidates.append((support+.2*baseline, ids, fit))
-        if not candidates:
-            raise TrackingGap('두 카메라 이상에서 같은 상자의 모서리를 기다립니다.')
+    def match_orientation(self, pose, costs, stamp):
+        votes = []
+        decisive = False
+        for error in costs:
+            first, second = np.argsort(error)[:2]
+            close = error[first] < 9 and error[second] - error[first] > 3
+            separated = error[first] < 14 and error[second] > max(20, 3*error[first])
+            if close or separated:
+                votes.append(first)
+                decisive |= close and error[second] > max(20, 4*error[first])
+        if votes and len(set(votes)) == 1:
+            aligned = Pose(pose.rotation @ SYMMETRIES[votes[0]][0], pose.translation)
+            if len(votes) >= 2:
+                return aligned
+            # Geometry has already passed in at least two views. A distinctive
+            # image correspondence in one can label it over a short motion.
+            if decisive and self.last_label is not None:
+                previous, then = self.last_label
+                conflict = any(err.min() < 14 and err[votes[0]] > err.min()+3 for err in costs)
+                if (not conflict and 0 < stamp-then <= 250_000_000 and
+                        np.trace(previous.T @ aligned.rotation) > 1+2*np.cos(np.deg2rad(25))):
+                    return aligned
+        return None
+
+    def prepare_views(self, frames):
+        return {i:self.detector.prepare(f) for i,f in enumerate(frames)
+                if f is not None and np.ptp(f[::12,::12]) >= 12}
+
+    def detect_views(self, frames, prepared=None, stamps=None):
+        if prepared is None:
+            prepared = self.prepare_views(frames)
+        available = tuple(prepared)
+        contradicted = False
+
+        def detect(detector, ids, stage):
+            nonlocal contradicted
+            fit = detector.detect([frames[i] for i in ids], [prepared[i] for i in ids], stage=stage)
+            if any(protrudes_into_background(image, detector.geometry.pixels(fit[0], j))
+                   for j, image in enumerate(fit[2])):
+                contradicted = True
+                raise TrackingGap('검출한 상자 외곽 안에 배경이 넓게 들어왔습니다.')
+            if stamps is not None and sum(err.min() > 14 for err in self.flow_costs(fit[0], ids, stamps)) >= 2:
+                contradicted = True
+                raise TrackingGap('두 영상에서 관측한 모서리 이동이 검출된 자세와 다릅니다.')
+            return fit
+        for stage in ('outline', 'extended', 'lines'):
+            if len(available) == len(self.detector.cameras):
+                try:
+                    return available, detect(self.detector, available, stage)
+                except TrackingGap:
+                    pass
+            candidates = []
+            for ids in combinations(available, 2):
+                detector = self.pairs.get(ids)
+                if detector is None:
+                    continue
+                try:
+                    fit = detect(detector, ids, stage)
+                except TrackingGap:
+                    continue
+                pose, overlays, _, _ = fit
+                rays = np.array([pose.translation-c.center for c in detector.cameras])
+                rays /= np.linalg.norm(rays, axis=1, keepdims=True)
+                baseline = np.linalg.norm(np.cross(*rays))
+                if baseline >= np.sin(np.deg2rad(5)):
+                    support = min(np.mean(mask) for _,mask in overlays)
+                    candidates.append((support+.2*baseline, ids, fit))
+            if candidates:
+                return self.select_pair(candidates)
+            if (stage == 'extended' and contradicted and stamps and self.last_outline_stamp is not None and
+                    0 < max(stamps.values()) - self.last_outline_stamp <= 350_000_000):
+                # A recently seen solid body gets a fresh frame before running
+                # a scene-wide line search on contradicted silhouette evidence.
+                break
+        raise TrackingGap('두 카메라 이상에서 같은 상자의 모서리를 기다립니다.')
+
+    @staticmethod
+    def select_pair(candidates):
         def agrees(a, b):
             if np.linalg.norm(a.translation-b.translation) > .015:
                 return False
@@ -198,16 +287,35 @@ class FrameMotion:
             raise TrackingGap('카메라 쌍이 서로 다른 자세를 측정했습니다.')
         return ids, best
 
-    def measure(self, frames, stamp):
+    def measure(self, frames, stamp, *, history=None):
         if len(frames) != len(self.detector.cameras):
             raise ValueError('보정 순서에 맞는 카메라 슬롯이 필요합니다.')
-        ids, (pose, overlays, selected_images, self.source) = self.detect_views(frames)
+        prepared = self.prepare_views(frames)
+        stamps = {i:stamp[i+1] if isinstance(stamp, dict) else stamp for i in prepared}
+        # Advance image observations even when this frame has no valid 3D fit.
+        # Each camera keeps its own reception clock when the selected pair changes.
+        for i, track in list(self.anchors.items()):
+            if i in prepared and stamps[i] >= track.stamp:
+                if history is not None:
+                    for received, _, _, frame in history.get(i+1, ()):
+                        if track.stamp < received < stamps[i]:
+                            gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+                            small = cv2.resize(gray, None, fx=SCALE, fy=SCALE, interpolation=cv2.INTER_AREA)
+                            advanced = track.advance(small, received)
+                            if advanced is not None:
+                                track = advanced
+                current = track.advance(prepared[i][1], stamps[i])
+                if current is None:
+                    del self.anchors[i]
+                else:
+                    self.anchors[i] = current
+        ids, (pose, overlays, selected_images, self.source) = self.detect_views(frames, prepared, stamps)
         self.used_slots = tuple(i+1 for i in ids)
+        if self.source == 'silhouette':
+            self.last_outline_stamp = max(stamps[i] for i in ids)
         images = [None] * len(frames)
         for i, image in zip(ids, selected_images):
             images[i] = image
-        if isinstance(stamp, dict):
-            stamp = stamp[self.used_slots[0]]
         if self.origin is None:
             self.origin = pose
         aligned = None
@@ -217,19 +325,25 @@ class FrameMotion:
             labels = max((pose.rotation @ s for s, _ in SYMMETRIES), key=np.trace)
             self.rotation_origin = aligned = Pose(labels, pose.translation)
         else:
-            if not self.needs_rotation_reference:
-                aligned = self.match_orientation(pose, images, stamp)
+            costs = self.flow_costs(pose, ids, stamps)
+            aligned = self.match_orientation(pose, costs, min(stamps[i] for i in ids))
             if aligned is None:
                 aligned = self.appearance_orientation(pose, self.surface_features(pose, images))
+                self.needs_rotation_reference = not any(
+                    0 <= max(stamps.values()) - t.measured <= MAX_UNVERIFIED_FLOW_NS for t in self.anchors.values())
         self.last = pose if aligned is None else aligned
         angles = None
         if aligned is not None:
             self.needs_rotation_reference = False
+            self.last_label = aligned.rotation, min(stamps[i] for i in ids)
             if all(np.trace(aligned.rotation.T @ r) < 1 + 2*np.cos(np.deg2rad(25))
                    for r, _ in self.appearance):
                 if len(self.appearance) >= 5:
                     self.appearance.pop(1)
                 self.appearance.append((aligned.rotation, self.surface_features(aligned, images)))
-            self.anchors.update({i:(aligned, images[i], stamp) for i in ids})
+            for i in ids:
+                track = self.image_tracks(aligned, i, images[i], stamps[i])
+                if track is not None:
+                    self.anchors[i] = track
             angles = cv2.RQDecomp3x3(self.rotation_origin.rotation.T @ aligned.rotation)[0]
         return overlays, (pose.translation-self.origin.translation)*1000, angles

@@ -8,12 +8,34 @@ from pose.fusion import EDGES, EDGE_AXES, SIGNS, Pose, skew
 from rig.box_motion import TrackingGap
 from rig.face_recognition import front_faces
 from rig.live_cuboid import CuboidMotion
-from rig.silhouette_pose import locate
+from rig import silhouette_pose
 
 
 SCALE = .65
 EDGE_SAMPLES = np.linspace(.08, .92, 7)[None, None, :, None]
 MAX_FITS = 8
+
+
+def protrudes_into_background(gray, pixels):
+    """Check whether a proposed dark body includes a large, connected patch of background."""
+    hull = cv2.convexHull(np.int32(np.rint((pixels + .5)*SCALE - .5)))
+    left, top, width, height = cv2.boundingRect(hull)
+    x, y = max(0, left-3), max(0, top-3)
+    crop = gray[y:max(0,top+height+3), x:max(0,left+width+3)]
+    if not crop.size:
+        return True
+    mask = np.zeros_like(crop)
+    cv2.fillConvexPoly(mask, hull-np.int32([x,y]), 1)
+    inside = mask.astype(bool)
+    values = crop[inside]
+    if not values.size or np.mean(values < 85) < .50:
+        return False
+    bright = crop > max(110, np.median(values)+55)
+    if np.mean(bright[inside]) < .12:
+        return False
+    _, labels = cv2.connectedComponents(bright.astype(np.uint8))
+    exterior = np.unique(labels[bright & ~inside])
+    return np.mean(np.isin(labels[inside], exterior)) >= .12
 
 
 class FrameDetector:
@@ -184,20 +206,34 @@ class FrameDetector:
                 raise TrackingGap('서로 다른 두 위치가 영상에 맞아 상자를 구분하는 중')
         return None if best is None else best[1:]
 
-    def detect(self, frames):
+    @staticmethod
+    def prepare(frame):
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        small = cv2.resize(gray, None, fx=SCALE, fy=SCALE, interpolation=cv2.INTER_AREA)
+        edges = cv2.Canny(small, 25, 65)
+        # The target is neutral black. Separate a touching coloured foreground
+        # object before extracting its hull; verify edges on the original image.
+        b, g, r = cv2.split(frame)
+        chroma = cv2.max(cv2.max(r, g), b) - cv2.min(cv2.min(r, g), b)
+        body = gray.copy()
+        body[(gray < 100) & (chroma > 12)] = 160
+        return gray, small, edges, silhouette_pose.silhouettes(body)
+
+    def detect(self, frames, prepared=None, *, stage='all'):
         if len(frames) != len(self.cameras) or any(f is None for f in frames):
             raise TrackingGap('보정된 모든 카메라의 영상을 기다리는 중')
-        grays = [cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY) for frame in frames]
-        small = [cv2.resize(gray, None, fx=SCALE, fy=SCALE, interpolation=cv2.INTER_AREA) for gray in grays]
-        outlines = []
-        for i, im in enumerate(small):
-            edges = cv2.Canny(im, 25, 65)
-            if not np.any(edges):
-                raise TrackingGap(f'CAM {i+1:02}에서 모서리가 보이지 않습니다.')
-            outlines.append(edges)
-        fit = locate(self, grays, small, outlines, SCALE)
+        grays, small, outlines, contours = zip(*(prepared or [self.prepare(f) for f in frames]))
+        if not all(np.any(edge) for edge in outlines):
+            raise TrackingGap('참여 카메라에서 모서리를 기다리는 중')
+        fit = None
+        if stage != 'lines':
+            fit = silhouette_pose.locate(self, contours, small, outlines, SCALE, extended=stage == 'extended')
+            if fit is None and stage == 'all':
+                fit = silhouette_pose.locate(self, contours, small, outlines, SCALE, extended=True)
         if fit is not None:
             return *fit, small, 'silhouette'
+        if stage in ('outline', 'extended'):
+            raise TrackingGap('두 시점에서 확인되는 상자 외곽을 기다리는 중')
         distances = [cv2.distanceTransform(255-edge, cv2.DIST_L2, 3) for edge in outlines]
         faces = [p for i, (frame, gray) in enumerate(zip(frames, grays))
                  for p in self.face_poses(frame, gray, i)]

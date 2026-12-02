@@ -33,8 +33,9 @@ def orientations():
 
 
 ROTATIONS = orientations()
-PAIR_ROTATIONS = np.concatenate((ROTATIONS, [cv2.Rodrigues(np.array([0.,angle,0.]))[0]
-                                             for angle in np.deg2rad(np.arange(0,180,4))]))
+UPRIGHT_ROTATIONS = np.array([cv2.Rodrigues(np.array([0.,angle,0.]))[0]
+                              for angle in np.deg2rad(np.arange(0,180,4))])
+PAIR_ROTATIONS = np.concatenate((ROTATIONS, UPRIGHT_ROTATIONS))
 
 
 def silhouettes(gray):
@@ -253,12 +254,12 @@ def boundary_cost(detector, pose, images, scale):
     return np.mean(costs) + .45*max(costs)
 
 
-def single_outline(detector, contours, gradients, edges, scale, images):
+def single_outline(detector, contours, gradients, edges, scale, images, upright=False):
     """A clear silhouette constrains depth by metric size. Score all views before fitting."""
     distances = [cv2.distanceTransform(255-edge, cv2.DIST_L2, 3) for edge in edges]
     pair = len(contours) == 2
-    rotations = PAIR_ROTATIONS if pair else ROTATIONS
-    depth_factors = np.array([.94,.97,1.,1.03,1.06] if pair else [1.])
+    rotations = UPRIGHT_ROTATIONS if upright else (PAIR_ROTATIONS if pair else ROTATIONS)
+    depth_factors = np.array([.97,1.,1.03] if upright else ([.94,.97,1.,1.03,1.06] if pair else [1.]))
     trials = np.tile(rotations, (len(depth_factors),1,1))
     proposals = []
     for i, candidates in enumerate(contours):
@@ -290,7 +291,7 @@ def single_outline(detector, contours, gradients, edges, scale, images):
             for index in np.argsort(costs)[:14 if pair else 4]:
                 proposals.append((costs[index], Pose(trials[index], centers[index]), i, reference))
     fits = []
-    for _, seed, i, reference in sorted(proposals, key=lambda p: p[0])[:18 if pair else 8]:
+    for _, seed, i, reference in sorted(proposals, key=lambda p: p[0])[:5 if upright else (18 if pair else 8)]:
         if not pair and fits and np.linalg.norm(fits[0][1][0].translation-seed.translation) < .025:
             continue
         fit = fit_edges(detector, seed, gradients, scale)
@@ -298,7 +299,19 @@ def single_outline(detector, contours, gradients, edges, scale, images):
             continue
         pixels = detector.geometry.pixels(fit[0], i)
         outline_error = np.abs((pixels @ DIRECTIONS).max(axis=0)-reference).mean()
-        if outline_error < 10:
+        if upright:
+            # The expedited upright search is for a solid dark box in two
+            # images. A wireframe still needs the unrestricted orientation fit.
+            dark_views = 0
+            for j, gray in enumerate(images):
+                uv = detector.geometry.pixels(fit[0], j)
+                inner = np.rint((.5*uv + .5*uv.mean(axis=0))*scale).astype(int)
+                x, y = inner.T
+                if ((x>=0) & (x<gray.shape[1]) & (y>=0) & (y<gray.shape[0])).all():
+                    dark_views += np.median(gray[y,x]) < 85
+            if dark_views < 2:
+                continue
+        if outline_error < (5 if upright else 10):
             cost = 0.
             if pair:
                 cost = boundary_cost(detector, fit[0], images, scale) + .06*outline_error
@@ -313,13 +326,14 @@ def single_outline(detector, contours, gradients, edges, scale, images):
     return best
 
 
-def locate(detector, grays, small, edges, scale):
-    contours = [silhouettes(gray) for gray in grays]
+def locate(detector, contours, small, edges, scale, *, extended=False):
     if not any(contours):
         return None
-    proposals = outline_seeds(detector, contours)
     gradients = [(cv2.Sobel(im,cv2.CV_32F,1,0), cv2.Sobel(im,cv2.CV_32F,0,1), edge)
                  for im, edge in zip(small, edges)]
+    if extended:
+        return single_outline(detector, contours, gradients, edges, scale, small)
+    proposals = outline_seeds(detector, contours)
     best = None
     for _, references, seeds in proposals[:6]:
         if best is not None and np.linalg.norm(best[0].translation-seeds[0].translation) < .025:
@@ -330,7 +344,7 @@ def locate(detector, grays, small, edges, scale):
                        for i, ref in references)
         pose = min(fitted, key=outline_error)
         result = None
-        if len(references) == len(grays) and outline_error(pose) < 2.5:
+        if len(references) == len(small) and outline_error(pose) < 2.5:
             # A featureless face has no internal seams. Pulling it toward
             # unrelated lines can degrade a tightly measured external outline.
             views = [observed_edges(detector, pose, i, g, scale) for i, g in enumerate(gradients)]
@@ -343,5 +357,5 @@ def locate(detector, grays, small, edges, scale):
                 raise TrackingGap('여러 위치에서 같은 크기의 상자가 검출됐습니다.')
             best = result
     if best is None:
-        return single_outline(detector, contours, gradients, edges, scale, small)
+        return single_outline(detector, contours, gradients, edges, scale, small, upright=True)
     return best

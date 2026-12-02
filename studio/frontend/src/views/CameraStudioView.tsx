@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Camera, ChevronDown, Circle, ExternalLink, FolderOpen, Plug, RefreshCw, SlidersHorizontal, Square, Video } from "lucide-react";
 import { API_BASE, cameraStreamUrl, rpc } from "../api";
-import { axes, AxisLegend, colors, MotionChart, Quantity } from "./MotionChart";
+import { axes, AxisLegend, AxisRange, colors, MotionChart } from "./MotionChart";
 import { StereoControls, type StereoStatus } from "./StereoControls";
 
 interface CameraDevice {
@@ -50,6 +50,53 @@ const none = "none";
 const receiving = (slot?: SlotStatus) => Boolean(slot?.has_frame && !slot.stalled && !slot.error);
 const message = (error: unknown) => error instanceof Error ? error.message : String(error);
 
+// CAM 01 coordinates in mm. The calibrated table corners span X and Z;
+// Y includes the space visible above the tabletop from the side cameras.
+const measuredBench = {
+  calibration: "1b496f95c5a444ad83849ca18d24dc09",
+  min: [-394, -300, 539],
+  max: [324, 162, 944],
+};
+const boxRadiusMm = 75; // Half the diagonal of the 100 × 100 × 50 mm box.
+const angleAxis = { min: -180, max: 180 };
+const benchSpanMm = Math.ceil((Math.max(...measuredBench.max.map((v,i) => v-measuredBench.min[i])) + boxRadiusMm) / 100)*100;
+const benchSpanAxis = { min: -benchSpanMm, max: benchSpanMm };
+const livePlots = [
+  {quantity: "heading", title: "책상 위 회전", unit: "°"},
+  {quantity: "rotation", title: "롤·피치·요", unit: "°"},
+  {quantity: "delta", title: "시작점 대비 변위", unit: "mm"},
+] as const;
+
+function displacementAxis(stereo: StereoStatus): AxisRange | null {
+  if (stereo.calibration_id !== measuredBench.calibration) return benchSpanAxis;
+  if (!stereo.pose) return null;
+  const { center_mm, delta_mm } = stereo.pose;
+  const origin = center_mm.map((center, i) => Math.round(center - delta_mm[i]));
+  const min = Math.min(0, ...measuredBench.min.map((v,i) => v-origin[i]-boxRadiusMm));
+  const max = Math.max(0, ...measuredBench.max.map((v,i) => v-origin[i]+boxRadiusMm));
+  return { min: Math.min(-100,100*Math.floor(min/100)), max: Math.max(100,100*Math.ceil(max/100)) };
+}
+
+function LivePlots({ stereo }: { stereo: StereoStatus }) {
+  // The origin is invariant as the box moves. Retain its axis during tracking gaps.
+  const bounds = displacementAxis(stereo);
+  const [savedBounds, setSavedBounds] = useState(bounds);
+  const min = bounds?.min, max = bounds?.max;
+  useEffect(() => {
+    if (min !== undefined && max !== undefined) setSavedBounds({min, max});
+  }, [min, max]);
+  const { history } = stereo;
+  const start = history[0]?.t ?? 0, end = history.at(-1)?.t ?? start;
+  return <div className="demo-plots">{livePlots.map(({quantity, title, unit}) => {
+    const range = quantity === "delta" ? savedBounds : angleAxis;
+    return <section className="demo-plot" key={quantity} aria-label={title}>
+      <header><h3>{title} <small>{unit}</small></h3>{quantity !== "heading" && <AxisLegend quantity={quantity}/>}</header>
+      {range ? <MotionChart rows={history} quantity={quantity} start={start} end={end} fixedAxis={range} showTime={quantity === "delta"}/>
+        : <p>첫 위치 측정을 기다립니다.</p>}
+    </section>;
+  })}</div>;
+}
+
 function CameraPreview({ slot, info, revision }: { slot: number; info?: SlotStatus; revision: number }) {
   const live = receiving(info);
   return <figure className="demo-camera">
@@ -76,7 +123,6 @@ export function CameraStudioView({ defaultRecordingsDir, onAnalyze }: {
   const [revision, setRevision] = useState(0);
   const [settings, setSettings] = useState(false);
   const [raw, setRaw] = useState(false);
-  const [graph, setGraph] = useState<Quantity>("heading");
   const lastSelection = useRef<Record<number, string> | null>(null);
 
   async function scan(target: string, previous: Record<number, string> | null = null) {
@@ -122,7 +168,6 @@ export function CameraStudioView({ defaultRecordingsDir, onAnalyze }: {
   const ready = views.every(receiving);
   const sources = status?.slots.filter(s => s.connected) ?? [];
   const inputCount = views.filter(receiving).length;
-  const history = stereo?.history ?? [];
   const directory = saveDir ?? defaultRecordingsDir;
 
   async function act(method: string, params: Record<string, unknown> = {}) {
@@ -147,7 +192,7 @@ export function CameraStudioView({ defaultRecordingsDir, onAnalyze }: {
   const stage = tracking ? 2 : stereo?.phase === "selecting" ? 1 : 0;
   useEffect(() => { if (!tracking) setRaw(false); }, [tracking]);
 
-  return <main className="motion-workspace demo-workspace"><div className="motion-content">
+  return <main className={`motion-workspace demo-workspace${tracking ? " is-tracking" : ""}`}><div className="motion-content">
     <header className="demo-heading"><h1>상자 움직임 추적</h1>
       <span className={"measure-state " + (recording ? "recording" : inputCount ? "valid" : "")}>
         {recording ? `녹화 중 · ${rec!.elapsed_s.toFixed(0)}초` : `카메라 ${inputCount} / 3대 수신`}</span></header>
@@ -183,10 +228,7 @@ export function CameraStudioView({ defaultRecordingsDir, onAnalyze }: {
         <h2>상자 회전 <small>기준 자세 대비 · °</small></h2>
         <div className="demo-axis-row">{["롤","피치","요"].map((a,i) => <div key={a}><b style={{color:colors[i]}}>{a}</b>
           <strong>{stereo.pose?.rotation_deg?.[i]?.toFixed(1) ?? "—"}</strong></div>)}</div></div>
-      <div className="demo-plot"><header><label><select aria-label="실시간 자세 그래프" value={graph} onChange={e => setGraph(e.target.value as typeof graph)}>
-        <option value="heading">책상 위 회전 · °</option><option value="rotation">롤·피치·요 · °</option><option value="delta">변위 그래프 · mm</option></select></label><AxisLegend quantity={graph}/></header>
-        {history.length > 0 ? <MotionChart rows={history} quantity={graph} start={history[0].t} end={history.at(-1)!.t}/>
-          : <p>첫 측정을 기다립니다.</p>}</div></section>}
+      <LivePlots key={stereo.calibration_id} stereo={stereo}/></section>}
 
     <section className="demo-settings">
       <button className="demo-disclosure" aria-expanded={settings} aria-controls="capture-settings"
