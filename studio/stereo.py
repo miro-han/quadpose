@@ -180,6 +180,8 @@ class StereoSession:
 
     def attach_take(self, recording):
         with self.lock:
+            if self.phase == 'ready' and self.rig is not None:
+                write_json(recording.folder / 'calibration.json', dict(meta=self.meta, rig=self.rig))
             if self.phase == 'tracking':
                 write_json(recording.folder / 'calibration.json', dict(meta=self.meta, rig=self.rig,
                            assist_enabled=self.assist is not None, independent_camera_flow=self.camera_flow is not None,

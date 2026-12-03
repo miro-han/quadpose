@@ -15,7 +15,7 @@ from capture.camera_core import Recording
 from capture.live_board import BoardFrame
 from pose.fusion import EDGES, Pose, visible
 from rig.box_pair import PLAIN_BOARD
-from rig.common import write_json
+from rig.common import load_json, write_json
 from rig.live_cuboid import CuboidMotion
 from studio.stereo import StereoSession
 from studio.motion_library import MotionLibrary
@@ -78,6 +78,14 @@ class StudioStereoTests(unittest.TestCase):
         self.assertEqual(session.scene()['cameras'], [])
         with self.assertRaises(ValueError):
             session.freeze()
+
+    def test_raw_take_snapshots_ready_calibration_without_attaching_pose_writer(self):
+        from types import SimpleNamespace
+        session = self.connect()
+        recording = SimpleNamespace(folder=self.folder/'raw')
+        session.attach_take(recording)
+        self.assertEqual(load_json(recording.folder/'calibration.json')['rig'], self.rig)
+        self.assertIsNone(session.take)
 
     def test_slow_detection_is_rechecked_on_a_new_bundle_before_publication(self):
         from rig.frame_motion import FrameMotion
