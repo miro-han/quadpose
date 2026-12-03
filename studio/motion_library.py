@@ -1,6 +1,7 @@
 """Recorded stereo takes available to the local Studio measurement workspace."""
 import csv
 import hashlib
+import io
 import json
 import math
 import threading
@@ -10,7 +11,7 @@ import cv2
 import numpy as np
 from rig.common import load_json, write_json
 from rig.rotation_angles import RotationReadout, camera1_rotation_vector, rpy_matrix
-from rig.take_coordinates import chart_inputs, pose_reference, read_table, take_coordinates
+from rig.take_coordinates import CHART_FIELDS, chart_inputs, pose_reference, read_table, take_coordinates
 from studio.scene_geometry import camera_layout
 
 
@@ -160,6 +161,15 @@ class MotionLibrary:
                     scene_cameras=scene_cameras, tracking_origin_mm=tracking_origin, camera_times=camera_times,
                     cameras=[(take / f'camera_{i}.avi').is_file() for i in slots],
                     replay=self.replay_status(key))
+
+    def frd_csv(self, key):
+        _, folder, _ = self.entry(key)
+        table = read_table(folder)
+        series = take_coordinates(table, pose_reference(folder))
+        csv_data = io.StringIO()
+        np.savetxt(csv_data, np.column_stack((table['time_s'], *series)), delimiter=',',
+                   header=','.join(('time_s', *CHART_FIELDS)), comments='', fmt='%.9f')
+        return csv_data.getvalue().encode('utf-8')
 
     def replay_status(self, key):
         take, folder, _ = self.entry(key)

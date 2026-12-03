@@ -24,7 +24,7 @@ from rig.face_recognition import front_faces
 from rig.frame_flow import CameraFlowStream
 from rig.frame_motion import FrameMotion
 from rig.rotation_angles import RotationReadout, camera1_motion_rpy, camera1_rotation_vector
-from rig.take_coordinates import camera_quaternion, relative_angles
+from rig.take_coordinates import camera_quaternion, frd_attitude, frd_vector, relative_angles
 from rig.turn_counter import TurnCounter
 from studio.pose_assist import LivePoseAssist
 from studio.scene_geometry import camera_layout
@@ -134,6 +134,8 @@ class StereoSession:
             rotation = None
         return dict(center_mm=position['center_mm'], turns=position['turns'], skew_ms=position['skew_ms'],
                     rotation_deg=rotation['rotation_deg'] if rotation else None,
+                    frd_extrinsic_deg=rotation['frd_extrinsic_deg'] if rotation else None,
+                    frd_intrinsic_deg=rotation['frd_intrinsic_deg'] if rotation else None,
                     segment_deg=rotation['segment_deg'] if rotation else None,
                     table_yaw_deg=rotation['table_yaw_deg'] if rotation else None,
                     held_position=self.pose is None, held_rotation=rotation is not None and rotation is not self.pose)
@@ -397,13 +399,15 @@ class StereoSession:
         fixed = body = None
         if angles is not None:
             quaternion = camera_quaternion(pose.rotation)
+            attitude = frd_attitude(quaternion)
             if self.plot_attitude is None:
-                self.plot_attitude = quaternion
-            fixed, body = relative_angles(self.plot_attitude, quaternion)
+                self.plot_attitude = attitude
+            fixed, body = relative_angles(self.plot_attitude, attitude)
+        self.pose['frd_extrinsic_deg'] = None if fixed is None else fixed.tolist()
+        self.pose['frd_intrinsic_deg'] = None if body is None else body.tolist()
         self.history.append(dict(t=seconds, delta=self.pose['delta_mm'], rotation=self.pose['rotation_deg'], source=source,
-                                 take_delta=(center-self.plot_center).tolist(),
-                                 extrinsic=None if fixed is None else fixed.tolist(),
-                                 intrinsic=None if body is None else body.tolist(),
+                                 take_delta=frd_vector(center-self.plot_center).tolist(),
+                                 extrinsic=self.pose['frd_extrinsic_deg'], intrinsic=self.pose['frd_intrinsic_deg'],
                                  segment=segment, segment_id=self.segment_id,
                                  heading=self.pose['table_yaw_deg'], used_slots=sorted(views)))
         # Keep the entire live path beyond the scrolling graphs. One point per
@@ -428,7 +432,7 @@ class StereoSession:
             cameras = '·'.join(f'{s:02}' for s in sorted(views))
             quantity = '위치·회전' if angles is not None else '위치 · 회전 방향 미확인'
             self.message = f'CAM {cameras} {source} 일치 · {quantity}'
-            if angles is not None and abs(90-abs(angles[1])) < 8:
+            if fixed is not None and abs(90-abs(fixed[1])) < 8:
                 self.message += ' · 피치 수직 부근, 롤·요 분리 정밀도 낮음'
 
     def publish_assist(self, now):

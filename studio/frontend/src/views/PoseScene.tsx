@@ -2,6 +2,7 @@ import React, { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Minus, Plus, RotateCcw } from "lucide-react";
 import { rpc } from "../api";
 import type { ChartPoint, XYZ } from "./MotionChart";
+import {frdVector, opticalIndexForFrd} from "./MotionChart";
 
 export type Matrix3 = [XYZ, XYZ, XYZ];
 export type SceneReference = { delta: XYZ; rotation: Matrix3 };
@@ -178,7 +179,8 @@ export const PoseScene = memo(function PoseScene({ delta, center, rotation, refe
     function triad(p: XYZ, r: Matrix3, length: number, fixed: boolean) {
       const base = project(p);
       for (let i=0; i<3; i++) {
-        const v: XYZ = [0,0,0]; v[i]=length;
+        // Geometry and projection use optical coordinates. Draw the FRD axes in that basis.
+        const v: XYZ = [0,0,0]; v[opticalIndexForFrd[i]]=length;
         const tip = project(transform(r,v,p));
         const dx=tip[0]-base[0], dy=tip[1]-base[1], len=Math.hypot(dx,dy);
         if (len < 2) { marker(tip, 2, axisColors[i]); continue; }
@@ -258,7 +260,7 @@ export const PoseScene = memo(function PoseScene({ delta, center, rotation, refe
           if (steps[e.key]) { e.preventDefault(); orbit(...steps[e.key]); }
           if (e.key === "Home") { e.preventDefault(); setView(initialView); }
         }}/>
-      <div className="pose-frame-label">{wide ? "CAM 01 광학 중심" : "시작 자세 · CAM 01 고정축"} <span>격자 {spacing} mm</span></div>
+      <div className="pose-frame-label">{wide ? "CAM 01 광학 중심" : "시작 자세"} · X 전방 / Y 오른쪽 / Z 아래 <span>격자 {spacing} mm</span></div>
       <div className="pose-tools">
         <button title="축소" aria-label="3D 축소" onClick={() => zoomBy(1/1.25)}><Minus/></button>
         <button title="확대" aria-label="3D 확대" onClick={() => zoomBy(1.25)}><Plus/></button>
@@ -276,11 +278,11 @@ export const PoseScene = memo(function PoseScene({ delta, center, rotation, refe
         측정 CAM {usedSlots.map(s => String(s).padStart(2,"0")).join(" · ") || "—"}</span>}
       <strong>{state}</strong>
     </div>
-    {cameras.length > 0 ? <details className="pose-coordinates"><summary>보정 카메라 좌표 · mm</summary>
+    {cameras.length > 0 ? <details className="pose-coordinates"><summary>보정 카메라 좌표 · CAM 01 FRD · mm</summary>
       <table aria-label="CAM 01 기준 보정 카메라 위치"><thead><tr><th>카메라</th><th>X</th><th>Y</th><th>Z</th>
         {usedSlots != null && <th>현재 측정</th>}</tr></thead>
         <tbody>{cameras.map(cam => <tr key={cam.slot}><th>CAM {String(cam.slot).padStart(2,"0")}</th>
-          {cam.center_mm.map((n,i) => <td key={i}>{n.toFixed(1)}</td>)}
+          {frdVector(cam.center_mm)?.map((n,i) => <td key={i}>{n.toFixed(1)}</td>)}
           {usedSlots != null && <td>{usedSlots.includes(cam.slot) ? "기여" : "—"}</td>}</tr>)}</tbody></table>
     </details> : archived && <div className="pose-coordinates">촬영 당시의 카메라 보정 기록 없음</div>}
   </div>;

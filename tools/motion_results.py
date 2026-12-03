@@ -167,9 +167,9 @@ def chart_from_table(folder):
 
 
 PLOT_LABELS = (
-    ('촬영 시작점 대비 변위 · CAM 01 (mm)', ('ΔX','ΔY','ΔZ')),
-    ('Extrinsic · CAM 01 고정축 X→Y→Z (°)', ('롤 X','피치 Y','요 Z')),
-    ('Intrinsic · 물체 이동축 Z→Y→X (°)', ('요 Z','피치 Y','롤 X')),
+    ('시작점 대비 변위 · X 전방 / Y 오른쪽 / Z 아래 (mm)', ('ΔX','ΔY','ΔZ')),
+    ('Extrinsic · CAM 01 고정 FRD · X→Y→Z (°)', ('롤 X','피치 Y','요 Z')),
+    ('Intrinsic · 물체 이동 FRD · Z→Y→X (°)', ('요 Z','피치 Y','롤 X')),
 )
 
 

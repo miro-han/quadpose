@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Box, Camera, ChevronDown, Circle, ExternalLink, FolderOpen, Plug, RefreshCw, SlidersHorizontal, Square, Video } from "lucide-react";
 import { API_BASE, cameraStreamUrl, rpc } from "../api";
 import { CompactSelector, MaterialSurface, StatusPill, UtilityAction, UtilityInput, UtilitySelect } from "../ui";
-import { axes, AxisLegend, AxisRange, colors, MotionChart, plots } from "./MotionChart";
+import { axes, AxisLegend, AxisRange, colors, frdVector, MotionChart, plots } from "./MotionChart";
 import { StereoControls, type StereoStatus } from "./StereoControls";
 import { LivePoseScene } from "./PoseScene";
 
@@ -151,7 +151,7 @@ export function CameraStudioView({ defaultRecordingsDir, onAnalyze }: {
     new URLSearchParams(window.location.search).get("view") === "rig" ? "pose" : "split");
   const [fourthCamera, setFourthCamera] = useState(false);
   const [graphsOpen, setGraphsOpen] = useState(false);
-  const [rotationView, setRotationView] = useState("segment");
+  const [rotationView, setRotationView] = useState("extrinsic");
   const lastSelection = useRef<Record<number, string> | null>(null);
 
   async function scan(target: string, previous: Record<number, string> | null = null) {
@@ -202,6 +202,10 @@ export function CameraStudioView({ defaultRecordingsDir, onAnalyze }: {
   const readings = stereo?.readings === undefined ? stereo?.pose : stereo.readings;
   const hasSegment = stereo?.segment_readout === true;
   const showSegment = hasSegment && rotationView === "segment";
+  const centerFrd = frdVector(readings?.center_mm);
+  const showIntrinsic = rotationView === "intrinsic";
+  const displayedAngles = showSegment ? frdVector(readings?.segment_deg)
+    : showIntrinsic ? readings?.frd_intrinsic_deg : readings?.frd_extrinsic_deg;
   const tracking = stereo?.phase === "tracking";
   const views = slots.map(n => status?.slots.find(s => s.slot === n));
   const ready = views.every(receiving);
@@ -273,15 +277,16 @@ export function CameraStudioView({ defaultRecordingsDir, onAnalyze }: {
           {rec.has_motion && <UtilityAction onClick={() => onAnalyze(rec.folder_name)}>이 촬영의 결과 보기</UtilityAction>}</section>}
 
         {tracking && <section className="sidebar-section demo-position" aria-label="실시간 위치 측정">
-          <h2>상자 중심 위치 <small>CAM 01 · mm{readings?.held_position && " · 직전값"}</small></h2>
+          <h2>상자 중심 위치 <small>CAM 01 FRD · mm{readings?.held_position && " · 직전값"}</small></h2>
           <div className="demo-axis-row">{axes.map((axis,i) => <div key={axis}>
-            <b style={{color: colors[i]}}>{axis}</b><strong>{readings?.center_mm[i]?.toFixed(1) ?? "—"}</strong></div>)}</div>
-          <small>+X 오른쪽 · +Y 아래 · +Z 카메라 앞쪽</small>
-          <h2>상자 회전 <small>{stereo.pose_frame_slot === 1 ? "CAM 01" : "기준 자세 대비"} · °{readings?.held_rotation && " · 직전값"}</small></h2>
-          {hasSegment && <UtilitySelect aria-label="회전 표시 방식" value={rotationView} onChange={e => setRotationView(e.target.value)}>
-            <option value="segment">구간 회전벡터</option><option value="euler">영점 대비 롤·피치·요</option></UtilitySelect>}
-          <div className="demo-axis-row">{(showSegment ? axes : ["롤","피치","요"]).map((axis,i) => <div key={axis}>
-            <b style={{color:colors[i]}}>{axis}</b><strong>{(showSegment ? readings?.segment_deg : readings?.rotation_deg)?.[i]?.toFixed(1) ?? "—"}</strong>
+            <b style={{color: colors[i]}}>{axis}</b><strong>{centerFrd?.[i]?.toFixed(1) ?? "—"}</strong></div>)}</div>
+          <small>+X 렌즈 전방 · +Y 오른쪽 · +Z 아래</small>
+          <h2>상자 회전 <small>{showIntrinsic ? "물체 FRD" : "CAM 01 FRD"} · °{readings?.held_rotation && " · 직전값"}</small></h2>
+          <UtilitySelect aria-label="회전 표시 방식" value={rotationView} onChange={e => setRotationView(e.target.value)}>
+            <option value="extrinsic">Extrinsic · 고정축 X→Y→Z</option><option value="intrinsic">Intrinsic · 이동축 Z→Y→X</option>
+            {hasSegment && <option value="segment">구간 회전벡터</option>}</UtilitySelect>
+          <div className="demo-axis-row">{(showSegment ? axes : showIntrinsic ? ["요 Z","피치 Y","롤 X"] : ["롤 X","피치 Y","요 Z"]).map((axis,i) => <div key={axis}>
+            <b style={{color:colors[showIntrinsic ? 2-i : i]}}>{axis}</b><strong>{displayedAngles?.[i]?.toFixed(1) ?? "—"}</strong>
           </div>)}</div>
           <small>기여 카메라　{stereo.pose?.used_slots?.map(s => `CAM 0${s}`).join(" · ") || "—"}</small>
           {showSegment && <UtilityAction disabled={busy || !stereo.pose?.segment_deg || !readings?.segment_deg}
@@ -328,7 +333,7 @@ export function CameraStudioView({ defaultRecordingsDir, onAnalyze }: {
             {stereo && !tracking && !recording && <UtilityAction disabled={busy || !rec?.ready} onClick={record}>원본만 녹화</UtilityAction>}
             {rec?.done && !rec.motion_status && <small>저장 완료 · {rec.folder_name}</small>}
             {recording && <small>저장 {rec!.total_written} · 누락 {rec!.total_dropped} 프레임</small>}
-            {tracking && <small>롤·피치·요 {readings?.rotation_deg?.map(v => v.toFixed(1)).join(" / ") ?? "—"}° ·
+            {tracking && <small>CAM 01 FRD 롤·피치·요 {readings?.frd_extrinsic_deg?.map(v => v.toFixed(1)).join(" / ") ?? "—"}° ·
               책상 요 {readings?.table_yaw_deg?.toFixed(1) ?? "—"}°{readings?.held_rotation && " (직전값)"} · {readings?.turns ?? "—"}바퀴 ·
               프레임 시차 {readings?.skew_ms.toFixed(1) ?? "—"} ms{readings?.held_position && " (직전값)"}</small>}
             {tracking && stereo.assist_supported && <small>기본 회전 {stereo.primary_count}회 · 보조 {stereo.assist_enabled

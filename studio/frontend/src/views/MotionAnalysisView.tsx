@@ -3,7 +3,7 @@ import { Camera, Check, ChevronLeft, ChevronRight, Copy, Download,
   Film, Focus, Pause, Play, RefreshCw } from "lucide-react";
 import { API_BASE, rpc } from "../api";
 import { MaterialSurface } from "../ui";
-import { axes, AxisLegend, ChartPoint, colors, MotionChart, plots, timeLabel, XYZ } from "./MotionChart";
+import { axes, AxisLegend, ChartPoint, colors, frdVector, MotionChart, plots, timeLabel, XYZ } from "./MotionChart";
 import { noCameras, noSlots, PoseScene, recentSceneSample, recordedOrientation, type SceneCamera, type SceneReference } from "./PoseScene";
 
 type Take = { id: string; name: string; variant: string; created_at: string; duration: number };
@@ -180,7 +180,7 @@ function MeasurementPlayer({ take, data, viewerWidth, onResize }: {
   const fixed = recentReading(rows, readoutIndex, readoutTime, "extrinsic");
   const body = recentReading(rows, readoutIndex, readoutTime, "intrinsic");
   const segment = hasSegment ? recentReading(rows, readoutIndex, readoutTime, "segment") : undefined;
-  const xyz = coords?.[basis];
+  const xyz = basis === "center" ? frdVector(coords?.center) : coords?.take_delta;
   const metadata = coords ?? readoutRow;
   const readoutFrames = framesOf(metadata, data.cameras.length);
   const hasCenter = React.useMemo(() => rows.some(row => row.center !== null), [rows]);
@@ -282,7 +282,7 @@ function MeasurementPlayer({ take, data, viewerWidth, onResize }: {
   }
   async function copy() {
     if (!xyz || !coords) return;
-    const prefix = basis;
+    const prefix = basis === "center" ? "frd_center" : "frd_delta";
     const header = ["time_s", ...readoutFrames.map((_,i) => `camera${i+1}_frame`), ...axes.map(a => prefix + "_" + a.toLowerCase() + "_mm")];
     try {
       await navigator.clipboard.writeText(header.join("\t") + "\n"
@@ -346,14 +346,14 @@ function MeasurementPlayer({ take, data, viewerWidth, onResize }: {
               <b style={{ color: colors[i] }}>{basis === "take_delta" ? "Δ" : ""}{axis}</b>
               <strong>{xyz ? xyz[i].toFixed(2) : "—"}</strong><small>mm</small></div>)}</div>
             <div className="readout-meta">
-              <div className="sample-stamp"><span>좌표 측정 시각</span><b>{coords ? timeLabel(coords.t) : "—"}</b></div>
+              <div className="sample-stamp"><span>CAM 01 FRD · 좌표 측정 시각</span><b>{coords ? timeLabel(coords.t) : "—"}</b></div>
               <div className="sample-stamp"><span>책상 위 회전<HeldLabel held={!!heading && heading !== readoutRow}/></span><b>{heading ? heading.heading.toFixed(1)+"°" : "—"}</b></div>
               {hasSegment && <div className="sample-stamp angle-reading"><span>구간 회전벡터 · CAM 01 X/Y/Z<HeldLabel held={!!segment && segment !== readoutRow}/></span>
-                <b>{segment?.segment?.map(v => v.toFixed(1)+"°").join(" / ") ?? "—"}</b></div>}
+                <b>{frdVector(segment?.segment)?.map(v => v.toFixed(1)+"°").join(" / ") ?? "—"}</b></div>}
             </div>
             <details className="result-details" onToggle={e => setDetails(e.currentTarget.open)}>
               <summary>측정 상세</summary>
-              <p className="coordinate-note">CAM 01 기준으로 +X는 오른쪽, +Y는 아래, +Z는 카메라에서 멀어지는 방향입니다.</p>
+              <p className="coordinate-note">CAM 01 기준 +X는 렌즈 전방, +Y는 오른쪽, +Z는 아래입니다.</p>
               {hasSource && <div className="sample-stamp"><span>측정 방식</span><b>{metadata?.source ? { primary: "기본 추정", assist: "보조 융합", position_only: "위치만" }[metadata.source] : "—"}
                 {metadata?.output_age_ms != null && ` · 출력까지 ${metadata.output_age_ms.toFixed(0)} ms`}</b></div>}
               {hasSlots && <div className="sample-stamp"><span>측정 카메라</span><b>{metadata?.used_slots?.length ? "CAM "+metadata.used_slots.map(s => String(s).padStart(2,"0")).join(" · ") : "—"}</b></div>}
@@ -365,7 +365,8 @@ function MeasurementPlayer({ take, data, viewerWidth, onResize }: {
             <div className="result-exports">
               {hasSegment && <button disabled={segmentBusy || !readoutRow?.rotation} onClick={() => void startSegment()}>이 시점에서 구간 시작</button>}
               <button disabled={!xyz} onClick={() => void copy()}><Copy/>표시 좌표 복사</button>
-              <a download href={url + "/motion_pose.csv"}><Download/>전체 좌표 CSV</a>
+              <a download href={url + "/motion_frd.csv"}><Download/>그래프 FRD 좌표 CSV</a>
+              <a download href={url + "/motion_pose.csv"}><Download/>원본 측정 CSV</a>
               {replay.phase === "ready" ? <a href={url + "/motion_replay.mp4"} download={take.name + ".mp4"}><Download/>분석 MP4 저장</a>
                 : replay.phase === "unavailable" ? <small>분석 영상 생성에 필요한 원본 파일이 없습니다.</small>
                 : <button disabled={requesting || replay.phase === "building"} onClick={() => void build()}><Film/>
@@ -423,7 +424,7 @@ export function MotionAnalysisView({ initialFolder, onCapture }: { initialFolder
         {!takes.length && <option value="">선택 가능한 촬영 없음</option>}
         {takes.map(item => <option key={item.id} value={item.id}>{takeLabel(item)}</option>)}</select></label>
       <button aria-label="촬영 목록 새로고침" onClick={() => setRevision(n => n + 1)}><RefreshCw/></button>
-      {take && !hasPlayer && <a className="csv-link" download href={API_BASE + "/api/motion/" + take.id + "/motion_pose.csv"}><Download/>전체 좌표 CSV</a>}
+      {take && !hasPlayer && <a className="csv-link" download href={API_BASE + "/api/motion/" + take.id + "/motion_pose.csv"}><Download/>원본 측정 CSV</a>}
     </div></header>
     {error && <div className="studio-error-banner" role="alert">{error}</div>}
     {hasPlayer

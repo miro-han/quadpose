@@ -35,12 +35,13 @@ class RotationAngleTests(unittest.TestCase):
         location = np.array([[50,12,8],[72,15,7],[np.nan]*3,[70,10,9]])
         table = np.rec.fromarrays([*location.T,*q.T], names=('delta_x_mm','delta_y_mm','delta_z_mm',*QUAT_FIELDS))
         delta, fixed, body = take_coordinates(table)
-        np.testing.assert_allclose(delta[[0,1,3]], [[0,0,0],[22,3,-1],[20,-2,1]])
+        np.testing.assert_allclose(delta[[0,1,3]], [[0,0,0],[-1,22,3],[1,20,-2]])
         self.assertTrue(np.isnan(delta[2]).all())
         for series in (fixed,body):
             self.assertTrue(np.isnan(series[[0,2]]).all())
             np.testing.assert_allclose(series[1], 0, atol=1e-10)
-        np.testing.assert_allclose(body[3], [35,-20,10], atol=1e-10)
+        optical_to_frd = np.array([[0,0,1],[1,0,0],[0,1,0]])
+        np.testing.assert_allclose(matrix(body[3,::-1]), optical_to_frd @ start.T @ current @ optical_to_frd.T, atol=1e-10)
         # Historical files recorded rotations relative to a separate tracking reference.
         reference = matrix([5,-12,33])
         for camera_axes in (False,True):
@@ -55,6 +56,22 @@ class RotationAngleTests(unittest.TestCase):
             self.assertTrue(np.isnan(limited_body if camera_axes else limited_fixed).all())
             np.testing.assert_allclose((limited_fixed if camera_axes else limited_body)[1],
                                        (fixed if camera_axes else body)[3], atol=1e-9)
+
+    def test_optical_directions_and_compound_rotation_in_aircraft_axes(self):
+        # Columns of C are optical right, down and forward expressed in FRD.
+        C = np.array([[0,0,1],[1,0,0],[0,1,0]])
+        start = matrix([-32,15,57])
+        for fixed_rpy in ([30,0,0],[0,-25,0],[0,0,40],[27,32,-48],[73,90,14]):
+            current = C.T @ matrix(fixed_rpy) @ C @ start
+            quats = np.array([camera_quaternion(start), -camera_quaternion(current)])
+            for step, expected in [([0,0,60],[60,0,0]), ([19,0,0],[0,19,0]), ([0,24,0],[0,0,24])]:
+                positions = np.array([[0,0,0],step])
+                table = np.rec.fromarrays([*positions.T,*quats.T],
+                                          names=('delta_x_mm','delta_y_mm','delta_z_mm',*QUAT_FIELDS))
+                delta, fixed, body = take_coordinates(table)
+                np.testing.assert_allclose(delta[1], expected)
+                np.testing.assert_allclose(matrix(fixed[1]), matrix(fixed_rpy), atol=1e-9)
+                np.testing.assert_allclose(matrix(body[1,::-1]), C @ start.T @ current @ C.T, atol=1e-9)
 
     def test_external_x_after_vertical_pitch_uses_fixed_camera_axes(self):
         for pitch in (-90, -89.99, 90):

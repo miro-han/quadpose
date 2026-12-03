@@ -1,4 +1,5 @@
 from importlib.util import find_spec
+import io
 import tempfile
 import time
 import threading
@@ -252,7 +253,7 @@ class StudioStereoTests(unittest.TestCase):
         self.assertAlmostEqual(np.linalg.norm(quaternion), 1., places=8)
         for name in ('take_delta', 'extrinsic', 'intrinsic'):
             np.testing.assert_allclose(sample[name], 0., atol=1e-7)
-        self.assertAlmostEqual(row['intrinsic_yaw_deg'], 0., places=7)
+        self.assertAlmostEqual(row['frd_intrinsic_yaw_deg'], 0., places=7)
         np.testing.assert_allclose(payload['scene_reference']['rotation'], truth.rotation, atol=.08)
         np.testing.assert_allclose(sample['center'], session.tracker.last.translation * 1000, atol=.001)
         self.assertEqual(sample['frame1'], 0)
@@ -383,7 +384,7 @@ class StudioStereoTests(unittest.TestCase):
                                                stop_monotonic_ns=1_000_000_000))
         (take / 'motion_pose.csv').write_text(
             'time_s,camera1_frame,camera2_frame,delta_x_mm,delta_y_mm,delta_z_mm\n'
-            '0.1,0,1,0,2,-3\n0.2,1,nan,nan,nan,nan\n', encoding='utf8')
+            '0.1,0,1,0,2,-3\n0.2,1,nan,nan,nan,nan\n0.3,2,3,4,9,17\n', encoding='utf8')
         library = MotionLibrary(self.folder)
         key = library.list()[0]['id']
         (take / 'camera_2_timestamps.csv').write_text(
@@ -398,6 +399,12 @@ class StudioStereoTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             library.samples(key, segment_start=.1)
         self.assertEqual(result['rows'][0]['delta'], [0., 2., -3.])
+        downloaded = np.genfromtxt(io.BytesIO(library.frd_csv(key)), delimiter=',', names=True)
+        for axis, expected in zip('xyz', [20, 4, 7]):
+            values = downloaded[f'frd_delta_{axis}_mm']
+            np.testing.assert_allclose(values, [0., np.nan, expected])
+        self.assertEqual(result['rows'][2]['take_delta'], [20., 4., 7.])
+        self.assertTrue(np.isnan(downloaded['frd_intrinsic_yaw_deg']).all())
         self.assertIsNone(result['rows'][0]['center'])
         self.assertIsNone(result['rows'][1]['delta'])
         self.assertIsNone(result['rows'][1]['frame2'])

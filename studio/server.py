@@ -1206,6 +1206,16 @@ class StudioHandler(BaseHTTPRequestHandler):
                 raise ValueError
             key = parts[2]
             _, folder, _ = STATE.motion.entry(key)
+            if len(parts) == 4 and parts[3] == "motion_frd.csv":
+                body = STATE.motion.frd_csv(key)
+                self.send_response(HTTPStatus.OK)
+                self._send_cors()
+                self.send_header("Content-Type", "text/csv; charset=utf-8")
+                self.send_header("Content-Disposition", 'attachment; filename="motion_frd.csv"')
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
             if len(parts) == 4 and parts[3] in ("motion_replay.mp4", "motion_pose.csv"):
                 target = folder / parts[3]
                 if not target.is_file():

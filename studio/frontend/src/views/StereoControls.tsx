@@ -27,6 +27,8 @@ const legacySolveFailure = /^(?:CAM \d+·\d+ · )?(?:독립 검증 오차 |독�
 interface MeasurementReadings {
   center_mm: number[];
   rotation_deg: number[] | null;
+  frd_extrinsic_deg?: number[] | null;
+  frd_intrinsic_deg?: number[] | null;
   segment_deg?: number[] | null;
   table_yaw_deg: number | null;
   turns: number;

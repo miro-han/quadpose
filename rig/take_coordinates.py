@@ -7,10 +7,24 @@ import numpy as np
 
 QUAT_FIELDS = tuple(f'object_to_cam1_q{axis}' for axis in 'wxyz')
 RPY_FIELDS = ('roll_deg', 'pitch_deg', 'yaw_deg')
-CHART_FIELDS = ('take_delta_x_mm', 'take_delta_y_mm', 'take_delta_z_mm',
-                'extrinsic_roll_deg', 'extrinsic_pitch_deg', 'extrinsic_yaw_deg',
-                'intrinsic_yaw_deg', 'intrinsic_pitch_deg', 'intrinsic_roll_deg')
+CHART_FIELDS = ('frd_delta_x_mm', 'frd_delta_y_mm', 'frd_delta_z_mm',
+                'frd_extrinsic_roll_deg', 'frd_extrinsic_pitch_deg', 'frd_extrinsic_yaw_deg',
+                'frd_intrinsic_yaw_deg', 'frd_intrinsic_pitch_deg', 'frd_intrinsic_roll_deg')
 CONJUGATE = np.array([1., -1., -1., -1.])
+
+
+def frd_vector(optical):
+    """Right/down/forward optical components → forward/right/down components."""
+    return np.asarray(optical)[..., [2, 0, 1]]
+
+
+def frd_attitude(optical_q):
+    """Change both bases of an active orientation: R_frd = C R_opt Cᵀ.
+
+    Conjugating a Hamilton quaternion by this proper rotation preserves w
+    and rotates its vector part, including for an arbitrary tilted body.
+    """
+    return np.asarray(optical_q)[..., [0, 3, 1, 2]]
 
 
 def camera_quaternion(rotation):
@@ -62,7 +76,7 @@ def relative_angles(start, current, *, fixed=True, body=True):
 
 def columns(table, names):
     missing = np.full(len(table), np.nan)
-    return np.column_stack([table[name] if name in table.dtype.names else missing for name in names])
+    return np.column_stack([table[name] if name in table.dtype.names else missing for name in names]).astype(float, copy=False)
 
 
 def read_table(folder):
@@ -93,7 +107,7 @@ def pose_reference(folder):
 
 
 def take_coordinates(table, reference_rotation=None):
-    """Return ΔXYZ (mm), fixed CAM 01 XYZ and moving body ZYX (degrees).
+    """Return FRD displacement (mm), fixed CAM 01 XYZ and moving body ZYX (degrees).
 
     Each origin is its first measured sample in this take. A legacy relative
     attitude without an absolute reference only identifies one of the frames.
@@ -114,6 +128,7 @@ def take_coordinates(table, reference_rotation=None):
     measured = np.flatnonzero(np.isfinite(position).all(axis=1))
     if measured.size:
         position -= position[measured[0]]
+    position = frd_vector(position)
     missing = np.full((len(table),3), np.nan)
     absolute = all(k in table.dtype.names for k in QUAT_FIELDS)
     camera_axes = 'rotation_frame_slot' in table.dtype.names
@@ -131,6 +146,7 @@ def take_coordinates(table, reference_rotation=None):
     if not valid.any():
         return position, missing, missing.copy()
     q = np.divide(q, norm[:,None], out=np.full_like(q,np.nan), where=valid[:,None])
+    q = frd_attitude(q)
     fixed, body = relative_angles(q[np.flatnonzero(valid)[0]], q,
                                   fixed=absolute or camera_axes, body=absolute or not camera_axes)
     return position, missing if fixed is None else fixed, missing if body is None else body

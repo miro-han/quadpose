@@ -7,13 +7,17 @@ export type ChartPoint = { t: number; delta: XYZ | null; rotation?: XYZ | null; 
 export type Quantity = "take_delta" | "extrinsic" | "intrinsic";
 export type AxisRange = { min: number; max: number };
 export const axes = ["X", "Y", "Z"] as const;
+export const opticalIndexForFrd = [2, 0, 1] as const;
+export function frdVector(optical: readonly number[] | null | undefined): XYZ | null {
+  return optical ? opticalIndexForFrd.map(i => optical[i]) as XYZ : null;
+}
 export const colors = ["var(--axis-x)", "var(--axis-y)", "var(--axis-z)"];
 export const plots = [
-  {quantity: "take_delta", title: "시작점 대비 변위 · CAM 01", unit: "mm"},
-  {quantity: "extrinsic", title: "Extrinsic · CAM 01 고정축 X→Y→Z", unit: "°"},
-  {quantity: "intrinsic", title: "Intrinsic · 물체 이동축 Z→Y→X", unit: "°"},
+  {quantity: "take_delta", title: "시작점 대비 변위 · CAM 01 FRD", unit: "mm"},
+  {quantity: "extrinsic", title: "Extrinsic · CAM 01 고정 FRD · X→Y→Z", unit: "°"},
+  {quantity: "intrinsic", title: "Intrinsic · 물체 이동 FRD · Z→Y→X", unit: "°"},
 ] as const;
-const seriesLabels = {take_delta: axes, extrinsic: ["롤 X","피치 Y","요 Z"], intrinsic: ["요 Z","피치 Y","롤 X"]};
+const seriesLabels = {take_delta: ["X 전방","Y 오른쪽","Z 아래"], extrinsic: ["롤 X","피치 Y","요 Z"], intrinsic: ["요 Z","피치 Y","롤 X"]};
 const bodyColors = [colors[2], colors[1], colors[0]];
 
 export function timeLabel(t: number) {
