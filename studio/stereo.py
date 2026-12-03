@@ -18,6 +18,7 @@ from capture.motion_take import MotionTake
 from experiments.async_pose.fusion import Result
 from rig.box_motion import TrackingGap
 from rig.box_pair import MIN_PAIRS, PLAIN_BOARD, pair_info, solve_pair
+from rig.cad_keypoint_assist import create_cad_tracker, default_checkpoint as cad_kp_checkpoint
 from rig.cad_motion import CadMotion, model as cad_model
 from rig.common import load_json, write_json
 from rig.live_cuboid import CuboidMotion, table_heading
@@ -157,6 +158,8 @@ class StereoSession:
                         tracking_method='cad' if isinstance(self.tracker, CadMotion) else
                                         'vision' if isinstance(self.tracker, VisionMotion) else
                                         'current_frame' if isinstance(self.tracker, FrameMotion) else None,
+                        keypoint_recovery_available=cad_kp_checkpoint() is not None,
+                        keypoint_rescues=int(getattr(self.tracker, 'keypoint_rescues', 0)),
                         needs_rotation_reference=bool(getattr(self.tracker, 'needs_rotation_reference', False)),
                         calibration_progress=self.calibration_progress,
                         plot_origin_mm=None if self.plot_center is None else self.plot_center.tolist(),
@@ -321,7 +324,7 @@ class StereoSession:
                 frames = [views[i].data[0] for i in (1,2,3)]
         # Global CAD registration can span multiple preview polls.
         if model == 'cad':
-            tracker = CadMotion(rig,frames)
+            tracker = create_cad_tracker(rig, frames)
         elif model == 'vision':
             tracker = VisionMotion(rig,frames)
         else:
