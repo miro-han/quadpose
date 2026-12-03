@@ -161,7 +161,8 @@ def surface(occupied, lower, spacing):
     return vertices,np.asarray(faces)
 
 
-def reconstruct(frames, rig):
+def initial_volume(frames, rig):
+    """Return occupied grid, grid origin and spacing in metres, object center, and image regions."""
     cameras = calibrated_views(rig)
     distortion = [np.array(d) for d in rig['D']]
     center,span,regions = select_regions(frames,cameras,distortion)
@@ -190,11 +191,16 @@ def reconstruct(frames, rig):
         size[clipped] += 40
     else:
         raise TrackingGap('현재 카메라 시차로 물체의 깊이 범위를 확정하기 어렵습니다.')
-    vertices,faces = surface(volume,lower,spacing)
     origin = xyz[keep].mean(0)
+    return volume, lower, spacing, origin, regions
+
+
+def reconstruct(frames, rig):
+    volume, lower, spacing, origin, regions = initial_volume(frames,rig)
+    vertices,faces = surface(volume,lower,spacing)
     local = np.round((vertices-origin)*1000,2)
     digest = hashlib.sha256(local.tobytes()+faces.tobytes()+origin.tobytes()).hexdigest()[:16]
     shape = dict(id='vision-'+digest,label='영상 복원 물체',calibration_id=rig['calibration_id'],
                  reference_center_mm=(origin*1000).tolist(), vertices_mm=local.tolist(),faces=faces.tolist(),
-                 voxel_mm=spacing*1000, volume_mm3=float(keep.sum()*(spacing*1000)**3))
+                 voxel_mm=spacing*1000, volume_mm3=float(volume.sum()*(spacing*1000)**3))
     return shape, regions
