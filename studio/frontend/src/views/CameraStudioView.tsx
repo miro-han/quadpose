@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Box, Camera, ChevronDown, Circle, ExternalLink, FolderOpen, Plug, RefreshCw, SlidersHorizontal, Square, Video } from "lucide-react";
 import { API_BASE, cameraStreamUrl, rpc } from "../api";
 import { CompactSelector, MaterialSurface, StatusPill, UtilityAction, UtilityInput, UtilitySelect } from "../ui";
-import { axes, AxisLegend, AxisRange, colors, frdVector, MotionChart, plots } from "./MotionChart";
+import { axes, AxisLegend, AxisRange, colors, frdVector, MotionChart, plots, quaternionColors, segmentQuaternion } from "./MotionChart";
 import { StereoControls, type StereoStatus } from "./StereoControls";
 import { LivePoseScene } from "./PoseScene";
 
@@ -60,7 +60,7 @@ const measuredBench = {
   max: [324, 162, 944],
 };
 const boxRadiusMm = 75; // Half the diagonal of the 100 × 100 × 50 mm box.
-const angleAxis = { min: -180, max: 180 };
+const quaternionAxis = { min: -1, max: 1 };
 const benchSpanMm = Math.ceil((Math.max(...measuredBench.max.map((v,i) => v-measuredBench.min[i])) + boxRadiusMm) / 100)*100;
 const benchSpanAxis = { min: -benchSpanMm, max: benchSpanMm };
 
@@ -85,10 +85,10 @@ function LivePlots({ stereo }: { stereo: StereoStatus }) {
   const { history } = stereo;
   const start = history[0]?.t ?? 0, end = history.at(-1)?.t ?? start;
   return <div className="demo-plots">{plots.map(({quantity, title, unit}) => {
-    const range = quantity === "take_delta" ? savedBounds : angleAxis;
+    const range = quantity === "take_delta" ? savedBounds : quaternionAxis;
     return <section className="demo-plot" key={quantity} aria-label={title}>
       <header><h3>{title} <small>{unit}</small></h3><AxisLegend quantity={quantity}/></header>
-      {range ? <MotionChart rows={history} quantity={quantity} start={start} end={end} fixedAxis={range} showTime={quantity === "intrinsic"}/>
+      {range ? <MotionChart rows={history} quantity={quantity} start={start} end={end} fixedAxis={range} showTime={quantity === "quaternion"}/>
         : <p>첫 위치 측정을 기다립니다.</p>}
     </section>;
   })}</div>;
@@ -151,8 +151,8 @@ export function CameraStudioView({ defaultRecordingsDir, onAnalyze }: {
     new URLSearchParams(window.location.search).get("view") === "rig" ? "pose" : "split");
   const [fourthCamera, setFourthCamera] = useState(false);
   const [graphsOpen, setGraphsOpen] = useState(false);
-  const [rotationView, setRotationView] = useState("extrinsic");
-  const [modelChoice, setModelChoice] = useState("stepped-specimen-v1");
+  const [rotationView, setRotationView] = useState("quaternion");
+  const [modelChoice, setModelChoice] = useState("vision");
   const lastSelection = useRef<Record<number, string> | null>(null);
 
   async function scan(target: string, previous: Record<number, string> | null = null) {
@@ -204,9 +204,7 @@ export function CameraStudioView({ defaultRecordingsDir, onAnalyze }: {
   const hasSegment = stereo?.segment_readout === true;
   const showSegment = hasSegment && rotationView === "segment";
   const centerFrd = frdVector(readings?.center_mm);
-  const showIntrinsic = rotationView === "intrinsic";
-  const displayedAngles = showSegment ? frdVector(readings?.segment_deg)
-    : showIntrinsic ? readings?.frd_intrinsic_deg : readings?.frd_extrinsic_deg;
+  const displayedQuaternion = showSegment ? segmentQuaternion(readings?.segment_deg) : readings?.quaternion;
   const tracking = stereo?.phase === "tracking";
   const views = slots.map(n => status?.slots.find(s => s.slot === n));
   const ready = views.every(receiving);
@@ -251,7 +249,7 @@ export function CameraStudioView({ defaultRecordingsDir, onAnalyze }: {
         {mode !== "overlay" && !showFourth && <MaterialSurface key="pose" as="section" opticalEffects={false} className="camera-card live-scene-card" aria-label="3D 자세 모니터">
           <header className="camera-card-head"><strong><Box size={14}/> 3D 자세</strong>
             <span className="studio-label">CAM 01 기준</span></header>
-          {canShowScene ? <LivePoseScene key={stereo.calibration_id} tracking={tracking} previewModel={stereo.specimen_available ? modelChoice : "cuboid"}/>
+          {canShowScene ? <LivePoseScene key={stereo.calibration_id} tracking={tracking} previewModel={stereo.vision_available ? modelChoice : "cuboid"}/>
             : <div className="camera-viewport"><span className="camera-placeholder">
               {connected ? "보정이 완료되면 카메라 배치를 표시합니다." : "카메라 연결 및 보정 대기"}</span></div>}
         </MaterialSurface>}
@@ -279,16 +277,15 @@ export function CameraStudioView({ defaultRecordingsDir, onAnalyze }: {
           {rec.has_motion && <UtilityAction onClick={() => onAnalyze(rec.folder_name)}>이 촬영의 결과 보기</UtilityAction>}</section>}
 
         {tracking && <section className="sidebar-section demo-position" aria-label="실시간 위치 측정">
-          <h2>{stereo?.tracking_method === "stepped-specimen-v1" ? "시편 기준점" : "물체 중심"} 위치 <small>CAM 01 FRD · mm{readings?.held_position && " · 직전값"}</small></h2>
+          <h2>{stereo?.tracking_method === "vision" ? "복원 기준점" : "물체 중심"} 위치 <small>CAM 01 FRD · mm{readings?.held_position && " · 직전값"}</small></h2>
           <div className="demo-axis-row">{axes.map((axis,i) => <div key={axis}>
             <b style={{color: colors[i]}}>{axis}</b><strong>{centerFrd?.[i]?.toFixed(1) ?? "—"}</strong></div>)}</div>
           <small>+X 렌즈 전방 · +Y 오른쪽 · +Z 아래</small>
-          <h2>물체 회전 <small>{showIntrinsic ? "물체 FRD" : "CAM 01 FRD"} · °{readings?.held_rotation && " · 직전값"}</small></h2>
-          <UtilitySelect aria-label="회전 표시 방식" value={rotationView} onChange={e => setRotationView(e.target.value)}>
-            <option value="extrinsic">Extrinsic · 고정축 X→Y→Z</option><option value="intrinsic">Intrinsic · 이동축 Z→Y→X</option>
-            {hasSegment && <option value="segment">구간 회전벡터</option>}</UtilitySelect>
-          <div className="demo-axis-row">{(showSegment ? axes : showIntrinsic ? ["요 Z","피치 Y","롤 X"] : ["롤 X","피치 Y","요 Z"]).map((axis,i) => <div key={axis}>
-            <b style={{color:colors[showIntrinsic ? 2-i : i]}}>{axis}</b><strong>{displayedAngles?.[i]?.toFixed(1) ?? "—"}</strong>
+          <h2>회전 쿼터니언 <small>CAM 01 FRD{readings?.held_rotation && " · 직전값"}</small></h2>
+          {hasSegment && <UtilitySelect aria-label="회전 기준" value={rotationView} onChange={e => setRotationView(e.target.value)}>
+            <option value="quaternion">시작 자세 기준</option><option value="segment">구간 시작 자세 기준</option></UtilitySelect>}
+          <div className="demo-axis-row quaternion-row">{["w","x","y","z"].map((axis,i) => <div key={axis}>
+            <b style={{color:quaternionColors[i]}}>{axis}</b><strong>{displayedQuaternion?.[i]?.toFixed(3) ?? "—"}</strong>
           </div>)}</div>
           <small>기여 카메라　{stereo.pose?.used_slots?.map(s => `CAM 0${s}`).join(" · ") || "—"}</small>
           {showSegment && <UtilityAction disabled={busy || !stereo.pose?.segment_deg || !readings?.segment_deg}
@@ -335,7 +332,7 @@ export function CameraStudioView({ defaultRecordingsDir, onAnalyze }: {
             {stereo && !tracking && !recording && <UtilityAction disabled={busy || !rec?.ready} onClick={record}>원본만 녹화</UtilityAction>}
             {rec?.done && !rec.motion_status && <small>저장 완료 · {rec.folder_name}</small>}
             {recording && <small>저장 {rec!.total_written} · 누락 {rec!.total_dropped} 프레임</small>}
-            {tracking && <small>CAM 01 FRD 롤·피치·요 {readings?.frd_extrinsic_deg?.map(v => v.toFixed(1)).join(" / ") ?? "—"}° ·
+            {tracking && <small>CAM 01 FRD w/x/y/z {readings?.quaternion?.map(v => v.toFixed(3)).join(" / ") ?? "—"} ·
               책상 요 {readings?.table_yaw_deg?.toFixed(1) ?? "—"}°{readings?.held_rotation && " (직전값)"} · {readings?.turns ?? "—"}바퀴 ·
               프레임 시차 {readings?.skew_ms.toFixed(1) ?? "—"} ms{readings?.held_position && " (직전값)"}</small>}
             {tracking && stereo.assist_supported && <small>기본 회전 {stereo.primary_count}회 · 보조 {stereo.assist_enabled

@@ -12,7 +12,7 @@ import numpy as np
 from rig.box_motion import TrackingGap
 from rig.common import load_json
 from rig.live_cuboid import CuboidMotion, table_heading
-from rig.take_coordinates import CHART_FIELDS, QUAT_FIELDS, camera_quaternion, chart_inputs, pose_reference, read_table, take_coordinates
+from rig.take_coordinates import CHART_FIELDS, QUAT_FIELDS, camera_quaternion, chart_inputs, pose_reference, read_table, recorded_quaternions, take_coordinates
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -135,7 +135,7 @@ def save(folder, data, duration=None, *, fields=None):
     try:
         # An existing chart depicts the previous CSV if this is a remeasurement.
         (folder/'motion_result.png').unlink(missing_ok=True)
-        save_chart(folder, records['time_s'], series, duration)
+        save_chart(folder, records['time_s'], (series[0],recorded_quaternions(records,pose_reference(folder))[0]), duration)
     except Exception as exc:
         return str(exc) or type(exc).__name__
 
@@ -163,25 +163,25 @@ def chart_from_table(folder):
     if (folder/'session.json').is_file():
         session = load_json(folder/'session.json')
         duration = (session['stop_monotonic_ns']-session['start_monotonic_ns'])/1e9
-    save_chart(folder, rows['time_s'], take_coordinates(rows, pose_reference(folder)), duration)
+    reference = pose_reference(folder)
+    save_chart(folder, rows['time_s'], (take_coordinates(rows,reference)[0],recorded_quaternions(rows,reference)[0]), duration)
 
 
 PLOT_LABELS = (
     ('시작점 대비 변위 · X 전방 / Y 오른쪽 / Z 아래 (mm)', ('ΔX','ΔY','ΔZ')),
-    ('Extrinsic · CAM 01 고정 FRD · X→Y→Z (°)', ('롤 X','피치 Y','요 Z')),
-    ('Intrinsic · 물체 이동 FRD · Z→Y→X (°)', ('요 Z','피치 Y','롤 X')),
+    ('시작 자세 대비 쿼터니언 · CAM 01 FRD', ('W','X','Y','Z')),
 )
 
 
 def draw_chart(fig, folder, t, series, duration):
-    axes = fig.subplots(3,1,sharex=True)
+    axes = fig.subplots(2,1,sharex=True)
     fig.suptitle(f'물체 추적   |   {folder.name}',fontsize=14)
     for ax,values,(title,labels) in zip(axes,series,PLOT_LABELS):
         ax.set_title(title,loc='left',fontsize=10)
         for y,label in zip(values.T,labels):
-            color = {'X':'#b94439','Y':'#177153','Z':'#306eac'}[label[-1]]
+            color = {'W':'#ab7726','X':'#b94439','Y':'#177153','Z':'#306eac'}[label[-1]]
             ax.plot(t,y,'.',markersize=3,label=label,color=color)
-        ax.legend(loc='upper right',ncol=3)
+        ax.legend(loc='upper right',ncol=len(labels))
         ax.grid(alpha=.2)
         if not np.isfinite(values).any():
             ax.text(.5,.5,'계산 가능한 측정 또는 기준 자세가 없습니다',transform=ax.transAxes,ha='center')

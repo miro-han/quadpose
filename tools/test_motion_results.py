@@ -24,10 +24,11 @@ class MotionResultTests(unittest.TestCase):
                          patch.object(motion_results.os, 'startfile', create=True) as opened:
                         motion_results.main()
                     render.assert_called_once()
-                    times, (position, fixed, body) = render.call_args.args[1:3]
+                    times, (position, quaternion) = render.call_args.args[1:3]
                     np.testing.assert_allclose(times, [.5])
                     np.testing.assert_allclose(position, [[0,0,0]])
-                    self.assertTrue(np.isnan(fixed).all() and np.isnan(body).all())
+                    self.assertEqual(quaternion.shape,(1,4))
+                    self.assertTrue(np.isnan(quaternion).all())
                     opened.assert_called_once_with(folder/'motion_result.png')
                     self.assertEqual(table.read_bytes(), original)
 

@@ -3,12 +3,12 @@ import { Camera, Check, ChevronLeft, ChevronRight, Copy, Download,
   Film, Focus, Pause, Play, RefreshCw } from "lucide-react";
 import { API_BASE, rpc } from "../api";
 import { MaterialSurface } from "../ui";
-import { axes, AxisLegend, ChartPoint, colors, frdVector, MotionChart, plots, timeLabel, XYZ } from "./MotionChart";
-import { noCameras, noSlots, PoseScene, recentSceneSample, recordedOrientation, type SceneCamera, type SceneReference, type SceneShape } from "./PoseScene";
+import { axes, AxisLegend, ChartPoint, colors, frdVector, MotionChart, plots, segmentQuaternion, type Quaternion, timeLabel, XYZ } from "./MotionChart";
+import { noCameras, noSlots, PoseScene, recentSceneSample, recordedOrientation, quaternionMatrix, type SceneCamera, type SceneReference, type SceneShape } from "./PoseScene";
 
 type Take = { id: string; name: string; variant: string; created_at: string; duration: number };
 type Sample = ChartPoint & { frame1: number | null; frame2: number | null; frame3?: number | null; center: XYZ | null; used_slots?: number[] | null;
-  measured_rpy?: XYZ | null; source?: "primary" | "assist" | "position_only" | null; output_age_ms?: number | null };
+  optical_q?: Quaternion | null; measured_rpy?: XYZ | null; source?: "primary" | "assist" | "position_only" | null; output_age_ms?: number | null };
 type Replay = { phase: "ready" | "missing" | "building" | "error" | "unavailable"; message?: string };
 type Data = { rows: Sample[]; cameras: boolean[]; camera_times?: (number[] | null)[]; rotation_frame_slot?: number | null;
   scene_reference?: SceneReference | null; scene_cameras?: SceneCamera[]; scene_shape?: SceneShape | null;
@@ -19,7 +19,7 @@ const replayFps = 24;
 const readoutHz = 5;
 const defaultViewerWidth = 49;
 const takeLabel = (take: Take) => (take.created_at ? take.created_at.slice(0, 19).replace("T", " ") : take.name)
-  + (take.variant ? " · " + (take.variant === "specimen" ? "계단형 시편 재분석" : take.variant) : "");
+  + (take.variant ? " · " + (take.variant === "vision" ? "영상 자동 복원" : take.variant === "specimen" ? "수동 모델 실험" : take.variant) : "");
 
 function sampleIndex(rows: Sample[] | number[], t: number) {
   let lo = 0, hi = rows.length;
@@ -31,7 +31,7 @@ function sampleIndex(rows: Sample[] | number[], t: number) {
   return lo - 1;
 }
 
-function recentReading(rows: Sample[], index: number, t: number, field: "center" | "take_delta" | "extrinsic" | "intrinsic" | "heading" | "segment") {
+function recentReading(rows: Sample[], index: number, t: number, field: "center" | "take_delta" | "quaternion" | "heading" | "segment") {
   let segmentId = rows[index]?.segment_id;
   for (let i = index; i >= 0 && recentSceneSample(rows[i], t); i--) {
     const sample = rows[i];
@@ -122,19 +122,18 @@ function ResultCharts({rows, end, t, onSeek}: {
 }) {
   const measured = React.useMemo(() => ({
     take_delta: rows.filter(r => r.take_delta != null).length,
-    extrinsic: rows.some(r => r.extrinsic != null),
-    intrinsic: rows.some(r => r.intrinsic != null),
+    quaternion: rows.some(r => r.quaternion != null),
   }), [rows]);
   return <MaterialSurface as="section" opticalEffects={false} className="motion-card chart-card" aria-label="촬영 그래프">
     <header className="motion-head"><h2>촬영 그래프</h2><small>위치 측정 {measured.take_delta}회</small></header>
     {plots.map(({quantity, title, unit}) => <section className="result-plot" key={quantity} aria-label={title}>
       <header><h3>{title} <small>{unit}</small></h3><AxisLegend quantity={quantity}/></header>
       <div className="plot-area"><MotionChart rows={rows} quantity={quantity} end={end} cursor={t} onSeek={onSeek}
-        showTime={quantity === "intrinsic"} fitHeight/>
+        showTime={quantity === "quaternion"} fitHeight/>
         {!measured[quantity] && <span className="plot-empty">{quantity === "take_delta" ? "기록된 위치 없음" : "회전 측정 또는 기준 자세 없음"}</span>}
       </div>
     </section>)}
-    <footer className="chart-footer">녹화의 첫 유효 위치와 자세가 각각 0입니다. 그래프를 누르면 해당 시점으로 이동합니다.</footer>
+    <footer className="chart-footer">첫 유효 자세의 쿼터니언은 (1, 0, 0, 0)입니다. 그래프를 누르면 해당 시점으로 이동합니다.</footer>
   </MaterialSurface>;
 }
 
@@ -146,7 +145,7 @@ function MeasurementPlayer({ take, data, viewerWidth, onResize }: {
   const hasSegment = React.useMemo(() => data.rotation_frame_slot === 1 && data.rows.some(r => r.segment != null), [data]);
   const [replay, setReplay] = useState(data.replay);
   const positions = React.useMemo(() => data.rows.filter(r => r.delta || r.center), [data.rows]);
-  const poses = React.useMemo(() => positions.filter(r => r.measured_rpy), [positions]);
+  const poses = React.useMemo(() => positions.filter(r => r.optical_q || r.measured_rpy), [positions]);
   const firstPosition = positions[0], firstPose = poses[0];
   const hasSlots = React.useMemo(() => data.rows.some(r => r.used_slots != null), [data.rows]);
   const hasSource = React.useMemo(() => data.rows.some(r => r.source != null), [data.rows]);
@@ -170,7 +169,7 @@ function MeasurementPlayer({ take, data, viewerWidth, onResize }: {
   // Look up each component on the playhead clock so reverse seeks never inherit a future pose.
   const position = recentSceneSample(positions[sampleIndex(positions, t)], t);
   const pose = recentSceneSample(poses[sampleIndex(poses, t)], t);
-  const rotation = React.useMemo(() => recordedOrientation(pose?.measured_rpy ?? null, data.scene_reference),
+  const rotation = React.useMemo(() => pose?.optical_q ? quaternionMatrix(pose.optical_q) : recordedOrientation(pose?.measured_rpy ?? null, data.scene_reference),
     [pose, data.scene_reference]);
   const readoutTime = playing
     ? playbackStart.current + Math.floor(Math.max(0, t - playbackStart.current) * readoutHz) / readoutHz : t;
@@ -178,8 +177,7 @@ function MeasurementPlayer({ take, data, viewerWidth, onResize }: {
   const readoutRow = recentSceneSample(rows[readoutIndex], readoutTime);
   const coords = recentReading(rows, readoutIndex, readoutTime, basis);
   const heading = recentReading(rows, readoutIndex, readoutTime, "heading");
-  const fixed = recentReading(rows, readoutIndex, readoutTime, "extrinsic");
-  const body = recentReading(rows, readoutIndex, readoutTime, "intrinsic");
+  const attitude = recentReading(rows, readoutIndex, readoutTime, "quaternion");
   const segment = hasSegment ? recentReading(rows, readoutIndex, readoutTime, "segment") : undefined;
   const xyz = basis === "center" ? frdVector(coords?.center) : coords?.take_delta;
   const metadata = coords ?? readoutRow;
@@ -314,8 +312,8 @@ function MeasurementPlayer({ take, data, viewerWidth, onResize }: {
           {mode === "pose" ? <PoseScene delta={position?.delta ?? null} rotation={rotation} reference={data.scene_reference ?? null}
             center={position?.center ?? null} trackingOrigin={data.tracking_origin_mm ?? null} shape={data.scene_shape} shapeId={data.scene_shape_id}
             cameras={data.scene_cameras ?? noCameras} usedSlots={row?.used_slots ?? (hasSlots ? noSlots : null)} archived
-            heldPosition={!!position && !(row?.delta || row?.center)} heldRotation={!!pose && !row?.measured_rpy}
-            normalized={!!firstPose && !data.scene_reference}
+            heldPosition={!!position && !(row?.delta || row?.center)} heldRotation={!!pose && !row?.optical_q && !row?.measured_rpy}
+            normalized={!!firstPose && !firstPose.optical_q && !data.scene_reference}
             positionOnlyArchive={!firstPose} trail={data.rows} until={rows[index]?.t ?? -Infinity}/>
             : mode === "replay" ? <video ref={video} className="replay-screen" playsInline preload="auto"
             aria-label="카메라 영상과 자세 그래프를 합성한 분석 영상" src={url + "/motion_replay.mp4"}
@@ -340,7 +338,7 @@ function MeasurementPlayer({ take, data, viewerWidth, onResize }: {
             <select aria-label="좌표 기준" value={basis}
               onChange={e => { setBasis(e.target.value as typeof basis); setNotice(""); }}>
               <option value="take_delta">촬영 시작점 대비 변위</option>
-              <option value="center" disabled={!hasCenter}>카메라 1 기준 {data.scene_shape_id ? "시편 기준점" : "중심"} 위치{!hasCenter ? " · 기록 없음" : ""}</option>
+              <option value="center" disabled={!hasCenter}>카메라 1 기준 {data.scene_shape_id ? "복원 기준점" : "중심"} 위치{!hasCenter ? " · 기록 없음" : ""}</option>
             </select></header>
           <div className="coordinate-body">
             <div className="axis-values">{axes.map((axis, i) => <div key={axis}>
@@ -349,8 +347,8 @@ function MeasurementPlayer({ take, data, viewerWidth, onResize }: {
             <div className="readout-meta">
               <div className="sample-stamp"><span>CAM 01 FRD · 좌표 측정 시각</span><b>{coords ? timeLabel(coords.t) : "—"}</b></div>
               <div className="sample-stamp"><span>책상 위 회전<HeldLabel held={!!heading && heading !== readoutRow}/></span><b>{heading ? heading.heading.toFixed(1)+"°" : "—"}</b></div>
-              {hasSegment && <div className="sample-stamp angle-reading"><span>구간 회전벡터 · CAM 01 X/Y/Z<HeldLabel held={!!segment && segment !== readoutRow}/></span>
-                <b>{frdVector(segment?.segment)?.map(v => v.toFixed(1)+"°").join(" / ") ?? "—"}</b></div>}
+              {hasSegment && <div className="sample-stamp angle-reading"><span>구간 쿼터니언 · w/x/y/z<HeldLabel held={!!segment && segment !== readoutRow}/></span>
+                <b>{segmentQuaternion(segment?.segment)?.map(v => v.toFixed(3)).join(" / ") ?? "—"}</b></div>}
             </div>
             <details className="result-details" onToggle={e => setDetails(e.currentTarget.open)}>
               <summary>측정 상세</summary>
@@ -359,8 +357,7 @@ function MeasurementPlayer({ take, data, viewerWidth, onResize }: {
                 {metadata?.output_age_ms != null && ` · 출력까지 ${metadata.output_age_ms.toFixed(0)} ms`}</b></div>}
               {hasSlots && <div className="sample-stamp"><span>측정 카메라</span><b>{metadata?.used_slots?.length ? "CAM "+metadata.used_slots.map(s => String(s).padStart(2,"0")).join(" · ") : "—"}</b></div>}
               <div className="sample-stamp"><span>카메라별 프레임</span><b>{readoutFrames.map(f => f ?? "—").join(" / ")}</b></div>
-              <div className="sample-stamp angle-reading"><span>Extrinsic · 롤 / 피치 / 요<HeldLabel held={!!fixed && fixed !== readoutRow}/></span><b>{fixed?.extrinsic?.map(a => a.toFixed(1)+"°").join(" / ") ?? "—"}</b></div>
-              <div className="sample-stamp angle-reading"><span>Intrinsic · 요 / 피치 / 롤<HeldLabel held={!!body && body !== readoutRow}/></span><b>{body?.intrinsic?.map(a => a.toFixed(1)+"°").join(" / ") ?? "—"}</b></div>
+              <div className="sample-stamp angle-reading"><span>상대 쿼터니언 · w/x/y/z<HeldLabel held={!!attitude && attitude !== readoutRow}/></span><b>{attitude?.quaternion?.map(v => v.toFixed(3)).join(" / ") ?? "—"}</b></div>
               {details && mode === "replay" && <div className="source-inspect"><h3>같은 시점의 원본</h3>{rawFrames}</div>}
             </details>
             <div className="result-exports">

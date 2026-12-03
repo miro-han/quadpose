@@ -25,6 +25,7 @@ const calibrationStages: Record<string, string> = {
 const legacySolveFailure = /^(?:CAM \d+·\d+ · )?(?:독립 검증 오차 |독립 검사용 보드 자세를 |공통 교점 방향을 |1번 영상의 판 자세를 |\d+번 기준으로 판을 화면 상하좌우와 |\d+번 내부 보정이 불안정|보정값이 불안정|두 카메라 사이 보정이 불안정)/;
 
 interface MeasurementReadings {
+  quaternion?: number[] | null;
   center_mm: number[];
   rotation_deg: number[] | null;
   frd_extrinsic_deg?: number[] | null;
@@ -52,8 +53,8 @@ export interface StereoStatus {
   assist_status?: { candidates: number; agreements: number; disagreements: number; skipped_frames: number; error: string | null } | null;
   continuous_preview?: boolean;
   frame_detection?: boolean;
-  tracking_method?: "current_frame" | "stepped-specimen-v1" | null;
-  specimen_available?: boolean;
+  tracking_method?: "current_frame" | "vision" | null;
+  vision_available?: boolean;
   needs_rotation_reference?: boolean;
   calibration_progress?: CalibrationProgress | null;
   history: ChartPoint[];
@@ -93,7 +94,7 @@ export function StereoControls({ stereo, ready, recording, refresh, recordButton
   }
   const [useSam, setUseSam] = useState(false);
   const [assist, setAssist] = useState(true);
-  const model = stereo.specimen_available ? modelChoice : "cuboid";
+  const model = stereo.vision_available ? modelChoice : "cuboid";
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => {
@@ -154,13 +155,13 @@ export function StereoControls({ stereo, ready, recording, refresh, recordButton
     title = tracking ? "움직임 기록 중" : "원본 영상 녹화 중";
     hint = tracking ? stereo.message : "녹화를 마치면 촬영 파일을 저장합니다.";
   } else if (tracking) {
-    title = stereo.pose ? (stereo.tracking_method === "stepped-specimen-v1" ? "계단형 시편 추적 중" : "상자 추적 중") : "측정 대기";
+    title = stereo.pose ? (stereo.tracking_method === "vision" ? "영상 복원 물체 추적 중" : "상자 추적 중") : "측정 대기";
     hint = stereo.message;
   } else if (selecting) {
     title = "물체 인식"; hint = "검출한 앞면이 추적할 상자인지 확인하세요.";
   } else if (phase === "ready" && calibrated) {
     title = "검증된 보정값 적용 완료";
-    hint = model === "cuboid" ? "세 카메라에 상자를 보여주고 물체 인식을 시작하세요." : "정지 촬영 때의 위치와 방향에 시편을 놓고 추적을 시작하세요.";
+    hint = model === "cuboid" ? "세 카메라에 상자를 보여주고 물체 인식을 시작하세요." : "세 카메라에 물체 하나가 보이도록 잠시 정지시킨 뒤 시작하세요.";
   }
   return (
     <section className="sidebar-section" aria-label="추적 제어">
@@ -168,9 +169,9 @@ export function StereoControls({ stereo, ready, recording, refresh, recordButton
         <h2>{title}</h2><p>{hint}</p>
       </div>
       <div className="sidebar-section">
-        {phase === "ready" && stereo.specimen_available && !recording &&
-          <label>물체 형상 <select value={model} onChange={e => setModelChoice(e.target.value)} disabled={busy}>
-            <option value="stepped-specimen-v1">계단형 시편 · 영상 복원</option><option value="cuboid">직육면체 상자</option>
+        {phase === "ready" && stereo.vision_available && !recording &&
+          <label>추적 방식 <select value={model} onChange={e => setModelChoice(e.target.value)} disabled={busy}>
+            <option value="vision">영상에서 자동 복원</option><option value="cuboid">기존 직육면체 실험</option>
           </select></label>}
         {phase === "ready" && calibrated && stereo.assist_supported && model === "cuboid" && !recording &&
           <label><input type="checkbox" checked={assist} disabled={busy} onChange={e => setAssist(e.target.checked)}/> 보조 융합</label>}

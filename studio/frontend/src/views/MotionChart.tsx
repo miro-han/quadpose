@@ -1,10 +1,11 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 
 export type XYZ = [number, number, number];
+export type Quaternion = [number, number, number, number];
 export type ChartPoint = { t: number; delta: XYZ | null; rotation?: XYZ | null; heading?: number | null;
-  take_delta?: XYZ | null; extrinsic?: XYZ | null; intrinsic?: XYZ | null;
+  quaternion?: Quaternion | null; take_delta?: XYZ | null; extrinsic?: XYZ | null; intrinsic?: XYZ | null;
   segment?: XYZ | null; segment_id?: number | null };
-export type Quantity = "take_delta" | "extrinsic" | "intrinsic";
+export type Quantity = "take_delta" | "quaternion";
 export type AxisRange = { min: number; max: number };
 export const axes = ["X", "Y", "Z"] as const;
 export const opticalIndexForFrd = [2, 0, 1] as const;
@@ -14,11 +15,18 @@ export function frdVector(optical: readonly number[] | null | undefined): XYZ | 
 export const colors = ["var(--axis-x)", "var(--axis-y)", "var(--axis-z)"];
 export const plots = [
   {quantity: "take_delta", title: "시작점 대비 변위 · CAM 01 FRD", unit: "mm"},
-  {quantity: "extrinsic", title: "Extrinsic · CAM 01 고정 FRD · X→Y→Z", unit: "°"},
-  {quantity: "intrinsic", title: "Intrinsic · 물체 이동 FRD · Z→Y→X", unit: "°"},
+  {quantity: "quaternion", title: "시작 자세 대비 쿼터니언 · CAM 01 FRD", unit: ""},
 ] as const;
-const seriesLabels = {take_delta: ["X 전방","Y 오른쪽","Z 아래"], extrinsic: ["롤 X","피치 Y","요 Z"], intrinsic: ["요 Z","피치 Y","롤 X"]};
-const bodyColors = [colors[2], colors[1], colors[0]];
+const seriesLabels = {take_delta: ["X 전방","Y 오른쪽","Z 아래"], quaternion: ["w","x","y","z"]};
+export const quaternionColors = ["#d5ac63",...colors];
+
+export function segmentQuaternion(optical?: readonly number[] | null): Quaternion | null {
+  const v=frdVector(optical);
+  if (!v) return null;
+  const degrees=Math.hypot(...v), half=degrees*Math.PI/360;
+  const scale=degrees ? Math.sin(half)/degrees : 0;
+  return [Math.cos(half),v[0]*scale,v[1]*scale,v[2]*scale];
+}
 
 export function timeLabel(t: number) {
   const ms = Math.round(Math.max(0, t) * 1000);
@@ -59,7 +67,7 @@ export function MotionChart({ rows, start = 0, end, cursor, onSeek, quantity="ta
   const height = fitHeight ? size.height : (fixedAxis ? 59 : 110) + footer;
   const left = 42, right = width - 12, top = 8, bottom = height - footer;
   const samples = useMemo(() => rows.map(row => row[quantity] ?? null), [rows, quantity]);
-  const palette = quantity === "intrinsic" ? bodyColors : colors;
+  const palette = quantity === "quaternion" ? quaternionColors : colors;
   const x = (t: number) => left + (right - left) * (t - start) / (end - start || 1);
   const { paths, singles, ticks, overflow } = useMemo(() => {
     const axis = fixedAxis ? { ...fixedAxis, ticks: [fixedAxis.min, 0, fixedAxis.max] } : automaticAxis(samples);
@@ -75,7 +83,7 @@ export function MotionChart({ rows, start = 0, end, cursor, onSeek, quantity="ta
       const adjacent = (j: number) => {
         const other = rows[j], neighbor = samples[j];
         if (!neighbor || Math.abs(other.t-row.t) > .35) return false;
-        return quantity === "take_delta" || Math.abs(neighbor[axis]-values[axis]) <= 180;
+        return true;
       };
       const connected = adjacent(i-1);
       if (!connected && !adjacent(i+1)) {
@@ -113,7 +121,7 @@ export function MotionChart({ rows, start = 0, end, cursor, onSeek, quantity="ta
 }
 
 export function AxisLegend({quantity = "take_delta"}: {quantity?: Quantity}) {
-  const palette = quantity === "intrinsic" ? bodyColors : colors;
+  const palette = quantity === "quaternion" ? quaternionColors : colors;
   return <div className="axis-legend">{seriesLabels[quantity].map((axis, i) =>
     <span key={axis}><i style={{ background: palette[i] }} />{axis}</span>)}</div>;
 }

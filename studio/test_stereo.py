@@ -87,18 +87,13 @@ class StudioStereoTests(unittest.TestCase):
         self.assertEqual(load_json(recording.folder/'calibration.json')['rig'], self.rig)
         self.assertIsNone(session.take)
 
-    def test_reference_shape_preview_is_unmeasured_and_cached_by_id(self):
-        from rig.specimen import MODEL_ID, specimen
+    def test_vision_preview_requires_an_acquired_shape(self):
         session = self.connect()
-        self.assertIsNone(session.scene(preview_model=MODEL_ID)['shape_id'])
-        with session.lock:
-            session.rig = dict(session.rig, calibration_id=specimen()['calibration_id'], third={})
-            preview = session.scene(preview_model=MODEL_ID)
-            self.assertEqual(preview['shape']['id'], MODEL_ID)
-            self.assertEqual(preview['tracking_origin_mm'], specimen()['reference_center_mm'])
-            self.assertIsNone(preview['pose'])
-            self.assertNotIn('shape', session.scene(preview_model=MODEL_ID, known_shape=MODEL_ID))
-            self.assertIsNone(session.scene()['shape_id'])
+        self.assertIsNone(session.scene(preview_model='vision')['shape_id'])
+        with self.assertRaises(ValueError):
+            session.start_automatic(model='vision')
+        self.assertIsNone(session.tracker)
+        self.assertEqual(session.phase,'ready')
 
     def test_slow_detection_is_rechecked_on_a_new_bundle_before_publication(self):
         from rig.frame_motion import FrameMotion

@@ -1,14 +1,14 @@
 import React, { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Minus, Plus, RotateCcw } from "lucide-react";
 import { rpc } from "../api";
-import type { ChartPoint, XYZ } from "./MotionChart";
+import type { ChartPoint, Quaternion, XYZ } from "./MotionChart";
 import {frdVector, opticalIndexForFrd} from "./MotionChart";
 
 export type Matrix3 = [XYZ, XYZ, XYZ];
 export type SceneShape = { id: string; label: string; vertices_mm: XYZ[]; faces: number[][] };
 export type SceneReference = { delta: XYZ; rotation: Matrix3 };
 export type SceneCamera = { slot: number; center_mm: XYZ; forward: XYZ; image_plane_mm: XYZ[] };
-type ScenePose = { delta: XYZ; center_mm: XYZ; rotation: Matrix3 | null; used_slots: number[]; t: number };
+type ScenePose = { optical_q?: Quaternion | null; delta: XYZ; center_mm: XYZ; rotation: Matrix3 | null; used_slots: number[]; t: number };
 type SceneTrailPoint = ChartPoint & { center?: XYZ | null };
 type SceneResponse = { reference: SceneReference | null; pose: ScenePose | null; trail: ChartPoint[];
   tracking_origin_mm: XYZ | null; cameras?: SceneCamera[]; calibration_id: string | null;
@@ -60,6 +60,13 @@ function prepareMesh(shape: SceneShape) {
 
 // CSV angles describe R(t) R(zero)^T in fixed CAM 01 axes. The display near
 // vertical pitch and the independently resettable segment graph are separate.
+export function quaternionMatrix(q: Quaternion): Matrix3 {
+  const [w,x,y,z] = q;
+  return [[1-2*(y*y+z*z),2*(x*y-w*z),2*(x*z+w*y)],
+    [2*(x*y+w*z),1-2*(x*x+z*z),2*(y*z-w*x)],
+    [2*(x*z-w*y),2*(y*z+w*x),1-2*(x*x+y*y)]];
+}
+
 export function recordedOrientation(rpy: XYZ | null, reference?: SceneReference | null): Matrix3 | null {
   if (!rpy) return null;
   const [x,y,z] = rpy.map(a => a*Math.PI/180);
@@ -80,7 +87,7 @@ type SceneProps = {
   center: XYZ | null; trackingOrigin: XYZ | null; cameras: SceneCamera[]; usedSlots?: number[] | null;
   trail: SceneTrailPoint[]; until: number; normalized?: boolean; positionOnlyArchive?: boolean;
   archived?: boolean; heldPosition?: boolean; heldRotation?: boolean;
-  shape?: SceneShape | null; shapeId?: string | null;
+  shape?: SceneShape | null; shapeId?: string | null; awaitingShape?: boolean;
 };
 
 // CAM 01 positions and displacements have different origins, even when their axes agree.
@@ -91,7 +98,7 @@ function scenePosition(delta: XYZ | null, center: XYZ | null | undefined, wide: 
 
 export const PoseScene = memo(function PoseScene({ delta, center, rotation, reference, trail, until,
     cameras, trackingOrigin, usedSlots, normalized = false, positionOnlyArchive = false, archived = false,
-    heldPosition = false, heldRotation = false, shape, shapeId }: SceneProps) {
+    heldPosition = false, heldRotation = false, shape, shapeId, awaitingShape = false }: SceneProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const drag = useRef<{id: number; x: number; y: number} | null>(null);
   const [view, setView] = useState(initialView);
@@ -99,7 +106,7 @@ export const PoseScene = memo(function PoseScene({ delta, center, rotation, refe
   const focus = chosenFocus ?? (shapeId ? "box" : "rig");
   const mesh = useMemo(() => shape ? prepareMesh(shape) : null,[shape]);
   const bodyRadius = mesh?.radius ?? 75;
-  const label = shape?.label ?? (shapeId ? "형상 기록 없음" : "상자");
+  const label = shape?.label ?? (awaitingShape ? "영상 복원 대기" : shapeId ? "형상 기록 없음" : "상자");
   const [size, setSize] = useState({ w: 0, h: 0 });
   const zero = reference?.delta ?? origin;
   const wide = cameras.length > 0 && focus === "rig";
@@ -254,7 +261,7 @@ export const PoseScene = memo(function PoseScene({ delta, center, rotation, refe
       }
     }
     if (ghost && mesh) drawMesh(reference?.rotation ?? identity,ghost,true);
-    else if (ghost && !shapeId) {
+    else if (ghost && !shapeId && !awaitingShape) {
       const outline = makeBox(reference?.rotation ?? identity, ghost).map(project);
       g.setLineDash([4,4]);
       for (const [i,j] of edges) line(outline[i],outline[j],"#a3b3bb",1.2);
@@ -281,7 +288,7 @@ export const PoseScene = memo(function PoseScene({ delta, center, rotation, refe
     }
     const p = centerPoint;
     if (!p) return;
-    if (!bodyRotation || (shapeId && !mesh)) {
+    if (!bodyRotation || awaitingShape || (shapeId && !mesh)) {
       const point = project(p);
       marker(point,6,"#efbf72"); marker(point,2,"#151e26");
       return;
@@ -302,7 +309,7 @@ export const PoseScene = memo(function PoseScene({ delta, center, rotation, refe
     triad(p,bodyRotation,62,false);
     marker(project(p),2.5,"#e8f5f4");
   }, [size, view.zoom, extent, spacing, frame, centerPoint, bodyRotation, reference, ghost, trail, until,
-    wide, offset, cameras, usedSlots, heldPosition, mesh, bodyRadius, shapeId]);
+    wide, offset, cameras, usedSlots, heldPosition, mesh, bodyRadius, shapeId, awaitingShape]);
 
   const state = !centerPoint ? (wide && delta ? "물체 절대 위치 기록 없음" : "위치·회전 미측정")
     : heldPosition ? (bodyRotation ? "직전 자세 유지" : "직전 중심 유지")
@@ -311,7 +318,7 @@ export const PoseScene = memo(function PoseScene({ delta, center, rotation, refe
     : positionOnlyArchive ? "CAM 01 회전 기록 없음" : !bodyRotation ? "중심만 측정" : "위치·회전 측정";
   return <div className="pose-scene" aria-label="CAM 01 기준 3D 자세">
     <div className="pose-viewport">
-      <canvas ref={canvas} tabIndex={0} role="img" data-shape-id={shapeId ?? "cuboid"} data-face-count={mesh?.faces.length ?? (shapeId ? 0 : 6)}
+      <canvas ref={canvas} tabIndex={0} role="img" data-shape-id={shapeId ?? (awaitingShape ? "pending" : "cuboid")} data-face-count={mesh?.faces.length ?? (shapeId || awaitingShape ? 0 : 6)}
         aria-label={`${wide ? "보정 카메라 "+cameras.length+"대와 " : ""}${label} 3D 자세 · ${state}. 드래그 또는 방향키로 시점 회전, 휠로 확대`}
         onPointerDown={e => { if (e.button !== 0) return; e.currentTarget.focus({preventScroll:true});
           e.currentTarget.setPointerCapture(e.pointerId); drag.current={id:e.pointerId,x:e.clientX,y:e.clientY}; }}
@@ -334,7 +341,7 @@ export const PoseScene = memo(function PoseScene({ delta, center, rotation, refe
     <div className="pose-caption">
       {cameras.length > 0 && <div className="pose-scope" role="group" aria-label="3D 표시 범위">
         {(["rig","box"] as const).map(scope => <button key={scope} aria-pressed={focus===scope}
-          onClick={() => {setFocus(scope); setView(initialView);}}>{scope==="rig" ? "전체 배치" : shapeId ? "시편 확대" : "상자 확대"}</button>)}</div>}
+          onClick={() => {setFocus(scope); setView(initialView);}}>{scope==="rig" ? "전체 배치" : shapeId ? "물체 확대" : "상자 확대"}</button>)}</div>}
       {ghost && <span className="pose-key"><i className="reference"/>{normalized ? "시작 방향 정규화" : "기준 자세"}</span>}
       <span className="pose-key"><i className={bodyRotation ? "current" : "center"}/>{label} {bodyRotation ? "자세" : shapeId ? "기준점" : "중심"}</span>
       <span className="pose-key"><i className="trail"/>{shapeId ? "기준점" : "중심"} 궤적</span>
@@ -362,7 +369,7 @@ export function LivePoseScene({tracking, previewModel}: {tracking: boolean; prev
     let shapeId: string | null = null, shape: SceneShape | null = null;
     let position: ScenePose | null = null, oriented: ScenePose | null = null;
     let localOrigin = 0;
-    setScene(s => ({...s, delta:null, center:null, rotation:null, heldPosition:false, heldRotation:false, usedSlots:noSlots}));
+    setScene(s => ({...s, shape:null, shapeId:null, delta:null, center:null, rotation:null, heldPosition:false, heldRotation:false, usedSlots:noSlots}));
     const poll = async () => {
       try {
         const sample = await rpc<SceneResponse>("stereo.scene",
@@ -386,7 +393,7 @@ export function LivePoseScene({tracking, previewModel}: {tracking: boolean; prev
         if (sample.pose) {
           if (sample.pose.t !== position?.t) localOrigin = receivedAt - sample.pose.t * 1000;
           position = sample.pose;
-          if (sample.pose.rotation) oriented = sample.pose;
+          if (sample.pose.optical_q || sample.pose.rotation) oriented = sample.pose;
         }
         // Older servers omit the scene clock. Anchor their sample times only on new measurements.
         const sceneTime = sample.scene_time_s ?? (receivedAt - localOrigin) / 1000;
@@ -395,7 +402,7 @@ export function LivePoseScene({tracking, previewModel}: {tracking: boolean; prev
           const p = recentSceneSample(position, now);
           const r = recentSceneSample(oriented, now);
           const measured = recentSceneSample(sample.pose, now);
-          setScene({delta:p?.delta ?? null, center:p?.center_mm ?? null, rotation:r?.rotation ?? null,
+          setScene({delta:p?.delta ?? null, center:p?.center_mm ?? null, rotation:r?.optical_q ? quaternionMatrix(r.optical_q) : r?.rotation ?? null,
             heldPosition:!!p && !measured, heldRotation:!!r && !measured?.rotation,
             usedSlots:measured?.used_slots ?? noSlots, reference:sample.reference, shape, shapeId,
             trackingOrigin:sample.tracking_origin_mm, trail, until:measured?.t ?? Infinity, cameras});
@@ -411,5 +418,5 @@ export function LivePoseScene({tracking, previewModel}: {tracking: boolean; prev
     void poll();
     return () => { active=false; window.clearTimeout(timer); window.clearTimeout(expiry); };
   }, [tracking, previewModel]);
-  return <PoseScene {...scene}/>;
+  return <PoseScene {...scene} awaitingShape={!tracking && previewModel === "vision" && !scene.shape}/>;
 }

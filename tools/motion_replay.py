@@ -16,7 +16,7 @@ from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
 
 from rig.common import load_json
-from rig.take_coordinates import chart_inputs, pose_reference, read_table, take_coordinates
+from rig.take_coordinates import chart_inputs, pose_reference, read_table, recorded_quaternions, take_coordinates
 from tools.motion_results import PLOT_LABELS
 
 
@@ -60,10 +60,10 @@ class Stream:
 class Plots:
     def __init__(self, data, duration, reference=None):
         self.time = data['time_s']
-        groups = take_coordinates(data, reference)
+        groups = (take_coordinates(data,reference)[0],recorded_quaternions(data,reference)[0])
         fig = Figure(figsize=(WIDTH/100,PLOT_HEIGHT/100),dpi=100)
         self.canvas = FigureCanvasAgg(fig)
-        axes = fig.subplots(1,3)
+        axes = fig.subplots(1,2)
         fig.subplots_adjust(left=.065,right=.98,bottom=.105,top=.92,wspace=.20,hspace=.52)
         self.artists = []
         self.cursors = []
@@ -76,7 +76,7 @@ class Plots:
             ax.set_title(title,loc='left',fontsize=10,fontweight='bold',color='#23384b')
             ax.grid(alpha=.2)
             for label,y in zip(labels,values.T):
-                color = {'X':'#b94439','Y':'#177153','Z':'#306eac'}[label[-1]]
+                color = {'W':'#ab7726','X':'#b94439','Y':'#177153','Z':'#306eac'}[label[-1]]
                 line, = ax.plot([],[],'.',color=color,ms=3,label=label,animated=True)
                 self.artists.append((line,y))
             ax.legend(loc='upper right',ncol=len(labels),fontsize=8)

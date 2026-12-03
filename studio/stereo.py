@@ -23,9 +23,9 @@ from rig.live_cuboid import CuboidMotion, table_heading
 from rig.face_recognition import front_faces
 from rig.frame_flow import CameraFlowStream
 from rig.frame_motion import FrameMotion
-from rig.specimen import MODEL_ID, SpecimenMotion, specimen
+from rig.vision_motion import VisionMotion
 from rig.rotation_angles import RotationReadout, camera1_motion_rpy, camera1_rotation_vector
-from rig.take_coordinates import camera_quaternion, frd_attitude, frd_vector, relative_angles
+from rig.take_coordinates import camera_quaternion, frd_attitude, frd_vector, relative_angles, relative_quaternion
 from rig.turn_counter import TurnCounter
 from studio.pose_assist import LivePoseAssist
 from studio.scene_geometry import camera_layout
@@ -58,7 +58,7 @@ class StereoSession:
         self.scene_cameras = []
         self.scene_trail = []
         self.history = deque(maxlen=600)
-        self.plot_center = self.plot_attitude = None
+        self.plot_center = self.plot_attitude = self.previous_quaternion = None
         self.first_stamp = None
         self.last_measurement_stamp = 0
         self.assist = None
@@ -109,7 +109,7 @@ class StereoSession:
             self.scene_cameras = camera_layout(self.rig)
             self.scene_trail.clear()
             self.history.clear()
-            self.plot_center = self.plot_attitude = None
+            self.plot_center = self.plot_attitude = self.previous_quaternion = None
             self.first_stamp = None
             self.observation = None
             self.samples = []
@@ -135,6 +135,7 @@ class StereoSession:
             rotation = None
         return dict(center_mm=position['center_mm'], turns=position['turns'], skew_ms=position['skew_ms'],
                     rotation_deg=rotation['rotation_deg'] if rotation else None,
+                    quaternion=rotation.get('quaternion') if rotation else None,
                     frd_extrinsic_deg=rotation['frd_extrinsic_deg'] if rotation else None,
                     frd_intrinsic_deg=rotation['frd_intrinsic_deg'] if rotation else None,
                     segment_deg=rotation['segment_deg'] if rotation else None,
@@ -147,13 +148,12 @@ class StereoSession:
                         minimum=MIN_PAIRS, calibration_id=(self.rig or {}).get('calibration_id'),
                         continuous_preview=True, pose_frame_slot=1, segment_readout=True,
                         independent_camera_flow=self.camera_flow is not None,
-                        specimen_available=bool(self.rig and 'third' in self.rig and
-                                                self.rig.get('calibration_id')==specimen()['calibration_id']),
-                        assist_supported=not isinstance(self.tracker, SpecimenMotion), assist_enabled=self.assist is not None,
+                        vision_available=bool(self.rig and 'third' in self.rig),
+                        assist_supported=not isinstance(self.tracker, VisionMotion), assist_enabled=self.assist is not None,
                         primary_count=self.primary_count, assist_count=self.assist_count,
                         assist_status=self.assist.status() if self.assist else None,
                         frame_detection=True,
-                        tracking_method=MODEL_ID if isinstance(self.tracker, SpecimenMotion) else
+                        tracking_method='vision' if isinstance(self.tracker, VisionMotion) else
                                         'current_frame' if isinstance(self.tracker, FrameMotion) else None,
                         needs_rotation_reference=bool(getattr(self.tracker, 'needs_rotation_reference', False)),
                         calibration_progress=self.calibration_progress,
@@ -177,15 +177,11 @@ class StereoSession:
                           trail=self.scene_trail[start:], calibration_id=calibration_id,
                           tracking_origin_mm=(origin.translation*1000).tolist() if origin is not None else None,
                           pose=dict(t=pose['time_s'], delta=pose['delta_mm'], center_mm=pose['center_mm'],
-                                    used_slots=pose['used_slots'], rotation=pose['object_to_cam1_rotation']) if fresh else None)
+                                    used_slots=pose['used_slots'], optical_q=pose.get('optical_q'),
+                                    rotation=pose['object_to_cam1_rotation']) if fresh else None)
             if not calibration_id or known_calibration != calibration_id:
                 result['cameras'] = self.scene_cameras if calibration_id else []
             shape = getattr(self.tracker, 'shape', None)
-            if (self.phase == 'ready' and preview_model == MODEL_ID and calibration_id and 'third' in self.rig
-                    and calibration_id == specimen()['calibration_id']):
-                shape = specimen()
-                result['reference'] = dict(delta=[0.,0.,0.], rotation=np.eye(3).tolist())
-                result['tracking_origin_mm'] = shape['reference_center_mm']
             result['shape_id'] = shape['id'] if shape else None
             if shape and known_shape != shape['id']:
                 result['shape'] = shape
@@ -205,12 +201,12 @@ class StereoSession:
                 self.take = MotionTake(recording)
                 self.take.slots = tuple(self.workers)
                 self.history.clear()
-                self.plot_center = self.plot_attitude = None
+                self.plot_center = self.plot_attitude = self.previous_quaternion = None
                 recording.motion_status = '영상·자세 녹화 중'
 
     def recording_minimum(self):
         with self.lock:
-            return 2 if self.phase == 'tracking' and isinstance(self.tracker, (FrameMotion,SpecimenMotion)) else None
+            return 2 if self.phase == 'tracking' and isinstance(self.tracker, (FrameMotion,VisionMotion)) else None
 
     def detach_take(self):
         with self.measure_gate, self.lock:
@@ -305,14 +301,20 @@ class StereoSession:
 
     def start_automatic(self, assist=True, model='cuboid'):
         with self.lock:
-            if model not in ('cuboid',MODEL_ID):
+            if model not in ('cuboid','vision'):
                 raise ValueError('알 수 없는 물체 형상입니다.')
             if self.phase == 'tracking' and ((model == 'cuboid' and isinstance(self.tracker, FrameMotion)) or
-                                             (model == MODEL_ID and isinstance(self.tracker, SpecimenMotion))):
+                                             (model == 'vision' and isinstance(self.tracker, VisionMotion))):
                 return
             if not self.rig or self.phase not in ('ready', 'selecting'):
                 raise ValueError('보정이 완료된 카메라에서 자동 추적을 시작하세요.')
-            tracker = SpecimenMotion(self.rig) if model == MODEL_ID else FrameMotion(self.rig, camera_pool=self.camera_pool)
+            if model == 'vision':
+                views = synchronized_views(self.workers, {}, time.perf_counter_ns())
+                if set(views) != {1,2,3}:
+                    raise ValueError('세 카메라에 물체를 정지시킨 뒤 다시 시작하세요.')
+                tracker = VisionMotion(self.rig, [views[i].data[0] for i in (1,2,3)])
+            else:
+                tracker = FrameMotion(self.rig, camera_pool=self.camera_pool)
             self.reset()
             self.tracker = tracker
             if isinstance(tracker, FrameMotion) and not self.closed.is_set():
@@ -423,12 +425,15 @@ class StereoSession:
             attitude = frd_attitude(quaternion)
             if self.plot_attitude is None:
                 self.plot_attitude = attitude
+            self.previous_quaternion = relative_quaternion(self.plot_attitude, attitude, self.previous_quaternion)
             fixed, body = relative_angles(self.plot_attitude, attitude)
+        self.pose['optical_q'] = quaternion.tolist() if quaternion is not None else None
+        self.pose['quaternion'] = self.previous_quaternion.tolist() if angles is not None else None
         self.pose['frd_extrinsic_deg'] = None if fixed is None else fixed.tolist()
         self.pose['frd_intrinsic_deg'] = None if body is None else body.tolist()
         self.history.append(dict(t=seconds, delta=self.pose['delta_mm'], rotation=self.pose['rotation_deg'], source=source,
                                  take_delta=frd_vector(center-self.plot_center).tolist(),
-                                 extrinsic=self.pose['frd_extrinsic_deg'], intrinsic=self.pose['frd_intrinsic_deg'],
+                                 quaternion=self.pose['quaternion'], extrinsic=self.pose['frd_extrinsic_deg'], intrinsic=self.pose['frd_intrinsic_deg'],
                                  segment=segment, segment_id=self.segment_id,
                                  heading=self.pose['table_yaw_deg'], used_slots=sorted(views)))
         # Keep the entire live path beyond the scrolling graphs. One point per
@@ -566,7 +571,7 @@ class StereoSession:
                     if now - last_inspection < 1_000_000_000 // CALIBRATION_CHECK_HZ:
                         continue
                     views, skew_ms = calibration_views(self.workers, consumed, now)
-                elif isinstance(tracker, (FrameMotion,SpecimenMotion)):
+                elif isinstance(tracker, (FrameMotion,VisionMotion)):
                     choices = tracking_view_sets(self.workers, consumed, now, self.last_primary_stamp)
                     views = choices[0] if choices else {}
                 else:
@@ -602,12 +607,12 @@ class StereoSession:
                     delay = 0
                     with self.measure_gate:
                         frames = [v.data[0] for v in views.values()]
-                        if isinstance(tracker, (FrameMotion,SpecimenMotion)):
+                        if isinstance(tracker, (FrameMotion,VisionMotion)):
                             for index, candidate in enumerate(choices):
                                 frames = [candidate[s].data[0] if s in candidate else None for s in self.workers]
                                 stamps = {s:v.data[2] for s,v in candidate.items()}
                                 try:
-                                    if isinstance(tracker, SpecimenMotion):
+                                    if isinstance(tracker, VisionMotion):
                                         result = tracker.measure(frames, stamps)
                                     else:
                                         history = {s:self.workers[s].recent_frames() for s in candidate}
@@ -627,7 +632,7 @@ class StereoSession:
                             if self.epoch == epoch:
                                 stamp = views[min(views)].data[2]
                                 self.last_primary_stamp = stamp
-                                if isinstance(tracker, (FrameMotion,SpecimenMotion)) and time.perf_counter_ns()-stamp > 350_000_000:
+                                if isinstance(tracker, (FrameMotion,VisionMotion)) and time.perf_counter_ns()-stamp > 350_000_000:
                                     # Its verified pixels can seed the next bundle. Publish only a
                                     # fresh measurement with edge support from two current views.
                                     if not self.publish_assist(time.perf_counter_ns()):

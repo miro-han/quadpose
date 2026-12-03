@@ -11,7 +11,7 @@ import cv2
 import numpy as np
 from rig.common import load_json, write_json
 from rig.rotation_angles import RotationReadout, camera1_rotation_vector, rpy_matrix
-from rig.take_coordinates import CHART_FIELDS, chart_inputs, pose_reference, read_table, take_coordinates
+from rig.take_coordinates import CHART_FIELDS, chart_inputs, pose_reference, read_table, recorded_quaternions, take_coordinates
 from studio.scene_geometry import camera_layout
 
 
@@ -80,7 +80,7 @@ class MotionLibrary:
         with self.lock:
             self.entries = entries
         return sorted((v[2] for v in entries.values()),
-                      key=lambda v: (v['created_at'], v['variant']=='specimen', not v['variant']), reverse=True)
+                      key=lambda v: (v['created_at'], v['variant']=='vision', not v['variant']), reverse=True)
 
     def entry(self, key):
         with self.lock:
@@ -119,7 +119,9 @@ class MotionLibrary:
                     shape = candidate
             except (ValueError, OSError, AttributeError):
                 pass
-        displacement, extrinsic, intrinsic = take_coordinates(table, pose_reference(folder))
+        camera_reference = pose_reference(folder)
+        displacement, extrinsic, intrinsic = take_coordinates(table, camera_reference)
+        relative_q, optical_q = recorded_quaternions(table, camera_reference)
         rotation_frame_slot = 1 if 'rotation_frame_slot' in table.dtype.names else None
         slots = [1, 2, 3] if 'camera3_frame' in table.dtype.names else [1, 2]
         for index, row in enumerate(table):
@@ -144,6 +146,8 @@ class MotionLibrary:
             source = {1:'primary', 2:'assist', 3:'position_only'}.get(number(row, 'pose_source'))
             rows.append(dict(t=t, frame1=number(row, 'camera1_frame'),
                              take_delta=displacement[index].tolist() if np.isfinite(displacement[index]).all() else None,
+                             quaternion=relative_q[index].tolist() if np.isfinite(relative_q[index]).all() else None,
+                             optical_q=optical_q[index].tolist() if np.isfinite(optical_q[index]).all() else None,
                              extrinsic=extrinsic[index].tolist() if np.isfinite(extrinsic[index]).all() else None,
                              intrinsic=intrinsic[index].tolist() if np.isfinite(intrinsic[index]).all() else None,
                              frame2=number(row, 'camera2_frame'), delta=vector(row, 'delta'),
@@ -176,10 +180,11 @@ class MotionLibrary:
     def frd_csv(self, key):
         _, folder, _ = self.entry(key)
         table = read_table(folder)
-        series = take_coordinates(table, pose_reference(folder))
+        reference = pose_reference(folder)
+        series = (*take_coordinates(table, reference), recorded_quaternions(table,reference)[0])
         csv_data = io.StringIO()
         np.savetxt(csv_data, np.column_stack((table['time_s'], *series)), delimiter=',',
-                   header=','.join(('time_s', *CHART_FIELDS)), comments='', fmt='%.9f')
+                   header=','.join(('time_s', *CHART_FIELDS, *(f'frd_relative_q{axis}' for axis in 'wxyz'))), comments='', fmt='%.9f')
         return csv_data.getvalue().encode('utf-8')
 
     def replay_status(self, key):

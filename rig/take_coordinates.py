@@ -130,6 +130,18 @@ def take_coordinates(table, reference_rotation=None):
         position -= position[measured[0]]
     position = frd_vector(position)
     missing = np.full((len(table),3), np.nan)
+    q, absolute, camera_axes = optical_quaternions(table, reference_rotation)
+    valid = np.isfinite(q).all(axis=1)
+    if not valid.any():
+        return position, missing, missing.copy()
+    q = frd_attitude(q)
+    fixed, body = relative_angles(q[np.flatnonzero(valid)[0]], q,
+                                  fixed=absolute or camera_axes, body=absolute or not camera_axes)
+    return position, missing if fixed is None else fixed, missing if body is None else body
+
+
+def optical_quaternions(table, reference_rotation=None):
+    """Normalized absolute optical attitude, or the recoverable legacy relative attitude."""
     absolute = all(k in table.dtype.names for k in QUAT_FIELDS)
     camera_axes = 'rotation_frame_slot' in table.dtype.names
     if absolute:
@@ -143,10 +155,25 @@ def take_coordinates(table, reference_rotation=None):
             absolute = True
     norm = np.linalg.norm(q, axis=1)
     valid = np.isfinite(norm) & (norm > 1e-12)
-    if not valid.any():
-        return position, missing, missing.copy()
     q = np.divide(q, norm[:,None], out=np.full_like(q,np.nan), where=valid[:,None])
-    q = frd_attitude(q)
-    fixed, body = relative_angles(q[np.flatnonzero(valid)[0]], q,
-                                  fixed=absolute or camera_axes, body=absolute or not camera_axes)
-    return position, missing if fixed is None else fixed, missing if body is None else body
+    return q, absolute, camera_axes
+
+
+def relative_quaternion(start, current, previous=None):
+    q = multiply(current, start*CONJUGATE)
+    q /= np.linalg.norm(q)
+    if previous is not None and q@previous < 0:
+        q = -q
+    return q
+
+
+def recorded_quaternions(table, reference_rotation=None):
+    optical, absolute, camera_axes = optical_quaternions(table, reference_rotation)
+    relative = np.full_like(optical, np.nan)
+    valid = np.flatnonzero(np.isfinite(optical).all(axis=1))
+    if valid.size and (absolute or camera_axes):
+        q = frd_attitude(optical)
+        previous = None
+        for i in valid:
+            previous = relative[i] = relative_quaternion(q[valid[0]],q[i],previous)
+    return relative, optical if absolute else np.full_like(optical,np.nan)
