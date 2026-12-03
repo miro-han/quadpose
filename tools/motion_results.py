@@ -12,7 +12,7 @@ import numpy as np
 from rig.box_motion import TrackingGap
 from rig.common import load_json
 from rig.live_cuboid import CuboidMotion, table_heading
-from rig.rotation_angles import RotationReadout
+from rig.take_coordinates import CHART_FIELDS, QUAT_FIELDS, camera_quaternion, chart_inputs, pose_reference, read_table, take_coordinates
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -52,7 +52,7 @@ def timestamps(folder, slot):
         return np.array([int(row['host_monotonic_ns']) for row in csv.DictReader(stream)],dtype=np.int64)
 
 
-def measure(folder, calibration, face):
+def measure(folder, calibration, face, *, with_quaternion=False):
     session = load_json(folder/'session.json')
     cams = session['cameras']
     rig = calibration['rig']
@@ -75,7 +75,7 @@ def measure(folder, calibration, face):
             ok,frame = caps[1].read()
             if not ok:
                 raise ValueError('1번 영상 파일과 타임스탬프 길이가 다릅니다.')
-            row = [np.nan]*(len(FIELDS)+int(3 in slots))
+            row = [np.nan]*(len(FIELDS)+int(3 in slots)+(4 if with_quaternion else 0))
             row[:2] = [(stamp-session['start_monotonic_ns'])/1e9,j]
             rows.append(row)
             indices = {1:j}
@@ -99,7 +99,7 @@ def measure(folder, calibration, face):
                 frames.append(other)
             row[2] = indices[2]
             if 3 in slots:
-                row[-1] = indices[3]
+                row[len(FIELDS)] = indices[3]
             initial = None
             if not initialized:
                 initial = face if face is not None else pick_face(frame)
@@ -108,6 +108,8 @@ def measure(folder, calibration, face):
                 _,delta,angles = tracker.measure_views(frames, initial=initial,edges_only=True)
                 row[3:len(FIELDS)] = [*delta,*angles,table_heading(tracker.origin.rotation,tracker.last.rotation),
                                      *(tracker.last.translation * 1000)]
+                if with_quaternion:
+                    row[-4:] = camera_quaternion(tracker.last.rotation)
             except TrackingGap:
                 pass
     if not rows or not np.isfinite(np.array(rows)[:,3]).any():
@@ -122,25 +124,30 @@ def save(folder, data, duration=None, *, fields=None):
         columns = fields or (*FIELDS, 'camera3_frame')[:data.shape[1]]
         # Older tables express RPY about the initial object's axes and have no frame slot.
         columns = (*columns, 'rotation_frame_slot')
-        np.savetxt(table,np.column_stack((data,np.ones(len(data)))),delimiter=',',
-                   header=','.join(columns),comments='',fmt='%.6f')
+        measurements = np.column_stack((data,np.ones(len(data))))
+        records = np.rec.fromarrays(measurements.T, names=columns)
+        series = take_coordinates(records, pose_reference(folder))
+        output_fields = (*columns, *CHART_FIELDS)
+        formats = ['%.9f' if field in QUAT_FIELDS or field in CHART_FIELDS else '%.6f' for field in output_fields]
+        np.savetxt(table,np.column_stack((measurements,*series)),delimiter=',',
+                   header=','.join(output_fields),comments='',fmt=formats)
         table.replace(folder / table.name)
     try:
         # An existing chart depicts the previous CSV if this is a remeasurement.
         (folder/'motion_result.png').unlink(missing_ok=True)
-        save_chart(folder, data, duration)
+        save_chart(folder, records['time_s'], series, duration)
     except Exception as exc:
         return str(exc) or type(exc).__name__
 
 
-def save_chart(folder, data, duration=None, *, camera_axes=True):
+def save_chart(folder, time_s, series, duration=None):
     from matplotlib.figure import Figure
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     from matplotlib import rc_context
     with rc_context({'font.family':'Malgun Gothic','axes.unicode_minus':False}):
-        fig = Figure(figsize=(9,8 if data.shape[1]>9 else 7),layout='constrained')
+        fig = Figure(figsize=(9,8),layout='constrained')
         FigureCanvasAgg(fig)
-        draw_chart(fig, folder, data, duration, camera_axes=camera_axes)
+        draw_chart(fig, folder, time_s, series, duration)
         with tempfile.TemporaryDirectory(dir=folder) as temp:
             chart = Path(temp) / 'motion_result.png'
             fig.savefig(chart, dpi=145)
@@ -148,47 +155,39 @@ def save_chart(folder, data, duration=None, *, camera_axes=True):
 
 
 def chart_from_table(folder):
-    rows = np.genfromtxt(folder/'motion_pose.csv', delimiter=',', names=True, ndmin=1, encoding='utf-8-sig')
+    rows = read_table(folder)
     names = rows.dtype.names or ()
     if not all(key in names for key in ('time_s', 'delta_x_mm', 'delta_y_mm', 'delta_z_mm')):
         raise ValueError('CSV에서 시간과 중심 변위를 찾을 수 없습니다.')
-    # Early position-only tables have no angles or camera frame numbers.
-    columns = FIELDS[:10] if 'table_yaw_deg' in names else FIELDS[:9]
-    data = np.column_stack([rows[key] if key in names else np.full(len(rows), np.nan) for key in columns])
     duration = None
     if (folder/'session.json').is_file():
         session = load_json(folder/'session.json')
         duration = (session['stop_monotonic_ns']-session['start_monotonic_ns'])/1e9
-    save_chart(folder, data, duration, camera_axes='rotation_frame_slot' in names)
+    save_chart(folder, rows['time_s'], take_coordinates(rows, pose_reference(folder)), duration)
 
 
-def draw_chart(fig, folder, data, duration, *, camera_axes=True):
-    t = data[:,0]
-    xyz = data[:,3:6]
-    distance = np.linalg.norm(xyz,axis=1)
-    valid = np.isfinite(distance)
-    axes = fig.subplots(4 if data.shape[1]>9 else 3,1,sharex=True)
+PLOT_LABELS = (
+    ('촬영 시작점 대비 변위 · CAM 01 (mm)', ('ΔX','ΔY','ΔZ')),
+    ('Extrinsic · CAM 01 고정축 X→Y→Z (°)', ('롤 X','피치 Y','요 Z')),
+    ('Intrinsic · 물체 이동축 Z→Y→X (°)', ('요 Z','피치 Y','롤 X')),
+)
+
+
+def draw_chart(fig, folder, t, series, duration):
+    axes = fig.subplots(3,1,sharex=True)
     fig.suptitle(f'실제 상자 추적   |   {folder.name}',fontsize=14)
-    axes[0].set_title(f'첫 자세 기준   ·   1번 영상 {len(t)}프레임 중 {valid.sum()}회 측정',fontsize=10)
-    for ax,values,labels in ((axes[0],xyz,('ΔX','ΔY','ΔZ')),
-                             (axes[2],RotationReadout().series(data[:,6:9]),('롤','피치','요'))):
-        for y,label,color in zip(values.T,labels,('#b94439','#177153','#306eac')):
-            ax.plot(t,y,'.-',markersize=3,linewidth=1.2,label=label,color=color)
+    for ax,values,(title,labels) in zip(axes,series,PLOT_LABELS):
+        ax.set_title(title,loc='left',fontsize=10)
+        for y,label in zip(values.T,labels):
+            color = {'X':'#b94439','Y':'#177153','Z':'#306eac'}[label[-1]]
+            ax.plot(t,y,'.',markersize=3,label=label,color=color)
         ax.legend(loc='upper right',ncol=3)
-    axes[1].plot(t,distance,'.-',markersize=3,color='#594e85')
-    axes[1].set_ylim(bottom=0)
-    if len(axes)==4:
-        axes[3].plot(t,data[:,9],'.',markersize=3,color='#724189')
-        axes[3].axhline(0,color='.5',linewidth=.5)
-    rotation_label = 'CAM 01 축 회전 (°)' if camera_axes else '처음 상자 축 기준 회전 (°)'
-    for ax,title in zip(axes,('축별 변위 (mm)','원점에서의 거리 (mm)',rotation_label,'책상 요 (°)')):
-        ax.set_ylabel(title)
         ax.grid(alpha=.2)
+        if not np.isfinite(values).any():
+            ax.text(.5,.5,'계산 가능한 측정 또는 기준 자세가 없습니다',transform=ax.transAxes,ha='center')
     axes[-1].set_xlabel('녹화 시작 이후 시간 (초)')
     if duration is not None and duration>0:
         axes[-1].set_xlim(0,duration)
-    if not valid.any():
-        axes[1].text(.5,.5,'유효한 두 카메라 자세 측정이 없습니다',transform=axes[1].transAxes,ha='center')
 
 
 def main():
@@ -205,7 +204,8 @@ def main():
     chart = folder/'motion_result.png'
     table = folder/'motion_pose.csv'
     if args.open and args.face is None and (table.exists() or chart.exists()):
-        if not chart.exists():
+        if table.exists() and (not chart.exists() or any(
+                p.stat().st_mtime_ns > chart.stat().st_mtime_ns for p in [table, *chart_inputs(folder)])):
             chart_from_table(folder)
     else:
         face = None if args.face is None else np.array(args.face).reshape(4,2)
@@ -213,8 +213,10 @@ def main():
         if not calibration.exists() and not args.calibration:
             calibration = ROOT/'outputs/pair_calibration/active.json'
         session = load_json(folder/'session.json')
-        chart_error = save(folder,measure(folder,load_json(calibration),face),
-                           (session['stop_monotonic_ns']-session['start_monotonic_ns'])/1e9)
+        setup = load_json(calibration)
+        fields = (*FIELDS, *(('camera3_frame',) if 'third' in setup['rig'] else ()), *QUAT_FIELDS)
+        chart_error = save(folder,measure(folder,setup,face,with_quaternion=True),
+                           (session['stop_monotonic_ns']-session['start_monotonic_ns'])/1e9, fields=fields)
         if chart_error:
             raise RuntimeError(f'CSV 저장 완료 · 그래프 생성 실패 · {chart_error}')
     if args.open:

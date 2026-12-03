@@ -43,7 +43,7 @@ def replay(folder, start, end):
     indices = dict.fromkeys(workers, 0)
     samples = []
 
-    def collect(stamp, stamps, delta, angles, heading, center, segment, segment_id, source, age, brackets):
+    def collect(stamp, stamps, delta, angles, heading, center, segment, segment_id, source, age, brackets, quaternion=None):
         if stamp+age*1e6 <= end_ns:
             samples.append((stamp, angles, age))
 

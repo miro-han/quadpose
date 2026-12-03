@@ -16,7 +16,8 @@ from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
 
 from rig.common import load_json
-from rig.rotation_angles import RotationReadout
+from rig.take_coordinates import chart_inputs, pose_reference, read_table, take_coordinates
+from tools.motion_results import PLOT_LABELS
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -57,41 +58,29 @@ class Stream:
 
 
 class Plots:
-    def __init__(self, data, duration):
+    def __init__(self, data, duration, reference=None):
         self.time = data['time_s']
-        xyz = np.column_stack([data['delta_'+k+'_mm'] for k in 'xyz'])
-        rpy = np.column_stack([data[k+'_deg'] for k in ('roll','pitch','yaw')])
-        rpy = RotationReadout().series(rpy)
-        rotation_label = 'CAM 01 고정축 회전 (°)' if 'rotation_frame_slot' in data.dtype.names else '처음 상자 축 기준 회전 (°)'
-        groups = [('상자 중심 변위 (mm)',xyz,['X','Y','Z']),
-                  ('원점에서의 거리 (mm)',np.linalg.norm(xyz,axis=1)[:,None],['거리']),
-                  (rotation_label,rpy,['롤','피치','요'])]
-        if 'table_yaw_deg' in data.dtype.names:
-            groups.append(('책상 위 회전 (°)',data['table_yaw_deg'][:,None],['책상 요']))
+        groups = take_coordinates(data, reference)
         fig = Figure(figsize=(WIDTH/100,PLOT_HEIGHT/100),dpi=100)
         self.canvas = FigureCanvasAgg(fig)
-        axes = fig.subplots(2,2).ravel()
+        axes = fig.subplots(1,3)
         fig.subplots_adjust(left=.065,right=.98,bottom=.105,top=.92,wspace=.20,hspace=.52)
         self.artists = []
         self.cursors = []
-        for ax,(title,values,labels) in zip(axes,groups):
+        for ax,values,(title,labels) in zip(axes,groups,PLOT_LABELS):
             ax.set_xlim(0,duration)
             valid = values[np.isfinite(values)]
             lo,hi = (min(valid.min(),0),max(valid.max(),0)) if valid.size else (0,1)
             pad = max((hi-lo)*.12,.5)
             ax.set_ylim(lo-pad,hi+pad)
-            ax.set_title(title,loc='left',fontsize=12,fontweight='bold',color='#23384b')
+            ax.set_title(title,loc='left',fontsize=10,fontweight='bold',color='#23384b')
             ax.grid(alpha=.2)
-            for label,y,color in zip(labels,values.T,('#186298','#bc5626','#298161')):
-                # Wrapped heading is drawn as samples to avoid a false line across +/-180.
-                style = '.' if label=='책상 요' else '.-'
-                line, = ax.plot([],[],style,color=color,lw=1.5,ms=3,label=label,animated=True)
+            for label,y in zip(labels,values.T):
+                color = {'X':'#b94439','Y':'#177153','Z':'#306eac'}[label[-1]]
+                line, = ax.plot([],[],'.',color=color,ms=3,label=label,animated=True)
                 self.artists.append((line,y))
             ax.legend(loc='upper right',ncol=len(labels),fontsize=8)
             self.cursors.append(ax.axvline(0,color='#455669',alpha=.55,lw=.8,animated=True))
-        for ax in axes[len(groups):]:
-            ax.set_visible(False)
-        for ax in axes[2:len(groups)]:
             ax.set_xlabel('녹화 시간 (초)')
         self.canvas.draw()
         self.bg = self.canvas.copy_from_bbox(fig.bbox)
@@ -113,7 +102,7 @@ def export(source):
     folder = source if source.is_dir() else source.parent
     take = folder if (folder/'session.json').is_file() else folder.parent
     table = folder/'motion_pose.csv'
-    data = np.atleast_1d(np.genfromtxt(table,delimiter=',',names=True))
+    data = read_table(folder)
     if not len(data):
         raise ValueError('자세 CSV에 촬영 시간이 없습니다.')
     session = load_json(take/'session.json')
@@ -122,14 +111,14 @@ def export(source):
     duration = (session['stop_monotonic_ns']-session['start_monotonic_ns'])/1e9
     result = folder/'motion_replay.mp4'
     slots = (1,2,3) if 'camera3_frame' in data.dtype.names else (1,2)
-    inputs = [Path(__file__),table,take/'session.json',
+    inputs = [Path(__file__), *chart_inputs(folder),table,take/'session.json',
               *(take/f'camera_{s}{suffix}' for s in slots for suffix in ('.avi','_timestamps.csv'))]
     if result.is_file() and result.stat().st_mtime>=max(p.stat().st_mtime for p in inputs):
         return result
     with ExitStack() as stack, rc_context({'font.family':'Malgun Gothic','axes.unicode_minus':False}):
         cuts = np.linspace(0, WIDTH, len(slots)+1, dtype=int)
         streams = [Stream(take,i,stack,cuts[i]-cuts[i-1]) for i in slots]
-        plots = Plots(data,duration)
+        plots = Plots(data,duration,pose_reference(folder))
         font = ImageFont.truetype(str(Path(os.environ['WINDIR'])/'Fonts/malgun.ttf'),20)
         header = Image.new('RGB',(WIDTH,HEADER),'#152836')
         canvas = np.empty((HEADER+CAMERA_HEIGHT+PLOT_HEIGHT,WIDTH,3),np.uint8)

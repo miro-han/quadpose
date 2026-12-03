@@ -3,7 +3,7 @@ import { Camera, Check, ChevronLeft, ChevronRight, Copy, Download,
   Film, Focus, Pause, Play, RefreshCw } from "lucide-react";
 import { API_BASE, rpc } from "../api";
 import { MaterialSurface } from "../ui";
-import { axes, AxisLegend, ChartPoint, colors, MotionChart, timeLabel, XYZ } from "./MotionChart";
+import { axes, AxisLegend, ChartPoint, colors, MotionChart, plots, timeLabel, XYZ } from "./MotionChart";
 import { noCameras, noSlots, PoseScene, recentSceneSample, recordedOrientation, type SceneCamera, type SceneReference } from "./PoseScene";
 
 type Take = { id: string; name: string; variant: string; created_at: string; duration: number };
@@ -17,7 +17,6 @@ const errorText = (err: unknown) => err instanceof Error ? err.message : String(
 const replayFps = 24;
 const readoutHz = 5;
 const defaultViewerWidth = 49;
-const quaternionAxis = { min: -1, max: 1 };
 const takeLabel = (take: Take) => (take.created_at ? take.created_at.slice(0, 19).replace("T", " ") : take.name)
   + (take.variant ? " · " + take.variant : "");
 
@@ -31,7 +30,7 @@ function sampleIndex(rows: Sample[] | number[], t: number) {
   return lo - 1;
 }
 
-function recentReading(rows: Sample[], index: number, t: number, field: "center" | "delta" | "rotation" | "heading" | "segment") {
+function recentReading(rows: Sample[], index: number, t: number, field: "center" | "take_delta" | "extrinsic" | "intrinsic" | "heading" | "segment") {
   let segmentId = rows[index]?.segment_id;
   for (let i = index; i >= 0 && recentSceneSample(rows[i], t); i--) {
     const sample = rows[i];
@@ -117,39 +116,24 @@ function HeldLabel({held}: {held: boolean}) {
   return <span style={{visibility: held ? "visible" : "hidden"}} aria-hidden={!held}> · 직전값</span>;
 }
 
-function ResultCharts({rows, rotationBasis, end, t, onSeek}: {
-  rows: Sample[]; rotationBasis: string; end: number; t: number; onSeek: (time: number) => void;
+function ResultCharts({rows, end, t, onSeek}: {
+  rows: Sample[]; end: number; t: number; onSeek: (time: number) => void;
 }) {
-  const [representation, setRepresentation] = useState<"quaternion" | "segment">("quaternion");
   const measured = React.useMemo(() => ({
-    heading: rows.some(r => r.heading != null),
-    rotation: rows.some(r => r.rotation != null),
-    delta: rows.filter(r => r.delta != null).length,
-    segment: rows.some(r => r.segment != null),
+    take_delta: rows.filter(r => r.take_delta != null).length,
+    extrinsic: rows.some(r => r.extrinsic != null),
+    intrinsic: rows.some(r => r.intrinsic != null),
   }), [rows]);
-  const plots = [
-    {key: "heading", title: "책상 위 회전", unit: "°"},
-    {key: "rotation", title: rotationBasis + " 회전", unit: "°"},
-    {key: "delta", title: "시작점 대비 변위", unit: "mm"},
-    {key: "segment", title: "구간 회전", unit: ""},
-  ] as const;
   return <MaterialSurface as="section" opticalEffects={false} className="motion-card chart-card" aria-label="촬영 그래프">
-    <header className="motion-head"><h2>촬영 그래프</h2><small>측정 {measured.delta} / {rows.length} 프레임</small></header>
-    {plots.map(({key, title, unit}) => {
-      const quantity = key === "segment" ? representation : key;
-      return <section className="result-plot" key={key} aria-label={title}>
-        <header><h3>{title} {unit && <small>{unit}</small>}</h3>
-          {key === "segment" && <select aria-label="구간 회전 표현" value={representation}
-            onChange={e => setRepresentation(e.target.value as typeof representation)}>
-            <option value="quaternion">쿼터니언</option><option value="segment">회전벡터 · °</option>
-          </select>}
-          {key !== "heading" && <AxisLegend quantity={quantity}/>}</header>
-        <div className="plot-area"><MotionChart rows={rows} quantity={quantity} end={end} cursor={t} onSeek={onSeek}
-          fixedAxis={quantity === "quaternion" ? quaternionAxis : undefined} showTime={key === "segment"} fitHeight/>
-          {!measured[key] && <span className="plot-empty">이 촬영에 {title} 기록 없음</span>}</div>
-      </section>;
-    })}
-    <footer className="chart-footer">그래프를 누르면 해당 시점으로 이동합니다.</footer>
+    <header className="motion-head"><h2>촬영 그래프</h2><small>위치 측정 {measured.take_delta}회</small></header>
+    {plots.map(({quantity, title, unit}) => <section className="result-plot" key={quantity} aria-label={title}>
+      <header><h3>{title} <small>{unit}</small></h3><AxisLegend quantity={quantity}/></header>
+      <div className="plot-area"><MotionChart rows={rows} quantity={quantity} end={end} cursor={t} onSeek={onSeek}
+        showTime={quantity === "intrinsic"} fitHeight/>
+        {!measured[quantity] && <span className="plot-empty">{quantity === "take_delta" ? "기록된 위치 없음" : "회전 측정 또는 기준 자세 없음"}</span>}
+      </div>
+    </section>)}
+    <footer className="chart-footer">녹화의 첫 유효 위치와 자세가 각각 0입니다. 그래프를 누르면 해당 시점으로 이동합니다.</footer>
   </MaterialSurface>;
 }
 
@@ -171,8 +155,7 @@ function MeasurementPlayer({ take, data, viewerWidth, onResize }: {
   const [details, setDetails] = useState(false);
   const [t, setTime] = useState(firstPose?.t ?? firstPosition?.t ?? rows[0]?.t ?? 0);
   const [playing, setPlaying] = useState(false);
-  const [basis, setBasis] = useState<"delta" | "center">(() => rows.some(r => r.center != null) ? "center" : "delta");
-  const rotationBasis = data.rotation_frame_slot === 1 ? "CAM 01 고정축" : "초기 상자 축";
+  const [basis, setBasis] = useState<"take_delta" | "center">("take_delta");
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [requesting, setRequesting] = useState(false);
@@ -194,7 +177,8 @@ function MeasurementPlayer({ take, data, viewerWidth, onResize }: {
   const readoutRow = recentSceneSample(rows[readoutIndex], readoutTime);
   const coords = recentReading(rows, readoutIndex, readoutTime, basis);
   const heading = recentReading(rows, readoutIndex, readoutTime, "heading");
-  const angles = recentReading(rows, readoutIndex, readoutTime, "rotation");
+  const fixed = recentReading(rows, readoutIndex, readoutTime, "extrinsic");
+  const body = recentReading(rows, readoutIndex, readoutTime, "intrinsic");
   const segment = hasSegment ? recentReading(rows, readoutIndex, readoutTime, "segment") : undefined;
   const xyz = coords?.[basis];
   const metadata = coords ?? readoutRow;
@@ -298,7 +282,7 @@ function MeasurementPlayer({ take, data, viewerWidth, onResize }: {
   }
   async function copy() {
     if (!xyz || !coords) return;
-    const prefix = basis === "center" ? "center" : "delta";
+    const prefix = basis;
     const header = ["time_s", ...readoutFrames.map((_,i) => `camera${i+1}_frame`), ...axes.map(a => prefix + "_" + a.toLowerCase() + "_mm")];
     try {
       await navigator.clipboard.writeText(header.join("\t") + "\n"
@@ -354,12 +338,12 @@ function MeasurementPlayer({ take, data, viewerWidth, onResize }: {
             {coords ? coords === readoutRow ? "측정됨" : "직전 좌표" : "미측정"}</span>
             <select aria-label="좌표 기준" value={basis}
               onChange={e => { setBasis(e.target.value as typeof basis); setNotice(""); }}>
-              <option value="delta">추적 시작점 대비 변위</option>
+              <option value="take_delta">촬영 시작점 대비 변위</option>
               <option value="center" disabled={!hasCenter}>카메라 1 기준 중심 위치{!hasCenter ? " · 기록 없음" : ""}</option>
             </select></header>
           <div className="coordinate-body">
             <div className="axis-values">{axes.map((axis, i) => <div key={axis}>
-              <b style={{ color: colors[i] }}>{basis === "delta" ? "Δ" : ""}{axis}</b>
+              <b style={{ color: colors[i] }}>{basis === "take_delta" ? "Δ" : ""}{axis}</b>
               <strong>{xyz ? xyz[i].toFixed(2) : "—"}</strong><small>mm</small></div>)}</div>
             <div className="readout-meta">
               <div className="sample-stamp"><span>좌표 측정 시각</span><b>{coords ? timeLabel(coords.t) : "—"}</b></div>
@@ -374,7 +358,8 @@ function MeasurementPlayer({ take, data, viewerWidth, onResize }: {
                 {metadata?.output_age_ms != null && ` · 출력까지 ${metadata.output_age_ms.toFixed(0)} ms`}</b></div>}
               {hasSlots && <div className="sample-stamp"><span>측정 카메라</span><b>{metadata?.used_slots?.length ? "CAM "+metadata.used_slots.map(s => String(s).padStart(2,"0")).join(" · ") : "—"}</b></div>}
               <div className="sample-stamp"><span>카메라별 프레임</span><b>{readoutFrames.map(f => f ?? "—").join(" / ")}</b></div>
-              <div className="sample-stamp angle-reading"><span>롤 / 피치 / 요 · {rotationBasis}<HeldLabel held={!!angles && angles !== readoutRow}/></span><b>{angles?.rotation?.map(a => a.toFixed(1)+"°").join(" / ") ?? "—"}</b></div>
+              <div className="sample-stamp angle-reading"><span>Extrinsic · 롤 / 피치 / 요<HeldLabel held={!!fixed && fixed !== readoutRow}/></span><b>{fixed?.extrinsic?.map(a => a.toFixed(1)+"°").join(" / ") ?? "—"}</b></div>
+              <div className="sample-stamp angle-reading"><span>Intrinsic · 요 / 피치 / 롤<HeldLabel held={!!body && body !== readoutRow}/></span><b>{body?.intrinsic?.map(a => a.toFixed(1)+"°").join(" / ") ?? "—"}</b></div>
               {details && mode === "replay" && <div className="source-inspect"><h3>같은 시점의 원본</h3>{rawFrames}</div>}
             </details>
             <div className="result-exports">
@@ -391,7 +376,7 @@ function MeasurementPlayer({ take, data, viewerWidth, onResize }: {
         </MaterialSurface>
       </div>
       <ResultDivider width={viewerWidth} onChange={onResize}/>
-      <ResultCharts rows={rows} rotationBasis={rotationBasis} end={end} t={t} onSeek={value => {
+      <ResultCharts rows={rows} end={end} t={t} onSeek={value => {
           const i = sampleIndex(rows, value);
           const nearest = i < 0 ? rows[0] : rows[i + 1] && rows[i + 1].t - value < value - rows[i].t ? rows[i + 1] : rows[i];
           if (nearest && Math.abs(nearest.t - value) <= .35) seek(nearest.t); else seek(value);

@@ -24,6 +24,7 @@ from rig.face_recognition import front_faces
 from rig.frame_flow import CameraFlowStream
 from rig.frame_motion import FrameMotion
 from rig.rotation_angles import RotationReadout, camera1_motion_rpy, camera1_rotation_vector
+from rig.take_coordinates import camera_quaternion, relative_angles
 from rig.turn_counter import TurnCounter
 from studio.pose_assist import LivePoseAssist
 from studio.scene_geometry import camera_layout
@@ -56,6 +57,7 @@ class StereoSession:
         self.scene_cameras = []
         self.scene_trail = []
         self.history = deque(maxlen=600)
+        self.plot_center = self.plot_attitude = None
         self.first_stamp = None
         self.last_measurement_stamp = 0
         self.assist = None
@@ -106,6 +108,7 @@ class StereoSession:
             self.scene_cameras = camera_layout(self.rig)
             self.scene_trail.clear()
             self.history.clear()
+            self.plot_center = self.plot_attitude = None
             self.first_stamp = None
             self.observation = None
             self.samples = []
@@ -148,6 +151,7 @@ class StereoSession:
                         tracking_method='current_frame' if isinstance(self.tracker, FrameMotion) else None,
                         needs_rotation_reference=bool(getattr(self.tracker, 'needs_rotation_reference', False)),
                         calibration_progress=self.calibration_progress,
+                        plot_origin_mm=None if self.plot_center is None else self.plot_center.tolist(),
                         slots=list(self.workers), pose=self.pose, readings=self._display_readings(), history=list(self.history))
 
     def scene(self, trail_id=None, trail_cursor=0, known_calibration=None):
@@ -180,6 +184,8 @@ class StereoSession:
                            pose_reference=self.scene_reference))
                 self.take = MotionTake(recording)
                 self.take.slots = tuple(self.workers)
+                self.history.clear()
+                self.plot_center = self.plot_attitude = None
                 recording.motion_status = '영상·자세 녹화 중'
 
     def recording_minimum(self):
@@ -384,7 +390,20 @@ class StereoSession:
             self.last_rotation_reading = self.pose
         if self.history and self.history[-1]['delta'] is None and self.history[-1]['t'] >= seconds:
             self.history.pop()
+        center = pose.translation * 1000
+        if self.plot_center is None:
+            self.plot_center = center
+        quaternion = None
+        fixed = body = None
+        if angles is not None:
+            quaternion = camera_quaternion(pose.rotation)
+            if self.plot_attitude is None:
+                self.plot_attitude = quaternion
+            fixed, body = relative_angles(self.plot_attitude, quaternion)
         self.history.append(dict(t=seconds, delta=self.pose['delta_mm'], rotation=self.pose['rotation_deg'], source=source,
+                                 take_delta=(center-self.plot_center).tolist(),
+                                 extrinsic=None if fixed is None else fixed.tolist(),
+                                 intrinsic=None if body is None else body.tolist(),
                                  segment=segment, segment_id=self.segment_id,
                                  heading=self.pose['table_yaw_deg'], used_slots=sorted(views)))
         # Keep the entire live path beyond the scrolling graphs. One point per
@@ -394,7 +413,8 @@ class StereoSession:
         if self.take:
             self.take.add_sample(stamp, {s:v.data[2] for s,v in views.items()}, delta, angles, heading,
                                  pose.translation*1000, segment, self.segment_id, source, age_ms,
-                                 assisted.brackets if assisted else None)
+                                 assisted.brackets if assisted else None,
+                                 quaternion=quaternion)
         if assisted:
             self.assist_count += 1
             self.message = '보조 융합 · CAM ' + '·'.join(f'{s:02}' for s in sorted(views))

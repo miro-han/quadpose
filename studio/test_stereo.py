@@ -248,6 +248,11 @@ class StudioStereoTests(unittest.TestCase):
         key = MotionLibrary(self.folder).list()[0]['id']
         payload = library.samples(key)
         sample = payload['rows'][0]
+        quaternion = [row['object_to_cam1_q'+axis] for axis in 'wxyz']
+        self.assertAlmostEqual(np.linalg.norm(quaternion), 1., places=8)
+        for name in ('take_delta', 'extrinsic', 'intrinsic'):
+            np.testing.assert_allclose(sample[name], 0., atol=1e-7)
+        self.assertAlmostEqual(row['intrinsic_yaw_deg'], 0., places=7)
         np.testing.assert_allclose(payload['scene_reference']['rotation'], truth.rotation, atol=.08)
         np.testing.assert_allclose(sample['center'], session.tracker.last.translation * 1000, atol=.001)
         self.assertEqual(sample['frame1'], 0)

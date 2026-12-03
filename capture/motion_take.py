@@ -3,6 +3,7 @@ import numpy as np
 
 from tools.motion_results import FIELDS, save, timestamps
 from rig.live_cuboid import table_heading
+from rig.take_coordinates import QUAT_FIELDS, camera_quaternion
 
 
 class MotionTake:
@@ -24,12 +25,13 @@ class MotionTake:
         heading = table_heading(reference.rotation, tracker.last.rotation) if angles is not None else np.nan
         stamps = {i: v.data[2] for i, v in views.items()}
         self.add_sample(stamps[min(stamps)], stamps, delta, angles, heading, tracker.last.translation * 1000,
-                        segment, segment_id, 'primary' if angles is not None else 'position_only')
+                        segment, segment_id, 'primary' if angles is not None else 'position_only',
+                        quaternion=camera_quaternion(tracker.last.rotation) if angles is not None else None)
 
     def add_sample(self, stamp, stamps, delta, angles, heading, center, segment, segment_id,
-                   source, age_ms=None, brackets=None):
+                   source, age_ms=None, brackets=None, quaternion=None):
         self.samples[stamp] = (stamps, delta, angles if angles is not None else (np.nan,)*3,
-                               heading, center, segment, segment_id, source, age_ms, brackets or {})
+                               heading, center, segment, segment_id, source, age_ms, brackets or {}, quaternion)
 
     def finish(self):
         rec = self.recording
@@ -41,16 +43,19 @@ class MotionTake:
         fields = (*FIELDS, *(('camera3_frame',) if 3 in times else ()),
                   'segment_x_deg', 'segment_y_deg', 'segment_z_deg', 'segment_id', 'pose_source',
                   'output_age_ms', *(f'camera{s}_{side}_frame' for s in times for side in ('before','after')),
-                  'used_camera_mask')
+                  *QUAT_FIELDS, 'used_camera_mask')
         segment_col = fields.index('segment_x_deg')
         columns = {s:fields.index(f'camera{s}_frame') for s in times}
         rows, pair_times = {}, []
-        for stamp, (sources, delta, angles, heading, center, segment, segment_id, source, age, brackets) in self.samples.items():
+        for stamp, (sources, delta, angles, heading, center, segment, segment_id, source, age, brackets, quaternion) in self.samples.items():
             if (not all(t in lookup[s] for s,t in sources.items()) or
                     not all(t in lookup[s] for s,pair in brackets.items() for t in pair)):
                 continue
             row = np.full(len(fields),np.nan)
             row[3:len(FIELDS)] = (*delta,*angles,heading,*center)
+            if quaternion is not None:
+                start = fields.index(QUAT_FIELDS[0])
+                row[start:start+4] = quaternion
             if segment is not None:
                 row[segment_col:segment_col+4] = (*segment, segment_id)
             row[fields.index('pose_source')] = {'primary':1, 'assist':2, 'position_only':3}[source]

@@ -7,8 +7,10 @@ import threading
 from pathlib import Path
 
 import cv2
+import numpy as np
 from rig.common import load_json, write_json
 from rig.rotation_angles import RotationReadout, camera1_rotation_vector, rpy_matrix
+from rig.take_coordinates import chart_inputs, pose_reference, read_table, take_coordinates
 from studio.scene_geometry import camera_layout
 
 
@@ -105,39 +107,42 @@ class MotionLibrary:
             scene_cameras = []
         if segment_start is not None and (not isinstance(segment_start, (int,float)) or not math.isfinite(segment_start)):
             raise ValueError('유효한 구간 시작 시각을 선택하세요.')
-        with (folder / 'motion_pose.csv').open(encoding='utf-8-sig', newline='') as src:
-            reader = csv.DictReader(src)
-            rotation_frame_slot = 1 if 'rotation_frame_slot' in (reader.fieldnames or []) else None
-            slots = [1, 2, 3] if 'camera3_frame' in (reader.fieldnames or []) else [1, 2]
-            for row in reader:
-                t = number(row, 'time_s')
-                if t is None:
-                    continue
-                rotation = [number(row, k) for k in ('roll_deg','pitch_deg','yaw_deg')]
-                segment = None
-                segment_id = number(row, 'segment_id')
-                if rotation_frame_slot == 1 and None not in rotation:
-                    if segment_start is None and segment_id is not None:
-                        values = [number(row, f'segment_{axis}_deg') for axis in 'xyz']
-                        segment = values if None not in values else None
-                    else:
-                        matrix = rpy_matrix(rotation)
-                        if reference is None and (segment_start is None or t == segment_start):
-                            reference = matrix
-                        if reference is not None:
-                            segment = camera1_rotation_vector(reference, matrix).tolist()
-                        segment_id = 0
-                mask = number(row, 'used_camera_mask')
-                source = {1:'primary', 2:'assist', 3:'position_only'}.get(number(row, 'pose_source'))
-                rows.append(dict(t=t, frame1=number(row, 'camera1_frame'),
-                                 frame2=number(row, 'camera2_frame'), delta=vector(row, 'delta'),
-                                 frame3=number(row, 'camera3_frame'), center=vector(row, 'center'),
-                                 heading=number(row, 'table_yaw_deg'),
-                                 used_slots=None if mask is None else [s for s in slots if int(mask) & (1 << (s-1))],
-                                 rotation=readout.update(rotation) if None not in rotation else None,
-                                 measured_rpy=rotation if rotation_frame_slot == 1 and None not in rotation else None,
-                                 segment=segment, segment_id=segment_id, source=source,
-                                 output_age_ms=number(row, 'output_age_ms')))
+        table = read_table(folder)
+        displacement, extrinsic, intrinsic = take_coordinates(table, pose_reference(folder))
+        rotation_frame_slot = 1 if 'rotation_frame_slot' in table.dtype.names else None
+        slots = [1, 2, 3] if 'camera3_frame' in table.dtype.names else [1, 2]
+        for index, row in enumerate(table):
+            t = number(row, 'time_s')
+            if t is None:
+                continue
+            rotation = [number(row, k) for k in ('roll_deg','pitch_deg','yaw_deg')]
+            segment = None
+            segment_id = number(row, 'segment_id')
+            if rotation_frame_slot == 1 and None not in rotation:
+                if segment_start is None and segment_id is not None:
+                    values = [number(row, f'segment_{axis}_deg') for axis in 'xyz']
+                    segment = values if None not in values else None
+                else:
+                    matrix = rpy_matrix(rotation)
+                    if reference is None and (segment_start is None or t == segment_start):
+                        reference = matrix
+                    if reference is not None:
+                        segment = camera1_rotation_vector(reference, matrix).tolist()
+                    segment_id = 0
+            mask = number(row, 'used_camera_mask')
+            source = {1:'primary', 2:'assist', 3:'position_only'}.get(number(row, 'pose_source'))
+            rows.append(dict(t=t, frame1=number(row, 'camera1_frame'),
+                             take_delta=displacement[index].tolist() if np.isfinite(displacement[index]).all() else None,
+                             extrinsic=extrinsic[index].tolist() if np.isfinite(extrinsic[index]).all() else None,
+                             intrinsic=intrinsic[index].tolist() if np.isfinite(intrinsic[index]).all() else None,
+                             frame2=number(row, 'camera2_frame'), delta=vector(row, 'delta'),
+                             frame3=number(row, 'camera3_frame'), center=vector(row, 'center'),
+                             heading=number(row, 'table_yaw_deg'),
+                             used_slots=None if mask is None else [s for s in slots if int(mask) & (1 << (s-1))],
+                             rotation=readout.update(rotation) if None not in rotation else None,
+                             measured_rpy=rotation if rotation_frame_slot == 1 and None not in rotation else None,
+                             segment=segment, segment_id=segment_id, source=source,
+                             output_age_ms=number(row, 'output_age_ms')))
         if segment_start is not None and reference is None:
             raise ValueError('CAM 01 기준 회전이 측정된 시점을 선택하세요.')
         camera_times = []
@@ -161,8 +166,7 @@ class MotionLibrary:
         result = folder / 'motion_replay.mp4'
         with (folder / 'motion_pose.csv').open(encoding='utf-8-sig', newline='') as src:
             slots = (1, 2, 3) if 'camera3_frame' in next(csv.reader(src), []) else (1, 2)
-        project = Path(__file__).resolve().parents[1]
-        inputs = [project / 'tools' / 'motion_replay.py', project / 'rig' / 'rotation_angles.py',
+        inputs = [Path(__file__).resolve().parents[1]/'tools/motion_replay.py', *chart_inputs(folder),
                   folder / 'motion_pose.csv', take / 'session.json',
                   *(take / f'camera_{i}{suffix}' for i in slots for suffix in ('.avi', '_timestamps.csv'))]
         with self.lock:

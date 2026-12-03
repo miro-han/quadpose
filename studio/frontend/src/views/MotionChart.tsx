@@ -2,32 +2,19 @@ import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 
 export type XYZ = [number, number, number];
 export type ChartPoint = { t: number; delta: XYZ | null; rotation?: XYZ | null; heading?: number | null;
+  take_delta?: XYZ | null; extrinsic?: XYZ | null; intrinsic?: XYZ | null;
   segment?: XYZ | null; segment_id?: number | null };
-export type Quantity = "delta" | "rotation" | "heading" | "segment" | "quaternion";
+export type Quantity = "take_delta" | "extrinsic" | "intrinsic";
 export type AxisRange = { min: number; max: number };
 export const axes = ["X", "Y", "Z"] as const;
 export const colors = ["var(--axis-x)", "var(--axis-y)", "var(--axis-z)"];
-const quaternionColors = ["var(--quat-w)", ...colors];
-const seriesLabels = {heading: ["책상 위 회전"], rotation: ["롤", "피치", "요"], delta: axes, segment: axes, quaternion: ["w","x","y","z"]};
-
-function seriesValues(rows: ChartPoint[], quantity: Quantity) {
-  if (quantity === "heading") return rows.map(row => row.heading == null ? null : [row.heading]);
-  if (quantity !== "quaternion") return rows.map(row => row[quantity] ?? null);
-
-  let previous: number[] | null = null;
-  return rows.map((row, i) => {
-    if (!row.segment) { previous = null; return null; }
-    const degrees = Math.hypot(...row.segment);
-    const halfAngle = degrees * Math.PI / 360;
-    const scale = degrees ? Math.sin(halfAngle) / degrees : 0;
-    let q = [Math.cos(halfAngle), ...row.segment.map(v => v * scale)];
-    // q and -q are the same attitude. Keep the closest sign within each continuous segment.
-    if (previous && row.segment_id === rows[i-1].segment_id && row.t - rows[i-1].t <= .35 &&
-        previous.reduce((dot, v, j) => dot + v * q[j], 0) < 0) q = q.map(v => -v);
-    previous = q;
-    return q;
-  });
-}
+export const plots = [
+  {quantity: "take_delta", title: "시작점 대비 변위 · CAM 01", unit: "mm"},
+  {quantity: "extrinsic", title: "Extrinsic · CAM 01 고정축 X→Y→Z", unit: "°"},
+  {quantity: "intrinsic", title: "Intrinsic · 물체 이동축 Z→Y→X", unit: "°"},
+] as const;
+const seriesLabels = {take_delta: axes, extrinsic: ["롤 X","피치 Y","요 Z"], intrinsic: ["요 Z","피치 Y","롤 X"]};
+const bodyColors = [colors[2], colors[1], colors[0]];
 
 export function timeLabel(t: number) {
   const ms = Math.round(Math.max(0, t) * 1000);
@@ -48,7 +35,7 @@ function automaticAxis(samples: (number[] | null)[]) {
   return { min: lo, max: hi, ticks: Array.from({length: Math.round((hi-lo)/step)+1}, (_,i) => +(lo+i*step).toPrecision(5)) };
 }
 
-export function MotionChart({ rows, start = 0, end, cursor, onSeek, quantity="delta", fixedAxis, showTime = true, fitHeight = false }: {
+export function MotionChart({ rows, start = 0, end, cursor, onSeek, quantity="take_delta", fixedAxis, showTime = true, fitHeight = false }: {
   rows: ChartPoint[]; start?: number; end: number; cursor?: number; onSeek?: (t: number) => void;
   quantity?: Quantity; fixedAxis?: AxisRange; showTime?: boolean; fitHeight?: boolean;
 }) {
@@ -67,8 +54,8 @@ export function MotionChart({ rows, start = 0, end, cursor, onSeek, quantity="de
   const width = size.width, footer = showTime ? 26 : 10;
   const height = fitHeight ? size.height : (fixedAxis ? 59 : 110) + footer;
   const left = 42, right = width - 12, top = 8, bottom = height - footer;
-  const samples = useMemo(() => seriesValues(rows, quantity), [rows, quantity]);
-  const palette = quantity === "quaternion" ? quaternionColors : colors;
+  const samples = useMemo(() => rows.map(row => row[quantity] ?? null), [rows, quantity]);
+  const palette = quantity === "intrinsic" ? bodyColors : colors;
   const x = (t: number) => left + (right - left) * (t - start) / (end - start || 1);
   const { paths, singles, ticks, overflow } = useMemo(() => {
     const axis = fixedAxis ? { ...fixedAxis, ticks: [fixedAxis.min, 0, fixedAxis.max] } : automaticAxis(samples);
@@ -84,9 +71,7 @@ export function MotionChart({ rows, start = 0, end, cursor, onSeek, quantity="de
       const adjacent = (j: number) => {
         const other = rows[j], neighbor = samples[j];
         if (!neighbor || Math.abs(other.t-row.t) > .35) return false;
-        if ((quantity === "segment" || quantity === "quaternion") && other.segment_id !== row.segment_id) return false;
-        if (quantity === "segment" && Math.hypot(...values.map((v,k) => v - neighbor[k])) > 180) return false;
-        return quantity === "quaternion" || quantity === "delta" || Math.abs(neighbor[axis]-values[axis]) <= 180;
+        return quantity === "take_delta" || Math.abs(neighbor[axis]-values[axis]) <= 180;
       };
       const connected = adjacent(i-1);
       if (!connected && !adjacent(i+1)) {
@@ -101,7 +86,7 @@ export function MotionChart({ rows, start = 0, end, cursor, onSeek, quantity="de
     {singles.map((p, i) => <circle key={i} cx={p.x} cy={p.y} r="2" fill={palette[p.axis]} />)}
   </g>, [paths, singles, palette, clipId]);
   return <div className="motion-chart" ref={plot}>
-    <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={{heading: "시간에 따른 책상 위 회전각", rotation: "시간에 따른 롤, 피치, 요 회전 그래프", segment: "구간 시작 이후 CAM 01 회전벡터", quaternion: "구간 시작 이후 CAM 01 단위 쿼터니언", delta: "시간에 따른 X, Y, Z 변위 그래프"}[quantity]}
+    <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={plots.find(plot => plot.quantity === quantity)?.title}
       style={{ cursor: onSeek ? "crosshair" : undefined }}
       onClick={onSeek ? e => {
         const point = e.currentTarget.createSVGPoint();
@@ -123,8 +108,8 @@ export function MotionChart({ rows, start = 0, end, cursor, onSeek, quantity="de
   </div>;
 }
 
-export function AxisLegend({quantity = "delta"}: {quantity?: Quantity}) {
-  const palette = quantity === "quaternion" ? quaternionColors : colors;
+export function AxisLegend({quantity = "take_delta"}: {quantity?: Quantity}) {
+  const palette = quantity === "intrinsic" ? bodyColors : colors;
   return <div className="axis-legend">{seriesLabels[quantity].map((axis, i) =>
     <span key={axis}><i style={{ background: palette[i] }} />{axis}</span>)}</div>;
 }

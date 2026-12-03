@@ -24,10 +24,10 @@ class MotionResultTests(unittest.TestCase):
                          patch.object(motion_results.os, 'startfile', create=True) as opened:
                         motion_results.main()
                     render.assert_called_once()
-                    data = render.call_args.args[1]
-                    np.testing.assert_allclose(data[0, [0, 3, 4, 5]], [.5, 12, 13, 14])
-                    self.assertTrue(np.isnan(data[0, 6:9]).all())
-                    self.assertEqual(render.call_args.kwargs['camera_axes'], bool(frame_field))
+                    times, (position, fixed, body) = render.call_args.args[1:3]
+                    np.testing.assert_allclose(times, [.5])
+                    np.testing.assert_allclose(position, [[0,0,0]])
+                    self.assertTrue(np.isnan(fixed).all() and np.isnan(body).all())
                     opened.assert_called_once_with(folder/'motion_result.png')
                     self.assertEqual(table.read_bytes(), original)
 

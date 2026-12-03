@@ -4,6 +4,7 @@ import cv2
 import numpy as np
 
 from rig.rotation_angles import RotationReadout, camera1_motion_rpy, camera1_rotation_vector, relative_rpy
+from rig.take_coordinates import QUAT_FIELDS, RPY_FIELDS, camera_quaternion, relative_angles, take_coordinates
 
 
 def matrix(angles):
@@ -12,6 +13,49 @@ def matrix(angles):
 
 
 class RotationAngleTests(unittest.TestCase):
+    def test_quaternions_reconstruct_both_frames_with_a_tilted_start(self):
+        start = matrix([28,-35,44])
+        q0 = camera_quaternion(start)
+        for pitch in (-90,-89.999,16,89.999,90):
+            for offset in (matrix([37,pitch,-55]), matrix([180,0,0])):
+                for current in (offset @ start, start @ offset):
+                    # The sign of the quaternion is arbitrary, including at half turns.
+                    fixed, body = relative_angles(q0, -camera_quaternion(current))
+                    np.testing.assert_allclose(matrix(fixed) @ start, current, atol=1e-9)
+                    np.testing.assert_allclose(start @ matrix(body[::-1]), current, atol=1e-9)
+        fixed, _ = relative_angles(q0, camera_quaternion(matrix([25,0,0]) @ start))
+        _, body = relative_angles(q0, camera_quaternion(start @ matrix([15,-22,40])))
+        np.testing.assert_allclose(fixed, [25,0,0], atol=1e-9)
+        np.testing.assert_allclose(body, [40,-22,15], atol=1e-9)
+
+    def test_recording_origins_gaps_and_legacy_basis(self):
+        start = matrix([18,27,-35])
+        current = start @ matrix([10,-20,35])
+        q = np.array([[np.nan]*4, camera_quaternion(start), [np.nan]*4, -camera_quaternion(current)])
+        location = np.array([[50,12,8],[72,15,7],[np.nan]*3,[70,10,9]])
+        table = np.rec.fromarrays([*location.T,*q.T], names=('delta_x_mm','delta_y_mm','delta_z_mm',*QUAT_FIELDS))
+        delta, fixed, body = take_coordinates(table)
+        np.testing.assert_allclose(delta[[0,1,3]], [[0,0,0],[22,3,-1],[20,-2,1]])
+        self.assertTrue(np.isnan(delta[2]).all())
+        for series in (fixed,body):
+            self.assertTrue(np.isnan(series[[0,2]]).all())
+            np.testing.assert_allclose(series[1], 0, atol=1e-10)
+        np.testing.assert_allclose(body[3], [35,-20,10], atol=1e-10)
+        # Historical files recorded rotations relative to a separate tracking reference.
+        reference = matrix([5,-12,33])
+        for camera_axes in (False,True):
+            measured = [r @ reference.T if camera_axes else reference.T @ r for r in (start,current)]
+            rpy = np.array([relative_rpy(r,None) for r in measured])
+            legacy = np.rec.fromarrays([*rpy.T,*([np.ones(2)] if camera_axes else [])],
+                                       names=(*RPY_FIELDS,*(['rotation_frame_slot'] if camera_axes else [])))
+            _, archived_fixed, archived_body = take_coordinates(legacy, reference)
+            np.testing.assert_allclose(archived_fixed[1], fixed[3], atol=1e-9)
+            np.testing.assert_allclose(archived_body[1], body[3], atol=1e-9)
+            _, limited_fixed, limited_body = take_coordinates(legacy)
+            self.assertTrue(np.isnan(limited_body if camera_axes else limited_fixed).all())
+            np.testing.assert_allclose((limited_fixed if camera_axes else limited_body)[1],
+                                       (fixed if camera_axes else body)[3], atol=1e-9)
+
     def test_external_x_after_vertical_pitch_uses_fixed_camera_axes(self):
         for pitch in (-90, -89.99, 90):
             start = matrix([0., pitch, 0.]) @ matrix([23., -37., 16.])

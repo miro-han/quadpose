@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Box, Camera, ChevronDown, Circle, ExternalLink, FolderOpen, Plug, RefreshCw, SlidersHorizontal, Square, Video } from "lucide-react";
 import { API_BASE, cameraStreamUrl, rpc } from "../api";
 import { CompactSelector, MaterialSurface, StatusPill, UtilityAction, UtilityInput, UtilitySelect } from "../ui";
-import { axes, AxisLegend, AxisRange, colors, MotionChart } from "./MotionChart";
+import { axes, AxisLegend, AxisRange, colors, MotionChart, plots } from "./MotionChart";
 import { StereoControls, type StereoStatus } from "./StereoControls";
 import { LivePoseScene } from "./PoseScene";
 
@@ -63,23 +63,18 @@ const boxRadiusMm = 75; // Half the diagonal of the 100 × 100 × 50 mm box.
 const angleAxis = { min: -180, max: 180 };
 const benchSpanMm = Math.ceil((Math.max(...measuredBench.max.map((v,i) => v-measuredBench.min[i])) + boxRadiusMm) / 100)*100;
 const benchSpanAxis = { min: -benchSpanMm, max: benchSpanMm };
-const livePlots = [
-  {quantity: "heading", title: "책상 위 회전", unit: "°"},
-  {quantity: "rotation", title: "롤·피치·요", unit: "°"},
-  {quantity: "delta", title: "시작점 대비 변위", unit: "mm"},
-] as const;
 
 function displacementAxis(stereo: StereoStatus): AxisRange | null {
   if (stereo.calibration_id !== measuredBench.calibration) return benchSpanAxis;
   if (!stereo.pose) return null;
-  const { center_mm, delta_mm } = stereo.pose;
-  const origin = center_mm.map((center, i) => Math.round(center - delta_mm[i]));
+  const origin = stereo.plot_origin_mm;
+  if (!origin) return benchSpanAxis;
   const min = Math.min(0, ...measuredBench.min.map((v,i) => v-origin[i]-boxRadiusMm));
   const max = Math.max(0, ...measuredBench.max.map((v,i) => v-origin[i]+boxRadiusMm));
   return { min: Math.min(-100,100*Math.floor(min/100)), max: Math.max(100,100*Math.ceil(max/100)) };
 }
 
-function LivePlots({ stereo, segment }: { stereo: StereoStatus; segment: boolean }) {
+function LivePlots({ stereo }: { stereo: StereoStatus }) {
   // The origin is invariant as the box moves. Retain its axis during tracking gaps.
   const bounds = displacementAxis(stereo);
   const [savedBounds, setSavedBounds] = useState(bounds);
@@ -89,14 +84,11 @@ function LivePlots({ stereo, segment }: { stereo: StereoStatus; segment: boolean
   }, [min, max]);
   const { history } = stereo;
   const start = history[0]?.t ?? 0, end = history.at(-1)?.t ?? start;
-  return <div className="demo-plots">{livePlots.map(plot => {
-    const quantity = plot.quantity === "rotation" && segment ? "segment" : plot.quantity;
-    const title = quantity === "segment" ? "구간 회전벡터" : plot.title;
-    const unit = plot.unit;
-    const range = quantity === "delta" ? savedBounds : angleAxis;
+  return <div className="demo-plots">{plots.map(({quantity, title, unit}) => {
+    const range = quantity === "take_delta" ? savedBounds : angleAxis;
     return <section className="demo-plot" key={quantity} aria-label={title}>
-      <header><h3>{title} <small>{(quantity === "segment" || quantity === "rotation") && stereo.pose_frame_slot === 1 ? "CAM 01 고정축 · " : ""}{unit}</small></h3>{quantity !== "heading" && <AxisLegend quantity={quantity}/>}</header>
-      {range ? <MotionChart rows={history} quantity={quantity} start={start} end={end} fixedAxis={range} showTime={quantity === "delta"}/>
+      <header><h3>{title} <small>{unit}</small></h3><AxisLegend quantity={quantity}/></header>
+      {range ? <MotionChart rows={history} quantity={quantity} start={start} end={end} fixedAxis={range} showTime={quantity === "intrinsic"}/>
         : <p>첫 위치 측정을 기다립니다.</p>}
     </section>;
   })}</div>;
@@ -295,7 +287,7 @@ export function CameraStudioView({ defaultRecordingsDir, onAnalyze }: {
           {showSegment && <UtilityAction disabled={busy || !stereo.pose?.segment_deg || !readings?.segment_deg}
             onClick={() => void act("stereo.segment_reference")}>현재 자세에서 구간 시작</UtilityAction>}
           <details open={graphsOpen} onToggle={e => setGraphsOpen(e.currentTarget.open)}><summary>실시간 회전·변위 그래프</summary>
-            {graphsOpen && <LivePlots key={stereo.calibration_id} stereo={stereo} segment={showSegment}/>}</details>
+            {graphsOpen && <LivePlots key={stereo.calibration_id} stereo={stereo}/>}</details>
         </section>}
 
         {canShowScene && <section className="sidebar-section monitor-controls">

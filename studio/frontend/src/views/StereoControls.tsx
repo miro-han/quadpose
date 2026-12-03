@@ -54,6 +54,7 @@ export interface StereoStatus {
   needs_rotation_reference?: boolean;
   calibration_progress?: CalibrationProgress | null;
   history: ChartPoint[];
+  plot_origin_mm?: number[] | null;
   slots: number[];
   readings?: MeasurementReadings | null;
   pose: MeasurementReadings & {
