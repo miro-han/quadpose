@@ -194,6 +194,8 @@ def observed_edges(detector, pose, i, gradient, scale):
     cam = detector.cameras[i]
     gx, gy, canny = gradient
     ids = visible(detector.geometry.box, pose, cam)[2]
+    if not ids.size:
+        return np.empty(0), np.empty((0, 6)), (np.empty((0, 2, 2)), np.empty(0, bool)), False
     segments = detector.geometry.pixels(pose, i)[EDGES[ids]]
     direction = segments[:,1] - segments[:,0]
     normals = direction[:,[1,0]] * [-1,1]

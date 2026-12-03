@@ -201,6 +201,8 @@ class StereoSession:
                 take.recording.motion_status = f'자세 결과 저장 실패 · {exc}'
                 return
             status = f'자세 {count}회 · CSV와 그래프 저장 완료'
+            if take.chart_error:
+                status = f'자세 {count}회 · CSV 저장 완료 · 그래프 생성 실패 · {take.chart_error}'
             try:
                 # Recording may have started before the first verified orientation.
                 if reference is not None:

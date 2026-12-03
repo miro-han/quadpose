@@ -22,6 +22,16 @@ from tools.motion_results import timestamps
 from tools.rehearse_pose_handover import ReplayCamera
 
 
+class ReplaySession(StereoSession):
+    worker_error = None
+
+    def run(self):
+        try:
+            super().run()
+        except Exception as exc:
+            self.worker_error = exc
+
+
 def replay(folder, start, end):
     metadata = load_json(folder/'session.json')
     calibration = load_json(folder/'calibration.json')
@@ -94,7 +104,7 @@ def replay(folder, start, end):
                 return start_ns if wall_start is None else start_ns + time.perf_counter_ns()-wall_start
 
             with patch('studio.stereo.time', SimpleNamespace(perf_counter_ns=now)):
-                session = StereoSession(workers, Path(tmp))
+                session = ReplaySession(workers, Path(tmp))
                 try:
                     deadline = time.monotonic()+5
                     while session.status()['phase'] == 'waiting' and time.monotonic() < deadline:
@@ -114,14 +124,19 @@ def replay(folder, start, end):
                         session.take = SimpleNamespace(add_sample=collect)
                         wall_start = time.perf_counter_ns()
                     for t, s in arrivals:
+                        if not session.thread.is_alive():
+                            break
                         packet = read(s)
                         time.sleep(max(0, (t-now())/1e9))
                         with workers[s].lock:
                             workers[s].frames.append(packet)
-                    time.sleep(max(0, (end_ns-now())/1e9))
+                    else:
+                        time.sleep(max(0, (end_ns-now())/1e9))
                 finally:
                     session.closed.set()
                     session.thread.join()
+                    if session.worker_error is not None:
+                        raise RuntimeError('Studio tracking failed during replay') from session.worker_error
 
     gaps = []
     steps = []

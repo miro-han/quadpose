@@ -42,7 +42,7 @@ Studio의 카메라 기본 설정은 **MSMF · 1280×720 · 요청 30fps**다. �
 
 1. **보정** — 두 카메라를 고정하고 통합 UI에서 **영상 보정 시작**을 누른다. 한 칸 25 mm, 내부 교점 8×6인 체커보드를 거리와 기울기를 바꿔 보여 준다. 서로 다른 자세 12쌍 이상을 모으면 보정과 검증을 진행한다. [통합 UI](01_Camera_Recorder.cmd) · [보정 기준](docs/guide/04_CAMERA_GEOMETRY.md)
 2. **측정·녹화** — 100×100×50 mm 상자의 정사각형 앞면을 수직으로 세운다. 1번 영상에서 왼쪽 위부터 시계 방향으로 네 꼭짓점을 클릭한다. 녹색 모서리가 보이면 **이동 녹화 시작**, 마칠 때 **녹화 중단 · 그래프 보기**를 누른다. 변위는 첫 유효 자세의 중심을 원점으로 삼아 1번 카메라 축 기준 mm로 표시한다. [촬영 절차](docs/guide/13_IMPLEMENTATION_GUIDE.md)
-3. **결과·재생** — `outputs/motion_takes/<촬영 폴더>/`에 두 원본 AVI, 프레임 시각, `motion_pose.csv`, `motion_result.png`가 저장된다. 결과 열기에서 그래프를 다시 보거나, 재생기에서 자세 CSV를 선택해 두 영상과 그래프를 담은 `motion_replay.mp4`를 만든다. 측정을 보류한 구간은 그래프에 비워 둔다. [그래프 열기](04_Motion_Results.cmd) · [MP4 재생](05_Motion_Replay.cmd)
+3. **결과·재생** — `outputs/motion_takes/<촬영 폴더>/`에 두 원본 AVI, 프레임 시각, `motion_pose.csv`가 저장된다. CSV 저장 후 `motion_result.png`를 생성한다. 그래프 생성에 실패하면 재생 의존성을 설치하고 **결과 열기**를 실행해 저장된 CSV에서 그래프를 다시 만들 수 있다. 재생기에서 자세 CSV를 선택하면 두 영상과 그래프를 담은 `motion_replay.mp4`를 만든다. 측정을 보류한 구간은 그래프에 비워 둔다. [그래프 열기](04_Motion_Results.cmd) · [MP4 재생](05_Motion_Replay.cmd)
 
 기존 4분할 녹화기에서는 카메라별로 선분을 미리 볼 수 있다. 녹화 영상에서 물체를 지정해 SAM 2.1로 분할하려면 물체 추적기를 연다. [4분할 녹화기](capture/Start_Camera_UI.cmd) · [SAM 2.1 물체 추적기](02_Object_Tracking.cmd)
 

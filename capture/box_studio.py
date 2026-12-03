@@ -370,9 +370,13 @@ class BoxStudio(LiveBoardPair):
             return
         try:
             folder,duration,count = self.saving.result()
-            self.last_chart = folder/'motion_result.png'
-            self.take_status.configure(text=f'{duration:.1f}초 저장 · 자세 {count}회')
-            if not self.exit_requested:
+            chart = folder/'motion_result.png'
+            self.last_chart = chart if chart.is_file() else None
+            status = f'{duration:.1f}초 저장 · 자세 {count}회'
+            if self.last_chart is None:
+                status += ' · CSV 저장 완료 · 그래프 생성 실패'
+            self.take_status.configure(text=status)
+            if self.last_chart and not self.exit_requested:
                 self.open_chart()
         except Exception as exc:
             self.last_chart = None

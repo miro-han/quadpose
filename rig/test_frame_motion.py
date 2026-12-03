@@ -13,6 +13,7 @@ from rig.box_motion import TrackingGap
 from rig.frame_detector import FrameDetector, SCALE, protrudes_into_background
 from rig.frame_flow import CameraFlow, CameraFlowStream, CornerTracks, tracking_gray
 from rig.frame_motion import FrameMotion, SYMMETRIES
+from rig.silhouette_pose import observed_edges
 
 
 class CameraFlowTests(unittest.TestCase):
@@ -201,6 +202,36 @@ class FrameMotionTests(unittest.TestCase):
         prepared = {i:self.motion.detector.prepare(blank) for i in self.motion.anchors}
         stamps = {i:t.stamp for i,t in self.motion.anchors.items()}
         self.assertIsNone(surface_fit(self.motion.detector,self.motion.pairs,prepared,self.motion.anchors,stamps))
+
+    def test_offscreen_edges_do_not_project_an_empty_array(self):
+        detector = self.motion.detector
+        frame = self.render(self.center, self.rotation)[0]
+        _, gray, canny, _ = detector.prepare(frame)
+        gradient = cv2.Sobel(gray, cv2.CV_32F, 1, 0), cv2.Sobel(gray, cv2.CV_32F, 0, 1), canny
+        outside = Pose(self.rotation, self.center + [5., 0., 0.])
+        with patch.object(cv2, 'projectPoints', side_effect=AssertionError('offscreen projection')):
+            error, jac, (segments, mask), ok = observed_edges(detector, outside, 0, gradient, SCALE)
+        self.assertEqual((error.shape, jac.shape, segments.shape, mask.shape), ((0,), (0,6), (0,2,2), (0,)))
+        self.assertFalse(ok)
+        self.assertTrue(observed_edges(detector, Pose(self.rotation, self.center), 0, gradient, SCALE)[3])
+
+    def test_full_search_waits_only_for_recent_surface_tracks_in_two_views(self):
+        frames = self.render_textured(self.rotation, self.center)
+        self.motion.camera_flow = {i:CameraFlow() for i in range(3)}
+        start = 1_000_000_000
+        self.motion.measure(frames, start)
+        with patch.object(FrameDetector, 'detect', side_effect=TrackingGap('occluded')) as detect, \
+             patch('rig.frame_motion.surface_fit', return_value=None):
+            for elapsed, full_search in ((450_000_000, False), (900_000_000, False), (1_300_000_000, True)):
+                stamp = start + elapsed
+                detect.reset_mock()
+                with self.assertRaises(TrackingGap):
+                    self.motion.measure(frames, stamp)
+                stages = {call.kwargs['stage'] for call in detect.call_args_list}
+                self.assertIn('outline', stages)
+                self.assertEqual('extended' in stages, full_search)
+                self.assertEqual('lines' in stages, full_search)
+                self.assertEqual(self.motion.last_label[1], start)
 
     def test_coloured_occluder_touching_black_box_keeps_its_outline(self):
         image = np.full((400,500,3), 215, np.uint8)

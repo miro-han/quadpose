@@ -116,14 +116,7 @@ def measure(folder, calibration, face):
 
 
 def save(folder, data, duration=None, *, fields=None):
-    from matplotlib.figure import Figure
-    from matplotlib.backends.backend_agg import FigureCanvasAgg
-    from matplotlib import rc_context
-    with rc_context({'font.family':'Malgun Gothic','axes.unicode_minus':False}):
-        fig = Figure(figsize=(9,8 if data.shape[1]>9 else 7),layout='constrained')
-        FigureCanvasAgg(fig)
-        draw_chart(fig, folder, data, duration)
-        fig.savefig(folder/'motion_result.png',dpi=145)
+    """Commit the measurements first. Return a diagnostic if only the chart fails."""
     with tempfile.TemporaryDirectory(dir=folder) as temp:
         table = Path(temp) / 'motion_pose.csv'
         columns = fields or (*FIELDS, 'camera3_frame')[:data.shape[1]]
@@ -132,9 +125,44 @@ def save(folder, data, duration=None, *, fields=None):
         np.savetxt(table,np.column_stack((data,np.ones(len(data)))),delimiter=',',
                    header=','.join(columns),comments='',fmt='%.6f')
         table.replace(folder / table.name)
+    try:
+        # An existing chart depicts the previous CSV if this is a remeasurement.
+        (folder/'motion_result.png').unlink(missing_ok=True)
+        save_chart(folder, data, duration)
+    except Exception as exc:
+        return str(exc) or type(exc).__name__
 
 
-def draw_chart(fig, folder, data, duration):
+def save_chart(folder, data, duration=None, *, camera_axes=True):
+    from matplotlib.figure import Figure
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib import rc_context
+    with rc_context({'font.family':'Malgun Gothic','axes.unicode_minus':False}):
+        fig = Figure(figsize=(9,8 if data.shape[1]>9 else 7),layout='constrained')
+        FigureCanvasAgg(fig)
+        draw_chart(fig, folder, data, duration, camera_axes=camera_axes)
+        with tempfile.TemporaryDirectory(dir=folder) as temp:
+            chart = Path(temp) / 'motion_result.png'
+            fig.savefig(chart, dpi=145)
+            chart.replace(folder / chart.name)
+
+
+def chart_from_table(folder):
+    rows = np.genfromtxt(folder/'motion_pose.csv', delimiter=',', names=True, ndmin=1, encoding='utf-8-sig')
+    names = rows.dtype.names or ()
+    if not all(key in names for key in ('time_s', 'delta_x_mm', 'delta_y_mm', 'delta_z_mm')):
+        raise ValueError('CSV에서 시간과 중심 변위를 찾을 수 없습니다.')
+    # Early position-only tables have no angles or camera frame numbers.
+    columns = FIELDS[:10] if 'table_yaw_deg' in names else FIELDS[:9]
+    data = np.column_stack([rows[key] if key in names else np.full(len(rows), np.nan) for key in columns])
+    duration = None
+    if (folder/'session.json').is_file():
+        session = load_json(folder/'session.json')
+        duration = (session['stop_monotonic_ns']-session['start_monotonic_ns'])/1e9
+    save_chart(folder, data, duration, camera_axes='rotation_frame_slot' in names)
+
+
+def draw_chart(fig, folder, data, duration, *, camera_axes=True):
     t = data[:,0]
     xyz = data[:,3:6]
     distance = np.linalg.norm(xyz,axis=1)
@@ -152,7 +180,8 @@ def draw_chart(fig, folder, data, duration):
     if len(axes)==4:
         axes[3].plot(t,data[:,9],'.',markersize=3,color='#724189')
         axes[3].axhline(0,color='.5',linewidth=.5)
-    for ax,title in zip(axes,('축별 변위 (mm)','원점에서의 거리 (mm)','CAM 01 축 회전 (°)','책상 요 (°)')):
+    rotation_label = 'CAM 01 축 회전 (°)' if camera_axes else '처음 상자 축 기준 회전 (°)'
+    for ax,title in zip(axes,('축별 변위 (mm)','원점에서의 거리 (mm)',rotation_label,'책상 요 (°)')):
         ax.set_ylabel(title)
         ax.grid(alpha=.2)
     axes[-1].set_xlabel('녹화 시작 이후 시간 (초)')
@@ -174,14 +203,20 @@ def main():
         return
     folder = Path(source).resolve()
     chart = folder/'motion_result.png'
-    if not (args.open and chart.exists() and args.face is None):
+    table = folder/'motion_pose.csv'
+    if args.open and args.face is None and (table.exists() or chart.exists()):
+        if not chart.exists():
+            chart_from_table(folder)
+    else:
         face = None if args.face is None else np.array(args.face).reshape(4,2)
         calibration = args.calibration or folder/'calibration.json'
         if not calibration.exists() and not args.calibration:
             calibration = ROOT/'outputs/pair_calibration/active.json'
         session = load_json(folder/'session.json')
-        save(folder,measure(folder,load_json(calibration),face),
-             (session['stop_monotonic_ns']-session['start_monotonic_ns'])/1e9)
+        chart_error = save(folder,measure(folder,load_json(calibration),face),
+                           (session['stop_monotonic_ns']-session['start_monotonic_ns'])/1e9)
+        if chart_error:
+            raise RuntimeError(f'CSV 저장 완료 · 그래프 생성 실패 · {chart_error}')
     if args.open:
         os.startfile(chart)
 
@@ -189,7 +224,7 @@ def main():
 if __name__=='__main__':
     try:
         main()
-    except (ValueError,OSError,RuntimeError,KeyError,cv2.error) as exc:
+    except (ValueError,OSError,RuntimeError,ImportError,KeyError,cv2.error) as exc:
         from tkinter import messagebox
         messagebox.showerror('결과 열기 실패',str(exc))
         raise SystemExit(1)

@@ -338,12 +338,18 @@ class FrameMotion:
             if closed is not None:
                 return available, closed
         for stage in ('outline', 'extended', 'lines'):
-            # Give incoming images a chance to resolve a brief occlusion. A
-            # full search resumes on the next bundle after this capture window.
-            if (stage != 'outline' and self.camera_flow is not None and stamps and
-                    self.last_label is not None and
-                    0 < max(stamps.values()) - self.last_label[1] <= 350_000_000):
-                break
+            if stage == 'extended' and self.camera_flow is not None and stamps:
+                # A full search can occupy the solver for over a second. While
+                # two cameras still carry recent surface labels, let the next
+                # bundle try its outlines and surface fit before those labels expire.
+                recent_label = (self.last_label is not None and
+                                0 < max(stamps.values()) - self.last_label[1] <= 350_000_000)
+                tracked_views = sum(
+                    track.stamp == stamps[i] and 0 <= track.stamp-track.measured <= MAX_UNVERIFIED_FLOW_NS
+                    and np.count_nonzero(track.surface) >= 4
+                    for i, track in self.anchors.items() if i in prepared)
+                if recent_label or tracked_views >= 2:
+                    break
             restrict = stage != 'outline' and recently_seen and contradicted
             if restrict and (stage == 'lines' or not complete_outlines):
                 break

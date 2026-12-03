@@ -9,6 +9,7 @@ class MotionTake:
     def __init__(self, recording):
         self.recording = recording
         self.samples = {}
+        self.chart_error = None
         self.slots = tuple(sorted(recording.counts))
 
     def measure(self, tracker, views, initial, edges_only):
@@ -80,5 +81,5 @@ class MotionTake:
         data = np.array([rows[t] for t in stamps]).reshape(-1,len(fields))
         data[:,0] = (np.asarray(stamps)-rec.start_ns)/1e9
         duration = (rec.stop_ns-rec.start_ns)/1e9
-        save(rec.folder,data,duration,fields=fields)
+        self.chart_error = save(rec.folder,data,duration,fields=fields)
         return rec.folder,duration,int(np.isfinite(data[:,3]).sum())

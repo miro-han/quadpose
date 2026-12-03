@@ -1,3 +1,4 @@
+from importlib.util import find_spec
 import tempfile
 import time
 import threading
@@ -239,7 +240,7 @@ class StudioStereoTests(unittest.TestCase):
             session.detach_take()
         self.wait_for(lambda: '완료' in rec.motion_status)
         self.assertTrue((rec.folder / 'calibration.json').exists())
-        self.assertTrue((rec.folder / 'motion_result.png').exists())
+        self.assertEqual((rec.folder / 'motion_result.png').exists(), find_spec('matplotlib') is not None)
         row = np.genfromtxt(rec.folder / 'motion_pose.csv', delimiter=',', names=True)
         self.assertTrue(np.isfinite(row['delta_x_mm']))
         library = MotionLibrary(self.folder)
@@ -296,8 +297,11 @@ class StudioStereoTests(unittest.TestCase):
             self.assertEqual(session.pose['source'], 'assist')
         finally:
             rec.finish()
-            session.detach_take()
-        self.wait_for(lambda: '완료' in rec.motion_status)
+            with patch.dict('sys.modules', {'matplotlib.figure': None}):
+                session.detach_take()
+                self.wait_for(lambda: '완료' in rec.motion_status)
+        self.assertIn('CSV 저장 완료 · 그래프 생성 실패', rec.motion_status)
+        self.assertFalse((rec.folder/'motion_result.png').exists())
         library = MotionLibrary(self.folder)
         row, = [r for r in library.samples(library.list()[0]['id'])['rows'] if r['source']]
         self.assertEqual(row['source'], 'assist')
