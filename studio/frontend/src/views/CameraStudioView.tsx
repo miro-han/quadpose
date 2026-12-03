@@ -102,8 +102,26 @@ function LivePlots({ stereo, segment }: { stereo: StereoStatus; segment: boolean
   })}</div>;
 }
 
-function CameraPreview({ slot, info, revision, recording, selector }: {
-  slot: number; info?: SlotStatus; revision: number; recording: boolean; selector?: React.ReactNode;
+function LivePreview({ src, alt, paused }: { src: string; alt: string; paused: boolean }) {
+  const ref = useRef<HTMLImageElement>(null);
+  useEffect(() => {
+    const image = ref.current!;
+    const update = () => {
+      if (document.hidden || paused) image.removeAttribute("src");
+      else image.src = src;
+    };
+    update();
+    document.addEventListener("visibilitychange", update);
+    return () => {
+      document.removeEventListener("visibilitychange", update);
+      image.removeAttribute("src");
+    };
+  }, [src, paused]);
+  return <img ref={ref} alt={alt}/>;
+}
+
+function CameraPreview({ slot, info, revision, recording, paused, selector }: {
+  slot: number; info?: SlotStatus; revision: number; recording: boolean; paused: boolean; selector?: React.ReactNode;
 }) {
   const live = receiving(info);
   return <MaterialSurface as="section" opticalEffects={false} className="camera-card" aria-label={`CAM 0${slot} 원본`}>
@@ -111,7 +129,7 @@ function CameraPreview({ slot, info, revision, recording, selector }: {
       <StatusPill label={live ? `${info!.fps.toFixed(1)} fps` : info?.error ? "오류" : info?.stalled ? "수신 지연" : "대기"}
         tone={live ? "success" : info?.error ? "danger" : info?.stalled ? "warning" : "neutral"}/></header>
     <div className="camera-viewport">{live
-      ? <img alt={`카메라 ${slot} 실시간 영상`} src={cameraStreamUrl(slot, revision)}/>
+      ? <LivePreview alt={`카메라 ${slot} 실시간 영상`} src={cameraStreamUrl(slot, revision)} paused={paused}/>
       : <span className="camera-placeholder">{info?.error || (info?.stalled ? "영상 수신 지연" : info?.connected ? "영상 수신 대기" : "카메라 연결 대기")}</span>}
     </div>
     {info?.connected && <div className="camera-meta-row"><span>{info?.size_px?.join(" × ")}</span>
@@ -133,6 +151,8 @@ export function CameraStudioView({ defaultRecordingsDir, onAnalyze }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [statusError, setStatusError] = useState("");
+  const [pausePreviews, setPausePreviews] = useState(false);
+  const statusRequest = useRef<Promise<void> | null>(null);
   const [revision, setRevision] = useState(0);
   const [settings, setSettings] = useState(false);
   const [monitor, setMonitor] = useState<"split" | "pose" | "overlay">(() =>
@@ -158,14 +178,21 @@ export function CameraStudioView({ defaultRecordingsDir, onAnalyze }: {
     finally { setBusy(false); }
   }
 
-  const poll = useCallback(async () => {
-    try {
-      const fresh = await rpc<CameraStatusPayload>("camera.status");
+  const poll = useCallback(() => {
+    if (statusRequest.current) return statusRequest.current;
+    // MJPEG connections share the browser's per-origin connection pool with RPCs.
+    const yieldStreams = window.setTimeout(() => setPausePreviews(true), 1500);
+    statusRequest.current = rpc<CameraStatusPayload>("camera.status", {}, AbortSignal.timeout(5000)).then(fresh => {
       if (fresh.connected) lastSelection.current = Object.fromEntries(fresh.slots.map(s => [s.slot, s.device_key || none]));
       setStatus(fresh); setStatusError("");
-    } catch {
+      setPausePreviews(false);
+    }).catch(() => {
       setStatus(null); setStatusError("Studio 연결을 확인하고 있습니다.");
-    }
+    }).finally(() => {
+      window.clearTimeout(yieldStreams);
+      statusRequest.current = null;
+    });
+    return statusRequest.current;
   }, []);
   useEffect(() => {
     void poll();
@@ -220,10 +247,10 @@ export function CameraStudioView({ defaultRecordingsDir, onAnalyze }: {
     <div className="studio-split">
       <div className={`camera-grid monitor-grid${mode !== "split" && !legacyRaw ? " monitor-expanded" : ""}`} aria-label="실시간 모니터">
         {(mode === "split" || legacyRaw) && slots.map((slot,i) => <CameraPreview key={slot} slot={slot} info={views[i]}
-          revision={revision} recording={recording} selector={!connected ? <CompactSelector className="camera-inline-selector" ariaLabel={`CAM 0${slot} 장치`}
+          revision={revision} recording={recording} paused={pausePreviews} selector={!connected ? <CompactSelector className="camera-inline-selector" ariaLabel={`CAM 0${slot} 장치`}
             value={selection[slot] ?? none} options={deviceOptions} disabled={busy}
             onChange={value => setSelection(previous => ({...previous,[slot]:value}))}/> : undefined}/>)}
-        {showFourth && <CameraPreview slot={4} info={fourth} revision={revision} recording={recording}/>}
+        {showFourth && <CameraPreview slot={4} info={fourth} revision={revision} recording={recording} paused={pausePreviews}/>}
         {mode !== "overlay" && !showFourth && <MaterialSurface key="pose" as="section" opticalEffects={false} className="camera-card live-scene-card" aria-label="3D 자세 모니터">
           <header className="camera-card-head"><strong><Box size={14}/> 3D 자세</strong>
             <span className="studio-label">CAM 01 기준</span></header>
@@ -233,7 +260,7 @@ export function CameraStudioView({ defaultRecordingsDir, onAnalyze }: {
         </MaterialSurface>}
         {mode === "overlay" && !legacyRaw && <MaterialSurface as="section" opticalEffects={false} className="camera-card" aria-label="추적 영상">
           <header className="camera-card-head"><strong><Video size={14}/> 추적 영상</strong></header>
-          <div className="camera-viewport"><img src={API_BASE + "/api/stereo/stream"} alt="세 카메라 영상과 측정한 상자 모서리"/></div>
+          <div className="camera-viewport"><LivePreview src={API_BASE + "/api/stereo/stream"} alt="세 카메라 영상과 측정한 상자 모서리" paused={pausePreviews}/></div>
           <div className="camera-meta-row">{stereo.pose ? (stereo.pose.source === "assist" ? "보조 융합 CAM " : "측정 CAM ")
             + (stereo.pose.used_slots ?? stereo.slots).map(s => String(s).padStart(2,"0")).join(" · ") : "측정 보류 · 실시간 원본"}</div>
         </MaterialSurface>}
@@ -241,11 +268,11 @@ export function CameraStudioView({ defaultRecordingsDir, onAnalyze }: {
 
       <MaterialSurface as="aside" opticalEffects={false} className="studio-sidebar capture-rail" aria-label="실시간 추적 및 녹화 제어">
         <header className="rail-heading"><h1>추적 · 녹화</h1><StatusPill
-          label={recording ? `녹화 중 · ${rec!.elapsed_s.toFixed(0)}초` : `수신 ${inputCount} / 3`}
+          label={recording ? `녹화 중 · ${rec!.elapsed_s.toFixed(0)}초` : status ? `수신 ${inputCount} / 3` : "상태 확인 중"}
           tone={recording ? "danger" : inputCount ? "success" : "neutral"}/></header>
         {stereo ? <StereoControls stereo={stereo} ready={ready || Boolean(stereo.calibration_id && inputCount >= 2)} recording={recording}
           refresh={poll} recordButton={recordButton}/>
-          : <section className="sidebar-section"><p>{connected ? "연결된 카메라의 원본을 녹화할 수 있습니다." :
+          : <section className="sidebar-section"><p>{!status ? "서버에서 카메라 상태를 확인하고 있습니다." : connected ? "연결된 카메라의 원본을 녹화할 수 있습니다." :
             busy ? "카메라를 찾고 있습니다." : "카메라 장치를 선택하고 연결하세요."}</p>
             {connected || recording ? recordButton : <UtilityAction variant="solid" icon={<Plug size={14}/>}
               disabled={busy || !status || !selectedCount} onClick={connect}>카메라 연결</UtilityAction>}

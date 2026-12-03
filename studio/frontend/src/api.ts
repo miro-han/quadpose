@@ -15,6 +15,7 @@ export const API_BASE =
 export async function rpc<T = unknown>(
   method: string,
   params: Record<string, unknown> = {},
+  signal?: AbortSignal,
 ): Promise<T> {
   const id =
     typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
@@ -25,6 +26,7 @@ export async function rpc<T = unknown>(
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ schema_version: 1, id, method, params }),
+    signal,
   });
 
   if (!res.ok) {
