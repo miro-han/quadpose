@@ -29,7 +29,7 @@ def process_cameras(rig, pixels, shape, pipe):
     """The child owns camera tracking and its OpenCV thread budget. No camera devices are opened here."""
     try:
         cv2.setNumThreads(1)
-        engine = AsyncPose(rig)
+        engine = AsyncPose(rig, window_ms=115)
         images = np.frombuffer(pixels, dtype=np.uint8).reshape(shape)
         while (events := pipe.recv()) is not None:
             results = []
@@ -60,7 +60,7 @@ class LivePoseAssist:
         self.closed = threading.Event()
         self.session_closed = session_closed
         self.lock = threading.Lock()
-        self.gate = PoseHandover()
+        self.gate = PoseHandover(max_age_ns=120_000_000, align_symmetry=True)
         self.latest = None
         self.candidates = self.skipped_frames = 0
         self.error = None
@@ -80,7 +80,8 @@ class LivePoseAssist:
     def candidate(self, now, last_published):
         with self.lock:
             if self.latest and self.gate.allows(self.latest.result, now, last_published):
-                return self.latest
+                aligned = self.gate._aligned_fusion(self.latest.result)
+                return AssistSample(aligned, self.latest.views, self.latest.brackets)
         return None
 
     def run(self, rig):

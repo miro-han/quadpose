@@ -145,6 +145,14 @@ def pose_step(pose, step):
     return Pose(cv2.Rodrigues(step[:3])[0] @ pose.rotation, pose.translation+step[3:])
 
 
+def shift_pose(pose, dt_s, lin_vel=None, ang_vel=None):
+    if not dt_s or (lin_vel is None and ang_vel is None):
+        return pose
+    rot = pose.rotation if ang_vel is None else cv2.Rodrigues(ang_vel * dt_s)[0] @ pose.rotation
+    trans = pose.translation if lin_vel is None else pose.translation + lin_vel * dt_s
+    return Pose(rot, trans)
+
+
 def solve_step(jacobian, residual):
     weights = np.sqrt(np.minimum(1., 3 / np.maximum(np.abs(residual), 1e-8)))
     return np.linalg.lstsq(jacobian*weights[:,None], residual*weights, rcond=None)[0]
@@ -195,7 +203,7 @@ def fit_outline_seeds(detector, seeds, references):
     return [Pose(r, t) for r, t in zip(rotations, centers)]
 
 
-def observed_edges(detector, pose, i, gradient, scale):
+def observed_edges(detector, pose, i, gradient, scale, *, subpixel=True):
     cam = detector.cameras[i]
     gx, gy, canny = gradient
     ids = visible(detector.geometry.box, pose, cam)[2]
@@ -215,12 +223,29 @@ def observed_edges(detector, pose, i, gradient, scale):
     x, y = scan[...,0], scan[...,1]
     h, w = canny.shape
     inside = (x>=0) & (x<w) & (y>=0) & (y<h)
-    x, y = x.clip(0,w-1), y.clip(0,h-1)
-    dx, dy = gx[y,x], gy[y,x]
+    x_clip, y_clip = x.clip(0,w-1), y.clip(0,h-1)
+    dx, dy = gx[y_clip,x_clip], gy[y_clip,x_clip]
     normal_gradient = dx*normals[:,0,None,None] + dy*normals[:,1,None,None]
-    hits = inside & (canny[y,x]>0) & (normal_gradient**2 > .70*(dx**2+dy**2))
+    hits = inside & (canny[y_clip,x_clip]>0) & (normal_gradient**2 > .70*(dx**2+dy**2))
     nearest = np.where(hits, abs(NORMAL_OFFSETS), 100).argmin(axis=2)
-    residual = NORMAL_OFFSETS[nearest] / scale
+    if subpixel:
+        rows_idx = np.arange(uv.shape[0])[:, None]
+        cols_idx = np.arange(uv.shape[1])[None, :]
+        xh = x[rows_idx, cols_idx, nearest]
+        yh = y[rows_idx, cols_idx, nearest]
+        base_off = (xh - uv[...,0])*normals[:,0,None] + (yh - uv[...,1])*normals[:,1,None]
+        g_abs = np.abs(normal_gradient)
+        k_prev = np.maximum(nearest - 1, 0)
+        k_next = np.minimum(nearest + 1, len(NORMAL_OFFSETS) - 1)
+        g0 = g_abs[rows_idx, cols_idx, nearest]
+        gm = g_abs[rows_idx, cols_idx, k_prev]
+        gp = g_abs[rows_idx, cols_idx, k_next]
+        denom = 2.0 * (gm - 2.0*g0 + gp)
+        valid_peak = (nearest > 0) & (nearest < len(NORMAL_OFFSETS) - 1) & (g0 >= gm) & (g0 >= gp) & (denom < -1e-5)
+        delta_k = np.where(valid_peak, np.clip((gm - gp) / np.where(valid_peak, denom, -1.0), -0.5, 0.5), 0.0)
+        residual = (base_off + delta_k) / scale
+    else:
+        residual = NORMAL_OFFSETS[nearest] / scale
     matched = hits.any(axis=2)
     # The two middle finite samples give the exact median for each visible edge.
     ordered = np.sort(np.where(matched, residual, np.inf), axis=1)
@@ -238,17 +263,37 @@ def observed_edges(detector, pose, i, gradient, scale):
     return error, jacobian, (segments, supported), verified
 
 
-def fit_edges(detector, pose, gradients, scale, *, first_views=None):
+def fit_edges(detector, pose, gradients, scale, *, first_views=None, view_dt=None, lin_vel=None, ang_vel=None, subpixel=True):
+    use_async = view_dt is not None and (lin_vel is not None or ang_vel is not None)
     for iteration in range(6):
-        views = first_views if iteration == 0 and first_views is not None else [
-            observed_edges(detector, pose, i, g, scale) for i, g in enumerate(gradients)]
+        if iteration == 0 and first_views is not None and not use_async:
+            views = first_views
+        elif use_async:
+            views = []
+            for i, g in enumerate(gradients):
+                dt_i = float(view_dt[i])
+                p_i = shift_pose(pose, dt_i, lin_vel, ang_vel)
+                err, jac, ov, ok = observed_edges(detector, p_i, i, g, scale, subpixel=subpixel)
+                if dt_i and ang_vel is not None and len(jac):
+                    jac = jac.copy()
+                    jac[:, :3] = jac[:, :3] @ cv2.Rodrigues(ang_vel * dt_i)[0]
+                views.append((err, jac, ov, ok))
+        else:
+            views = [observed_edges(detector, pose, i, g, scale, subpixel=subpixel)
+                     for i, g in enumerate(gradients)]
         residual = np.concatenate([v[0] for v in views])
         if len(residual) < 18:
             return None
         jacobian = np.concatenate([v[1] for v in views])
         if np.linalg.matrix_rank(jacobian) < 6:
             return None
-        step = solve_step(jacobian, residual)
+        if len(gradients) == 1:
+            # Monocular edge normals constrain out-of-plane rotation and range weakly;
+            # lightly regularize so steps stay near the PnP seed.
+            reg = np.diag([18., 18., 18., 80., 80., 80.])
+            step = solve_step(np.vstack((jacobian, reg)), np.r_[residual, np.zeros(6)])
+        else:
+            step = solve_step(jacobian, residual)
         if iteration == 5 or (np.linalg.norm(step[:3]) < .001 and np.linalg.norm(step[3:]) < .0001):
             return (pose, [v[2] for v in views]) if all(v[3] for v in views) else None
         if np.linalg.norm(step[:3]) > .14 or np.linalg.norm(step[3:]) > .015:

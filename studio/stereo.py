@@ -478,7 +478,7 @@ class StereoSession:
         self.message = f'{len(views)}개 시점에서 자세를 확인했습니다.'
         if isinstance(self.tracker, FrameMotion):
             source = {'face': '면', 'edges': '선분', 'silhouette': '외곽·모서리',
-                      'surface': '표면점·모서리'}[self.tracker.source]
+                      'surface': '표면점·모서리', 'prior_edge': '예측·모서리'}[self.tracker.source]
             cameras = '·'.join(f'{s:02}' for s in sorted(views))
             quantity = '위치·회전' if angles is not None else '위치 · 회전 방향 미확인'
             self.message = f'CAM {cameras} {source} 일치 · {quantity}'
@@ -639,7 +639,7 @@ class StereoSession:
                                     if isinstance(tracker, AppearanceMotion):
                                         result = tracker.measure(frames, stamps)
                                     else:
-                                        history = {s:self.workers[s].recent_frames() for s in candidate}
+                                        history = {s:self.workers[s].recent_frames() for s in self.workers}
                                         result = tracker.measure(frames, stamps, history=history)
                                 except TrackingGap:
                                     if index+1 == len(choices):

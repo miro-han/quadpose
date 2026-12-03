@@ -55,7 +55,7 @@ class CameraTracker:
         return self.track is not None or bool(self.templates)
 
     def fit(self, track, grad, method):
-        if track is None or len(track.points) < 6:
+        if track is None or len(track.points) < 5:
             return None
         cam = self.camera
         distortion = self.detector.geometry.dist[0]
@@ -63,7 +63,7 @@ class CameraTracker:
         ok, rv, tv, inliers = cv2.solvePnPRansac(
             track.local, pixels, cam.intrinsic, distortion, iterationsCount=60,
             reprojectionError=4/SCALE, flags=cv2.SOLVEPNP_EPNP)
-        if not ok or inliers is None or len(inliers) < 6:
+        if not ok or inliers is None or len(inliers) < 5:
             return None
         ids = inliers.ravel()
         rv, tv = cv2.solvePnPRefineLM(track.local[ids], pixels[ids], cam.intrinsic, distortion, rv, tv)
@@ -75,7 +75,7 @@ class CameraTracker:
             return None
         pose = fit[0]
         terms = point_residuals(self.detector, pose, 0, track)
-        good = None if terms is None else supported(track, terms[0], 5)
+        good = None if terms is None else supported(track, terms[0], 5, allow_wireframe=True)
         if good is None or protrudes_into_background(track.image, self.detector.geometry.pixels(pose, 0)):
             return None
         error = np.median(np.linalg.norm(terms[0][good], axis=1))

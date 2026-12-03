@@ -5,11 +5,12 @@ from dataclasses import dataclass
 import cv2
 import numpy as np
 
-from pose.fusion import Pose, SIGNS, visible
+from pose.fusion import EDGE_AXES, EDGES, Pose, SIGNS, visible
 from rig.frame_detector import FrameDetector, SCALE, protrudes_into_background
-from rig.frame_flow import CornerTracks, MAX_UNVERIFIED_FLOW_NS
+from rig.frame_flow import CornerTracks, MAX_UNVERIFIED_FLOW_NS, tracking_gray
 from rig.box_motion import TrackingGap
 from rig.rotation_angles import camera1_motion_rpy
+from rig.silhouette_pose import fit_edges, observed_edges, shift_pose
 from rig.surface_pose import surface_fit
 
 
@@ -37,9 +38,10 @@ class SurfaceFeatures:
 
 
 class FrameMotion:
-    def __init__(self, rig, *, camera_pool=None, camera_flow=None):
+    def __init__(self, rig, *, camera_pool=None, camera_flow=None, hardware_aware=True):
         self.camera_pool = camera_pool
         self.camera_flow = camera_flow
+        self.hardware_aware = hardware_aware
         self.detector = FrameDetector(rig)
         self.pairs = {ids: FrameDetector(rig, ids) for ids in combinations(range(3), 2)} if 'third' in rig else {}
         self.used_slots = ()
@@ -47,6 +49,10 @@ class FrameMotion:
         self.last_label = None
         self.last_angles = None
         self.last_outline_stamp = None
+        self.last_pose_stamp = None
+        self.lin_vel = np.zeros(3)
+        self.ang_vel = np.zeros(3)
+        self.recent_gray = {}
         self.anchors = {}
         self.source = None
         self.needs_rotation_reference = False
@@ -61,6 +67,9 @@ class FrameMotion:
         self.rotation_origin = None
         self.last_label = None
         self.last_angles = None
+        self.last_pose_stamp = None
+        self.lin_vel = np.zeros(3)
+        self.ang_vel = np.zeros(3)
         self.needs_rotation_reference = False
         self.appearance.clear()
 
@@ -198,6 +207,9 @@ class FrameMotion:
 
     def flow_costs(self, pose, ids, stamps, *, material_only=False):
         costs = []
+        ref_stamp = min(stamps[i] for i in ids) if (self.hardware_aware and stamps) else None
+        use_vel = (ref_stamp is not None and
+                   (np.linalg.norm(self.lin_vel) > .025 or np.linalg.norm(self.ang_vel) > np.deg2rad(15)))
         for i in ids:
             track = self.anchors.get(i)
             if track is None or track.stamp != stamps[i]:
@@ -209,12 +221,13 @@ class FrameMotion:
                 local, points = local[track.surface], points[track.surface]
                 if len(points) < 4:
                     continue
+            p_i = shift_pose(pose, (stamps[i] - ref_stamp) * 1e-9, self.lin_vel, self.ang_vel) if use_vel else pose
             geometry = self.detector.geometry
             cam = geometry.views[i]
             equivalent = np.stack([local @ symmetry.T for symmetry, _ in SYMMETRIES])
-            rotation = cv2.Rodrigues(cam.rotation @ pose.rotation)[0]
+            rotation = cv2.Rodrigues(cam.rotation @ p_i.rotation)[0]
             pixels = cv2.projectPoints(equivalent.reshape(-1,3), rotation,
-                                       cam.rotation @ (pose.translation-cam.center), cam.intrinsic,
+                                       cam.rotation @ (p_i.translation-cam.center), cam.intrinsic,
                                        geometry.dist[i])[0].reshape(len(SYMMETRIES),-1,2)
             errors = np.linalg.norm((pixels+.5)*SCALE-.5 - points, axis=2)
             cost = np.median(errors, axis=1)
@@ -278,14 +291,166 @@ class FrameMotion:
         prepared = {}
         for i, view, track in observations:
             if view is None:
+                if self.hardware_aware and history and (i+1) in history and history[i+1]:
+                    h_stamp, _, _, h_frame = history[i+1][-1]
+                    if h_frame is not None and (i not in self.recent_gray or h_stamp > self.recent_gray[i][0]):
+                        self.recent_gray[i] = (h_stamp, tracking_gray(h_frame))
                 continue
             prepared[i] = view
             if stamp is not None:
+                received = stamp[i+1] if isinstance(stamp, dict) else stamp
+                self.recent_gray[i] = (received, view[1])
                 if track is None:
                     self.anchors.pop(i, None)
                 else:
                     self.anchors[i] = track
         return prepared
+
+    def _is_sudden_jump(self, pose, ref_stamp):
+        if self.last is None or self.last_pose_stamp is None:
+            return False
+        dt_s = (ref_stamp - self.last_pose_stamp) * 1e-9
+        if not 0 < dt_s <= .22:
+            return False
+        pred = shift_pose(self.last, min(dt_s, .12), self.lin_vel, self.ang_vel)
+        pos_jump = np.linalg.norm(pose.translation - pred.translation)
+        best_cos = max((np.trace(pred.rotation.T @ pose.rotation @ s) - 1) / 2 for s, _ in SYMMETRIES)
+        ang_jump = np.rad2deg(np.arccos(np.clip(best_cos, -1., 1.)))
+        return pos_jump > .018 or ang_jump > 16.
+
+    def _vetoed_by_other_views(self, pose, ids, stamps):
+        if not self.hardware_aware or stamps is None or len(ids) >= len(self.detector.cameras):
+            return False
+        ref_stamp = min(stamps[i] for i in ids)
+        if not self._is_sudden_jump(pose, ref_stamp):
+            return False
+        vel = self.lin_vel if np.linalg.norm(self.lin_vel) > .01 else None
+        avel = self.ang_vel if np.linalg.norm(self.ang_vel) > .05 else None
+        for k in range(len(self.detector.cameras)):
+            if k in ids or k not in self.recent_gray:
+                continue
+            t_k, gray_k = self.recent_gray[k]
+            dt_s = (t_k - ref_stamp) * 1e-9
+            if abs(dt_s) > .085:
+                continue
+            p_k = shift_pose(pose, dt_s, vel, avel)
+            uv = self.detector.geometry.pixels(p_k, k)
+            if protrudes_into_background(gray_k, uv):
+                return True
+        return False
+
+    def _refine_async_fit(self, detector, ids, fit, prepared, stamps):
+        if not self.hardware_aware or stamps is None:
+            return fit
+        ref_stamp = min(stamps[i] for i in ids)
+        sub_dt = [(stamps[i] - ref_stamp) * 1e-9 for i in ids]
+        if max(sub_dt, default=0.) < .006:
+            return fit
+        if np.linalg.norm(self.lin_vel) < .025 and np.linalg.norm(self.ang_vel) < np.deg2rad(15):
+            return fit
+        grads = [(cv2.Sobel(prepared[i][1], cv2.CV_32F, 1, 0),
+                  cv2.Sobel(prepared[i][1], cv2.CV_32F, 0, 1), prepared[i][2]) for i in ids]
+        mean_dt = float(np.mean(sub_dt))
+        seed_ref = shift_pose(fit[0], -mean_dt, self.lin_vel, self.ang_vel)
+        refined = fit_edges(detector, seed_ref, grads, SCALE, view_dt=sub_dt,
+                            lin_vel=self.lin_vel, ang_vel=self.ang_vel)
+        if refined is None:
+            return fit
+        pose_ref, overlays = refined
+        for i, dt_i in zip(ids, sub_dt):
+            p_i = shift_pose(pose_ref, dt_i, self.lin_vel, self.ang_vel)
+            if protrudes_into_background(prepared[i][1], self.detector.geometry.pixels(p_i, i)):
+                return fit
+        return pose_ref, overlays, fit[2], fit[3]
+
+    def _solid_dark_support(self, gray, pixels):
+        hull = cv2.convexHull(np.int32(np.rint((pixels + .5)*SCALE - .5)))
+        x, y, w, h = cv2.boundingRect(hull)
+        x0, y0 = max(0, x), max(0, y)
+        crop = gray[y0:min(gray.shape[0], y+h), x0:min(gray.shape[1], x+w)]
+        if min(crop.shape, default=0) < 12:
+            return False
+        mask = np.zeros_like(crop)
+        cv2.fillConvexPoly(mask, hull - np.int32([x0, y0]), 1)
+        mask = cv2.erode(mask, np.ones((5, 5), np.uint8))
+        inside = mask > 0
+        return int(inside.sum()) >= 80 and float(np.mean(crop[inside] < 105)) >= .55
+
+    def _prior_edge_fit(self, prepared, stamps):
+        if (not self.hardware_aware or stamps is None or self.last is None or
+                self.last_pose_stamp is None or len(prepared) < 2):
+            return None
+        available = tuple(prepared)
+        ref_stamp = min(stamps[i] for i in available)
+        dt_s = (ref_stamp - self.last_pose_stamp) * 1e-9
+        if not 0 < dt_s <= .25:
+            return None
+        step_dt = min(dt_s, .12)
+        pred = shift_pose(self.last, step_dt, self.lin_vel, self.ang_vel)
+        seeds = [pred, self.last]
+        if np.linalg.norm(self.ang_vel) > np.deg2rad(35) or dt_s > .09:
+            for axis in np.eye(3):
+                for deg in (-9., 9.):
+                    seeds.append(Pose(cv2.Rodrigues(axis * np.deg2rad(deg))[0] @ pred.rotation,
+                                      pred.translation))
+        grads = {i: (cv2.Sobel(prepared[i][1], cv2.CV_32F, 1, 0),
+                     cv2.Sobel(prepared[i][1], cv2.CV_32F, 0, 1), prepared[i][2]) for i in available}
+        subsets = [available] if len(available) == len(self.detector.cameras) else []
+        subsets.extend(combinations(available, 2))
+        for sub_ids in subsets:
+            sub_det = self.detector if len(sub_ids) == len(self.detector.cameras) else self.pairs.get(sub_ids)
+            if sub_det is None:
+                continue
+            sub_ref = min(stamps[i] for i in sub_ids)
+            sub_dt = [(stamps[i] - sub_ref) * 1e-9 for i in sub_ids]
+            sub_grads = [grads[i] for i in sub_ids]
+            best = None
+            for seed in seeds:
+                seed_sub = shift_pose(seed, (sub_ref - ref_stamp) * 1e-9, self.lin_vel, self.ang_vel)
+                res = fit_edges(sub_det, seed_sub, sub_grads, SCALE, view_dt=sub_dt,
+                                lin_vel=self.lin_vel, ang_vel=self.ang_vel)
+                if res is None:
+                    continue
+                pose_fit, overlays = res
+                if np.linalg.norm(pose_fit.translation - pred.translation) > .035:
+                    continue
+                cos_ang = np.clip((np.trace(pred.rotation.T @ pose_fit.rotation) - 1) / 2, -1., 1.)
+                if np.rad2deg(np.arccos(cos_ang)) > 24.:
+                    continue
+                if len(sub_ids) == 2:
+                    rays = np.array([pose_fit.translation - c.center for c in sub_det.cameras])
+                    rays /= np.linalg.norm(rays, axis=1, keepdims=True)
+                    if np.linalg.norm(np.cross(*rays)) < np.sin(np.deg2rad(5)):
+                        continue
+                # Strict per-view verification: tight edge median, dark body interior, no bg protrusion.
+                ok_views = True
+                med_errs = []
+                for k, (i, dt_i) in enumerate(zip(sub_ids, sub_dt)):
+                    p_i = shift_pose(pose_fit, dt_i, self.lin_vel, self.ang_vel)
+                    uv_i = self.detector.geometry.pixels(p_i, i)
+                    if (protrudes_into_background(prepared[i][1], uv_i) or
+                            not self._solid_dark_support(prepared[i][1], uv_i)):
+                        ok_views = False
+                        break
+                    err_k, _, (_, sup_k), ver_k = observed_edges(sub_det, p_i, k, sub_grads[k], SCALE)
+                    vis_ids = visible(sub_det.geometry.box, p_i, sub_det.cameras[k])[2]
+                    if (not ver_k or sup_k.sum() < max(4, int(np.ceil(.55 * len(vis_ids))))
+                            or np.median(np.abs(err_k)) > 2.8):
+                        ok_views = False
+                        break
+                    med_errs.append(float(np.median(np.abs(err_k))))
+                if not ok_views or self._vetoed_by_other_views(pose_fit, sub_ids, stamps):
+                    continue
+                fc = self.flow_costs(pose_fit, sub_ids, stamps)
+                if sum(c.min() > 12 for c in fc) >= (1 if len(sub_ids) == 2 else 2):
+                    continue
+                score = float(np.mean(med_errs))
+                if best is None or score < best[0]:
+                    best = (score, pose_fit, overlays)
+            if best is not None:
+                _, pose_fit, overlays = best
+                return sub_ids, (pose_fit, overlays, [prepared[i][1] for i in sub_ids], 'prior_edge')
+        return None
 
     def detect_views(self, frames, prepared=None, stamps=None):
         if prepared is None:
@@ -299,18 +464,42 @@ class FrameMotion:
         def detect(detector, ids, stage):
             nonlocal contradicted
             fit = detector.detect([frames[i] for i in ids], [prepared[i] for i in ids], stage=stage)
-            if any(protrudes_into_background(image, detector.geometry.pixels(fit[0], j))
+            fit = self._refine_async_fit(detector, ids, fit, prepared, stamps)
+            ref_stamp = min(stamps[i] for i in ids) if stamps is not None else 0
+            vel = self.lin_vel if (self.hardware_aware and stamps is not None) else None
+            avel = self.ang_vel if (self.hardware_aware and stamps is not None) else None
+            if any(protrudes_into_background(
+                    image, detector.geometry.pixels(
+                        shift_pose(fit[0], (stamps[ids[j]] - ref_stamp)*1e-9, vel, avel) if stamps is not None else fit[0], j))
                    for j, image in enumerate(fit[2])):
                 contradicted = True
                 raise TrackingGap('검출한 상자 외곽 안에 배경이 넓게 들어왔습니다.')
-            if stamps is not None and sum(err.min() > 14 for err in self.flow_costs(fit[0], ids, stamps)) >= 2:
+            if self._vetoed_by_other_views(fit[0], ids, stamps):
                 contradicted = True
-                # Closed silhouettes in both views justify trying the unrestricted
-                # 3D orientations even when the quicker fit chose the wrong face.
-                if stage in ('closed','single','outline') and all(
-                        self.closed_outline_matches(fit[0], i, prepared[i][3]) for i in ids):
-                    complete_outlines.add(ids)
-                raise TrackingGap('두 영상에서 관측한 모서리 이동이 검출된 자세와 다릅니다.')
+                raise TrackingGap('미참여 시점의 배경과 충돌하는 자세를 기각했습니다.')
+            if stamps is not None:
+                fc = self.flow_costs(fit[0], ids, stamps)
+                bad_flow = sum(err.min() > 14 for err in fc)
+                single_veto = False
+                if self.hardware_aware and len(ids) == 2 and self._is_sudden_jump(fit[0], ref_stamp):
+                    # In a 2-camera fallback, if a participating camera has a fresh KLT track
+                    # whose points contradict a sudden pose jump (>16 deg or >18 mm), veto it.
+                    for i in ids:
+                        tr = self.anchors.get(i)
+                        if (tr is not None and tr.stamp == stamps[i] and len(tr.points) >= 5
+                                and 0 <= tr.stamp - tr.measured <= 500_000_000):
+                            c_i = self.flow_costs(fit[0], (i,), stamps)
+                            if c_i and c_i[0].min() > 5.5:
+                                single_veto = True
+                                break
+                if bad_flow >= 2 or single_veto:
+                    contradicted = True
+                    # Closed silhouettes in both views justify trying the unrestricted
+                    # 3D orientations even when the quicker fit chose the wrong face.
+                    if stage in ('closed','single','outline') and all(
+                            self.closed_outline_matches(fit[0], i, prepared[i][3]) for i in ids):
+                        complete_outlines.add(ids)
+                    raise TrackingGap('두 영상에서 관측한 모서리 이동이 검출된 자세와 다릅니다.')
             return fit
         full_stage = 'outline'
         if self.anchors and stamps and len(available) >= 2:
@@ -324,8 +513,11 @@ class FrameMotion:
                     costs = self.flow_costs(closed[0], available, stamps)
                     if sum(c.min() > 3 for c in costs) < 2:
                         return available, closed
-            surface = surface_fit(self.detector, self.pairs, prepared, self.anchors, stamps)
-            if surface is not None:
+            surface = surface_fit(
+                self.detector, self.pairs, prepared, self.anchors, stamps,
+                lin_vel=self.lin_vel if self.hardware_aware else None,
+                ang_vel=self.ang_vel if self.hardware_aware else None)
+            if surface is not None and not self._vetoed_by_other_views(surface[1][0], surface[0], stamps):
                 if closed is None:
                     return surface
                 # Compare on the same sensors. A closed outline can still give
@@ -376,6 +568,9 @@ class FrameMotion:
                     candidates.append((support+.2*baseline, ids, fit))
             if candidates:
                 return self.select_pair(candidates)
+        prior_fit = self._prior_edge_fit(prepared, stamps)
+        if prior_fit is not None:
+            return prior_fit
         raise TrackingGap('두 카메라 이상에서 같은 상자의 모서리를 기다립니다.')
 
     def closed_outline_matches(self, pose, i, contours):
@@ -389,14 +584,18 @@ class FrameMotion:
 
     def seed_views(self, pose, ids, prepared, stamps):
         first_stamp = min(stamps[i] for i in ids)
+        use_vel = (self.hardware_aware and
+                   (np.linalg.norm(self.lin_vel) > .025 or np.linalg.norm(self.ang_vel) > np.deg2rad(15)))
         for i, (_, image, _, contours) in prepared.items():
+            dt_i = (stamps[i] - first_stamp) * 1e-9
+            p_i = shift_pose(pose, dt_i, self.lin_vel, self.ang_vel) if use_vel else pose
             if i not in ids:
                 if self.camera_flow is None or abs(stamps[i]-first_stamp) > 40_000_000:
                     continue
-                pixels = self.detector.geometry.pixels(pose, i)
-                if not self.closed_outline_matches(pose, i, contours) or protrudes_into_background(image, pixels):
+                pixels = self.detector.geometry.pixels(p_i, i)
+                if not self.closed_outline_matches(p_i, i, contours) or protrudes_into_background(image, pixels):
                     continue
-            track = self.image_tracks(pose, i, image, stamps[i])
+            track = self.image_tracks(p_i, i, image, stamps[i])
             if track is None:
                 continue
             if i not in ids:
@@ -427,6 +626,10 @@ class FrameMotion:
             raise ValueError('보정 순서에 맞는 카메라 슬롯이 필요합니다.')
         prepared = self.prepare_views(frames, stamp, history)
         stamps = {i:stamp[i+1] if isinstance(stamp, dict) else stamp for i in prepared}
+        if (self.hardware_aware and stamps and self.last_pose_stamp is not None
+                and min(stamps.values()) - self.last_pose_stamp > 220_000_000):
+            self.lin_vel[:] = 0.
+            self.ang_vel[:] = 0.
         ids, (pose, overlays, selected_images, self.source) = self.detect_views(frames, prepared, stamps)
         self.used_slots = tuple(i+1 for i in ids)
         if self.source == 'silhouette':
@@ -458,12 +661,43 @@ class FrameMotion:
             if aligned is None:
                 aligned = self.match_orientation(pose, costs, label_stamp)
                 verified = False
+            if (aligned is None and self.source == 'prior_edge' and self.last_label is not None
+                    and 0 < label_stamp - self.last_label[1] <= 250_000_000 and self.last is not None):
+                best_sym, best_cos = None, -2.
+                for sym, _ in SYMMETRIES:
+                    cand_r = pose.rotation @ sym
+                    c = (np.trace(self.last.rotation.T @ cand_r) - 1) / 2
+                    if c > best_cos:
+                        best_cos, best_sym = c, cand_r
+                if best_cos >= np.cos(np.deg2rad(24)):
+                    aligned = Pose(best_sym, pose.translation)
+                    verified = False
             if aligned is None:
                 aligned = self.appearance_orientation(pose, self.surface_features(pose, images))
                 verified = aligned is not None
                 self.needs_rotation_reference = not any(
                     0 <= max(stamps.values()) - t.measured <= MAX_UNVERIFIED_FLOW_NS for t in self.anchors.values())
+        prev_pose, prev_stamp = self.last, self.last_pose_stamp
         self.last = pose if aligned is None else aligned
+        if stamp is not None:
+            if prev_pose is not None and prev_stamp is not None:
+                dt_v = (label_stamp - prev_stamp) * 1e-9
+                if .015 <= dt_v <= .25:
+                    inst_lin = np.clip((self.last.translation - prev_pose.translation) / dt_v, -1.2, 1.2)
+                    self.lin_vel = .55 * self.lin_vel + .45 * inst_lin
+                    if aligned is not None:
+                        rvec = cv2.Rodrigues(aligned.rotation @ prev_pose.rotation.T)[0].ravel()
+                        if np.linalg.norm(rvec) <= np.deg2rad(35):
+                            inst_ang = np.clip(rvec / dt_v, -6., 6.)
+                            self.ang_vel = .55 * self.ang_vel + .45 * inst_ang
+                        else:
+                            self.ang_vel *= .3
+                    else:
+                        self.ang_vel *= .5
+                elif dt_v > .25:
+                    self.lin_vel[:] = 0.
+                    self.ang_vel[:] = 0.
+            self.last_pose_stamp = label_stamp
         angles = None
         if aligned is not None:
             self.needs_rotation_reference = False
