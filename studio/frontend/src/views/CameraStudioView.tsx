@@ -152,6 +152,7 @@ export function CameraStudioView({ defaultRecordingsDir, onAnalyze }: {
   const [fourthCamera, setFourthCamera] = useState(false);
   const [graphsOpen, setGraphsOpen] = useState(false);
   const [rotationView, setRotationView] = useState("extrinsic");
+  const [modelChoice, setModelChoice] = useState("stepped-specimen-v1");
   const lastSelection = useRef<Record<number, string> | null>(null);
 
   async function scan(target: string, previous: Record<number, string> | null = null) {
@@ -250,13 +251,13 @@ export function CameraStudioView({ defaultRecordingsDir, onAnalyze }: {
         {mode !== "overlay" && !showFourth && <MaterialSurface key="pose" as="section" opticalEffects={false} className="camera-card live-scene-card" aria-label="3D 자세 모니터">
           <header className="camera-card-head"><strong><Box size={14}/> 3D 자세</strong>
             <span className="studio-label">CAM 01 기준</span></header>
-          {canShowScene ? <LivePoseScene key={stereo.calibration_id} tracking={tracking}/>
+          {canShowScene ? <LivePoseScene key={stereo.calibration_id} tracking={tracking} previewModel={stereo.specimen_available ? modelChoice : "cuboid"}/>
             : <div className="camera-viewport"><span className="camera-placeholder">
               {connected ? "보정이 완료되면 카메라 배치를 표시합니다." : "카메라 연결 및 보정 대기"}</span></div>}
         </MaterialSurface>}
         {mode === "overlay" && !legacyRaw && <MaterialSurface as="section" opticalEffects={false} className="camera-card" aria-label="추적 영상">
           <header className="camera-card-head"><strong><Video size={14}/> 추적 영상</strong></header>
-          <div className="camera-viewport"><LivePreview src={API_BASE + "/api/stereo/stream"} alt="세 카메라 영상과 측정한 상자 모서리" paused={pausePreviews}/></div>
+          <div className="camera-viewport"><LivePreview src={API_BASE + "/api/stereo/stream"} alt="세 카메라 영상과 측정에 사용한 윤곽" paused={pausePreviews}/></div>
           <div className="camera-meta-row">{stereo.pose ? (stereo.pose.source === "assist" ? "보조 융합 CAM " : "측정 CAM ")
             + (stereo.pose.used_slots ?? stereo.slots).map(s => String(s).padStart(2,"0")).join(" · ") : "측정 보류 · 실시간 원본"}</div>
         </MaterialSurface>}
@@ -267,6 +268,7 @@ export function CameraStudioView({ defaultRecordingsDir, onAnalyze }: {
           label={recording ? `녹화 중 · ${rec!.elapsed_s.toFixed(0)}초` : status ? `수신 ${inputCount} / 3` : "상태 확인 중"}
           tone={recording ? "danger" : inputCount ? "success" : "neutral"}/></header>
         {stereo ? <StereoControls stereo={stereo} ready={ready || Boolean(stereo.calibration_id && inputCount >= 2)} recording={recording}
+          modelChoice={modelChoice} setModelChoice={setModelChoice}
           refresh={poll} recordButton={recordButton}/>
           : <section className="sidebar-section"><p>{!status ? "서버에서 카메라 상태를 확인하고 있습니다." : connected ? "연결된 카메라의 원본을 녹화할 수 있습니다." :
             busy ? "카메라를 찾고 있습니다." : "카메라 장치를 선택하고 연결하세요."}</p>
@@ -277,11 +279,11 @@ export function CameraStudioView({ defaultRecordingsDir, onAnalyze }: {
           {rec.has_motion && <UtilityAction onClick={() => onAnalyze(rec.folder_name)}>이 촬영의 결과 보기</UtilityAction>}</section>}
 
         {tracking && <section className="sidebar-section demo-position" aria-label="실시간 위치 측정">
-          <h2>상자 중심 위치 <small>CAM 01 FRD · mm{readings?.held_position && " · 직전값"}</small></h2>
+          <h2>{stereo?.tracking_method === "stepped-specimen-v1" ? "시편 기준점" : "물체 중심"} 위치 <small>CAM 01 FRD · mm{readings?.held_position && " · 직전값"}</small></h2>
           <div className="demo-axis-row">{axes.map((axis,i) => <div key={axis}>
             <b style={{color: colors[i]}}>{axis}</b><strong>{centerFrd?.[i]?.toFixed(1) ?? "—"}</strong></div>)}</div>
           <small>+X 렌즈 전방 · +Y 오른쪽 · +Z 아래</small>
-          <h2>상자 회전 <small>{showIntrinsic ? "물체 FRD" : "CAM 01 FRD"} · °{readings?.held_rotation && " · 직전값"}</small></h2>
+          <h2>물체 회전 <small>{showIntrinsic ? "물체 FRD" : "CAM 01 FRD"} · °{readings?.held_rotation && " · 직전값"}</small></h2>
           <UtilitySelect aria-label="회전 표시 방식" value={rotationView} onChange={e => setRotationView(e.target.value)}>
             <option value="extrinsic">Extrinsic · 고정축 X→Y→Z</option><option value="intrinsic">Intrinsic · 이동축 Z→Y→X</option>
             {hasSegment && <option value="segment">구간 회전벡터</option>}</UtilitySelect>

@@ -4,21 +4,22 @@ import { Camera, Check, ChevronLeft, ChevronRight, Copy, Download,
 import { API_BASE, rpc } from "../api";
 import { MaterialSurface } from "../ui";
 import { axes, AxisLegend, ChartPoint, colors, frdVector, MotionChart, plots, timeLabel, XYZ } from "./MotionChart";
-import { noCameras, noSlots, PoseScene, recentSceneSample, recordedOrientation, type SceneCamera, type SceneReference } from "./PoseScene";
+import { noCameras, noSlots, PoseScene, recentSceneSample, recordedOrientation, type SceneCamera, type SceneReference, type SceneShape } from "./PoseScene";
 
 type Take = { id: string; name: string; variant: string; created_at: string; duration: number };
 type Sample = ChartPoint & { frame1: number | null; frame2: number | null; frame3?: number | null; center: XYZ | null; used_slots?: number[] | null;
   measured_rpy?: XYZ | null; source?: "primary" | "assist" | "position_only" | null; output_age_ms?: number | null };
 type Replay = { phase: "ready" | "missing" | "building" | "error" | "unavailable"; message?: string };
 type Data = { rows: Sample[]; cameras: boolean[]; camera_times?: (number[] | null)[]; rotation_frame_slot?: number | null;
-  scene_reference?: SceneReference | null; scene_cameras?: SceneCamera[]; tracking_origin_mm?: XYZ | null; replay: Replay };
+  scene_reference?: SceneReference | null; scene_cameras?: SceneCamera[]; scene_shape?: SceneShape | null;
+  scene_shape_id?: string | null; tracking_origin_mm?: XYZ | null; replay: Replay };
 const errorText = (err: unknown) => err instanceof Error ? err.message : String(err);
 // tools.motion_replay exports at 24 Hz and renders the last frame at the take's end.
 const replayFps = 24;
 const readoutHz = 5;
 const defaultViewerWidth = 49;
 const takeLabel = (take: Take) => (take.created_at ? take.created_at.slice(0, 19).replace("T", " ") : take.name)
-  + (take.variant ? " · " + take.variant : "");
+  + (take.variant ? " · " + (take.variant === "specimen" ? "계단형 시편 재분석" : take.variant) : "");
 
 function sampleIndex(rows: Sample[] | number[], t: number) {
   let lo = 0, hi = rows.length;
@@ -311,7 +312,7 @@ function MeasurementPlayer({ take, data, viewerWidth, onResize }: {
                 onClick={() => { stop(); setMode("replay"); }}>분석 영상</button>
             </div></header>
           {mode === "pose" ? <PoseScene delta={position?.delta ?? null} rotation={rotation} reference={data.scene_reference ?? null}
-            center={position?.center ?? null} trackingOrigin={data.tracking_origin_mm ?? null}
+            center={position?.center ?? null} trackingOrigin={data.tracking_origin_mm ?? null} shape={data.scene_shape} shapeId={data.scene_shape_id}
             cameras={data.scene_cameras ?? noCameras} usedSlots={row?.used_slots ?? (hasSlots ? noSlots : null)} archived
             heldPosition={!!position && !(row?.delta || row?.center)} heldRotation={!!pose && !row?.measured_rpy}
             normalized={!!firstPose && !data.scene_reference}
@@ -339,7 +340,7 @@ function MeasurementPlayer({ take, data, viewerWidth, onResize }: {
             <select aria-label="좌표 기준" value={basis}
               onChange={e => { setBasis(e.target.value as typeof basis); setNotice(""); }}>
               <option value="take_delta">촬영 시작점 대비 변위</option>
-              <option value="center" disabled={!hasCenter}>카메라 1 기준 중심 위치{!hasCenter ? " · 기록 없음" : ""}</option>
+              <option value="center" disabled={!hasCenter}>카메라 1 기준 {data.scene_shape_id ? "시편 기준점" : "중심"} 위치{!hasCenter ? " · 기록 없음" : ""}</option>
             </select></header>
           <div className="coordinate-body">
             <div className="axis-values">{axes.map((axis, i) => <div key={axis}>
@@ -402,7 +403,7 @@ export function MotionAnalysisView({ initialFolder, onCapture }: { initialFolder
       if (!active) return;
       setTakes(items);
       setSelected(old => items.find(item => item.id === old)?.id
-        ?? items.find(item => item.name === initialFolder && !item.variant)?.id ?? items[0]?.id ?? "");
+        ?? items.find(item => item.name === initialFolder)?.id ?? items[0]?.id ?? "");
     }).catch(err => { if (active) setError(errorText(err)); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
@@ -431,7 +432,7 @@ export function MotionAnalysisView({ initialFolder, onCapture }: { initialFolder
       ? <MeasurementPlayer key={take.id} take={take} data={data} viewerWidth={viewerWidth} onResize={setViewerWidth}/>
       : !error && <div className="motion-empty"><Focus/><h2>{loading || (take && !data) ? "측정 기록을 읽는 중…" :
         take ? "이 촬영에 저장된 프레임이 없습니다" : "분석할 촬영이 없습니다"}</h2>
-        {!loading && (!take || data) && <><p>실시간 촬영에서 상자 추적을 시작하고 영상·자세를 녹화하세요.</p>
+        {!loading && (!take || data) && <><p>실시간 촬영에서 물체 추적을 시작하고 영상·자세를 녹화하세요.</p>
           <button onClick={onCapture}><Camera/>실시간 촬영 열기</button></>}</div>}
   </div></div>;
 }

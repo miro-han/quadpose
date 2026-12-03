@@ -5,13 +5,14 @@ import type { ChartPoint, XYZ } from "./MotionChart";
 import {frdVector, opticalIndexForFrd} from "./MotionChart";
 
 export type Matrix3 = [XYZ, XYZ, XYZ];
+export type SceneShape = { id: string; label: string; vertices_mm: XYZ[]; faces: number[][] };
 export type SceneReference = { delta: XYZ; rotation: Matrix3 };
 export type SceneCamera = { slot: number; center_mm: XYZ; forward: XYZ; image_plane_mm: XYZ[] };
 type ScenePose = { delta: XYZ; center_mm: XYZ; rotation: Matrix3 | null; used_slots: number[]; t: number };
 type SceneTrailPoint = ChartPoint & { center?: XYZ | null };
 type SceneResponse = { reference: SceneReference | null; pose: ScenePose | null; trail: ChartPoint[];
   tracking_origin_mm: XYZ | null; cameras?: SceneCamera[]; calibration_id: string | null;
-  trail_id: string | null; trail_from: number; scene_time_s?: number };
+  trail_id: string | null; trail_from: number; scene_time_s?: number; shape_id?: string | null; shape?: SceneShape };
 export const noCameras: SceneCamera[] = [];
 export const noSlots: number[] = [];
 const sceneHoldSeconds = .35;
@@ -37,6 +38,26 @@ const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n
 const transform = (r: Matrix3, v: XYZ, p: XYZ): XYZ =>
   [dot(r[0],v)+p[0], dot(r[1],v)+p[1], dot(r[2],v)+p[2]];
 
+function prepareMesh(shape: SceneShape) {
+  const vertices = shape.vertices_mm;
+  const normals = shape.faces.map(([a,b,c]) => {
+    const u = minus(vertices[b],vertices[a]), v = minus(vertices[c],vertices[a]);
+    const n: XYZ = [u[1]*v[2]-u[2]*v[1], u[2]*v[0]-u[0]*v[2], u[0]*v[1]-u[1]*v[0]];
+    const length = Math.hypot(...n) || 1;
+    return n.map(value => value/length) as XYZ;
+  });
+  const boundary = new Map<number, {a:number; b:number; first:number; second?:number}>();
+  shape.faces.forEach((face,i) => face.forEach((a,k) => {
+    const b = face[(k+1)%face.length];
+    const key = Math.min(a,b)*vertices.length+Math.max(a,b);
+    const edge = boundary.get(key);
+    if (edge) edge.second=i;
+    else boundary.set(key,{a,b,first:i});
+  }));
+  return {vertices, faces:shape.faces, normals, edges:Array.from(boundary.values()),
+    radius:vertices.reduce((r,v) => Math.max(r,Math.hypot(...v)),0)};
+}
+
 // CSV angles describe R(t) R(zero)^T in fixed CAM 01 axes. The display near
 // vertical pitch and the independently resettable segment graph are separate.
 export function recordedOrientation(rpy: XYZ | null, reference?: SceneReference | null): Matrix3 | null {
@@ -59,6 +80,7 @@ type SceneProps = {
   center: XYZ | null; trackingOrigin: XYZ | null; cameras: SceneCamera[]; usedSlots?: number[] | null;
   trail: SceneTrailPoint[]; until: number; normalized?: boolean; positionOnlyArchive?: boolean;
   archived?: boolean; heldPosition?: boolean; heldRotation?: boolean;
+  shape?: SceneShape | null; shapeId?: string | null;
 };
 
 // CAM 01 positions and displacements have different origins, even when their axes agree.
@@ -69,11 +91,15 @@ function scenePosition(delta: XYZ | null, center: XYZ | null | undefined, wide: 
 
 export const PoseScene = memo(function PoseScene({ delta, center, rotation, reference, trail, until,
     cameras, trackingOrigin, usedSlots, normalized = false, positionOnlyArchive = false, archived = false,
-    heldPosition = false, heldRotation = false }: SceneProps) {
+    heldPosition = false, heldRotation = false, shape, shapeId }: SceneProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const drag = useRef<{id: number; x: number; y: number} | null>(null);
   const [view, setView] = useState(initialView);
-  const [focus, setFocus] = useState<"rig" | "box">("rig");
+  const [chosenFocus, setFocus] = useState<"rig" | "box" | null>(null);
+  const focus = chosenFocus ?? (shapeId ? "box" : "rig");
+  const mesh = useMemo(() => shape ? prepareMesh(shape) : null,[shape]);
+  const bodyRadius = mesh?.radius ?? 75;
+  const label = shape?.label ?? (shapeId ? "형상 기록 없음" : "상자");
   const [size, setSize] = useState({ w: 0, h: 0 });
   const zero = reference?.delta ?? origin;
   const wide = cameras.length > 0 && focus === "rig";
@@ -82,7 +108,7 @@ export const PoseScene = memo(function PoseScene({ delta, center, rotation, refe
   const centerPoint = scenePosition(delta, center, wide, offset);
   const bodyRotation = wide && normalized ? null : rotation;
   const ghost = wide ? reference && offset && plus(offset,zero) : reference || normalized ? origin : null;
-  const yaw = view.yaw + (wide ? .18 : .56), basePitch = wide ? .86 : .47, pitch = basePitch + view.pitch;
+  const yaw = view.yaw + (wide ? .18 : mesh ? .14 : .56), basePitch = wide ? .86 : mesh ? .18 : .47, pitch = basePitch + view.pitch;
   const frame = useMemo(() => {
     const a=Math.cos(yaw), b=Math.sin(yaw), c=Math.cos(pitch), d=Math.sin(pitch);
     const right: XYZ = [a,0,-b], down: XYZ = [-b*d,c,-a*d], depth: XYZ = [b*c,d,a*c];
@@ -99,19 +125,19 @@ export const PoseScene = memo(function PoseScene({ delta, center, rotation, refe
         include(cam.center_mm); include(plus(cam.center_mm,cam.forward,145));
         cam.image_plane_mm.forEach(p => include(p));
       }
-      if (ghost) include(ghost,75);
+      if (ghost) include(ghost,bodyRadius);
     }
     for (const row of trail) {
       const p = scenePosition(row.delta,row.center,wide,offset);
-      if (p && wide) include(p,75); else if (p) radius = Math.max(radius, Math.hypot(...p));
+      if (p && wide) include(p,bodyRadius); else if (p) radius = Math.max(radius, Math.hypot(...p));
     }
     if (!wide) {
-      extent=Math.max(120,Math.ceil((radius+75)/25)*25);
+      extent=mesh ? bodyRadius*1.08 : Math.max(120,Math.ceil((radius+bodyRadius)/25)*25);
       return {right,down,depth,extent,midX:0,midY:0,halfX:extent,halfY:extent};
     }
     return {right,down,depth,extent,midX:(minX+maxX)/2,midY:(minY+maxY)/2,
       halfX:Math.max(75,(maxX-minX)/2),halfY:Math.max(75,(maxY-minY)/2)};
-  }, [trail, cameras, wide, offset, ghost?.[0], ghost?.[1], ghost?.[2], yaw, pitch]);
+  }, [trail, cameras, wide, offset, ghost?.[0], ghost?.[1], ghost?.[2], yaw, pitch, mesh, bodyRadius]);
   const {extent} = frame;
   const spacing = Math.max(25, 25 * 2**Math.max(0, Math.ceil(Math.log2(extent/400))));
   const zoomBy = (factor: number) => setView(v => ({...v, zoom: clamp(v.zoom*factor, .3, 6)}));
@@ -144,7 +170,9 @@ export const PoseScene = memo(function PoseScene({ delta, center, rotation, refe
     if (!g) return;
     g.setTransform(dpr,0,0,dpr,0,0);
     g.clearRect(0,0,w,h);
-    const {right, down, depth, halfX, halfY, midX, midY} = frame;
+    const {right, down, depth, halfX, halfY} = frame;
+    const follow = !wide && mesh ? centerPoint ?? ghost : null;
+    const midX = follow ? dot(follow,right) : frame.midX, midY = follow ? dot(follow,down) : frame.midY;
     const scale = Math.min(Math.max(w*.5-42,w*.3)/halfX, Math.max(h*.5-32,h*.3)/halfY) * view.zoom;
     type Point = [number, number];
     const project = (v: XYZ): Point =>
@@ -197,7 +225,36 @@ export const PoseScene = memo(function PoseScene({ delta, center, rotation, refe
       }
     }
     const makeBox = (r: Matrix3, p: XYZ) => corners.map(v => transform(r,v,p));
-    if (ghost) {
+    function drawMesh(r: Matrix3, p: XYZ, referenceOnly: boolean) {
+      if (!mesh) return;
+      const body = mesh.vertices.map(v => transform(r,v,p));
+      const points = body.map(project);
+      const normals = mesh.normals.map(n => transform(r,n,origin));
+      const front = normals.map(n => dot(n,depth)<0);
+      if (referenceOnly) {
+        g.beginPath();
+        for (const {a,b,first,second} of mesh.edges) {
+          if (front[first] === (second != null && front[second])) continue;
+          g.moveTo(...points[a]); g.lineTo(...points[b]);
+        }
+        g.strokeStyle="#a3b3bb"; g.lineWidth=1; g.stroke();
+        return;
+      }
+      const z = body.map(v => dot(v,depth));
+      const visible = mesh.faces.flatMap((ids,i) => front[i] ?
+        [{ids,i,z:ids.reduce((s,j) => s+z[j],0)/ids.length}] : []);
+      visible.sort((a,b) => b.z-a.z);
+      for (const {ids,i} of visible) {
+        const n=normals[i];
+        const light = clamp(.48-.30*dot(n,down)-.30*dot(n,depth)-.16*dot(n,right),.2,1);
+        g.fillStyle=g.strokeStyle=`rgb(${Math.round(33+61*light)},${Math.round(68+111*light)},${Math.round(76+110*light)})`;
+        g.beginPath();
+        ids.forEach((j,k) => k ? g.lineTo(...points[j]) : g.moveTo(...points[j]));
+        g.closePath(); g.fill(); g.lineWidth=.65; g.stroke();
+      }
+    }
+    if (ghost && mesh) drawMesh(reference?.rotation ?? identity,ghost,true);
+    else if (ghost && !shapeId) {
       const outline = makeBox(reference?.rotation ?? identity, ghost).map(project);
       g.setLineDash([4,4]);
       for (const [i,j] of edges) line(outline[i],outline[j],"#a3b3bb",1.2);
@@ -224,9 +281,15 @@ export const PoseScene = memo(function PoseScene({ delta, center, rotation, refe
     }
     const p = centerPoint;
     if (!p) return;
-    if (!bodyRotation) {
+    if (!bodyRotation || (shapeId && !mesh)) {
       const point = project(p);
       marker(point,6,"#efbf72"); marker(point,2,"#151e26");
+      return;
+    }
+    if (mesh) {
+      drawMesh(bodyRotation,p,false);
+      triad(p,bodyRotation,bodyRadius*.8,false);
+      marker(project(p),2.5,"#e8f5f4");
       return;
     }
     const body = makeBox(bodyRotation,p), points = body.map(project);
@@ -239,16 +302,17 @@ export const PoseScene = memo(function PoseScene({ delta, center, rotation, refe
     triad(p,bodyRotation,62,false);
     marker(project(p),2.5,"#e8f5f4");
   }, [size, view.zoom, extent, spacing, frame, centerPoint, bodyRotation, reference, ghost, trail, until,
-    wide, offset, cameras, usedSlots, heldPosition]);
+    wide, offset, cameras, usedSlots, heldPosition, mesh, bodyRadius, shapeId]);
 
-  const state = !centerPoint ? (wide && delta ? "상자 절대 위치 기록 없음" : "위치·회전 미측정")
+  const state = !centerPoint ? (wide && delta ? "물체 절대 위치 기록 없음" : "위치·회전 미측정")
     : heldPosition ? (bodyRotation ? "직전 자세 유지" : "직전 중심 유지")
     : bodyRotation && heldRotation ? "중심 측정 · 직전 방향 유지"
     : wide && rotation && normalized ? "중심 측정 · 시작 방향 기록 없음"
     : positionOnlyArchive ? "CAM 01 회전 기록 없음" : !bodyRotation ? "중심만 측정" : "위치·회전 측정";
   return <div className="pose-scene" aria-label="CAM 01 기준 3D 자세">
     <div className="pose-viewport">
-      <canvas ref={canvas} tabIndex={0} role="img" aria-label={`${wide ? "보정 카메라 "+cameras.length+"대와 상자" : "상자"} 3D 자세 · ${state}. 드래그 또는 방향키로 시점 회전, 휠로 확대`}
+      <canvas ref={canvas} tabIndex={0} role="img" data-shape-id={shapeId ?? "cuboid"} data-face-count={mesh?.faces.length ?? (shapeId ? 0 : 6)}
+        aria-label={`${wide ? "보정 카메라 "+cameras.length+"대와 " : ""}${label} 3D 자세 · ${state}. 드래그 또는 방향키로 시점 회전, 휠로 확대`}
         onPointerDown={e => { if (e.button !== 0) return; e.currentTarget.focus({preventScroll:true});
           e.currentTarget.setPointerCapture(e.pointerId); drag.current={id:e.pointerId,x:e.clientX,y:e.clientY}; }}
         onPointerMove={e => { const p=drag.current; if (p?.id !== e.pointerId) return;
@@ -270,10 +334,10 @@ export const PoseScene = memo(function PoseScene({ delta, center, rotation, refe
     <div className="pose-caption">
       {cameras.length > 0 && <div className="pose-scope" role="group" aria-label="3D 표시 범위">
         {(["rig","box"] as const).map(scope => <button key={scope} aria-pressed={focus===scope}
-          onClick={() => {setFocus(scope); setView(initialView);}}>{scope==="rig" ? "전체 배치" : "상자 확대"}</button>)}</div>}
+          onClick={() => {setFocus(scope); setView(initialView);}}>{scope==="rig" ? "전체 배치" : shapeId ? "시편 확대" : "상자 확대"}</button>)}</div>}
       {ghost && <span className="pose-key"><i className="reference"/>{normalized ? "시작 방향 정규화" : "기준 자세"}</span>}
-      <span className="pose-key"><i className={bodyRotation ? "current" : "center"}/>{bodyRotation ? "상자 자세" : "상자 중심"}</span>
-      <span className="pose-key"><i className="trail"/>중심 궤적</span>
+      <span className="pose-key"><i className={bodyRotation ? "current" : "center"}/>{label} {bodyRotation ? "자세" : shapeId ? "기준점" : "중심"}</span>
+      <span className="pose-key"><i className="trail"/>{shapeId ? "기준점" : "중심"} 궤적</span>
       {wide && usedSlots != null && <span className="pose-key pose-camera-slots"><i className="camera"/>
         측정 CAM {usedSlots.map(s => String(s).padStart(2,"0")).join(" · ") || "—"}</span>}
       <strong>{state}</strong>
@@ -288,26 +352,31 @@ export const PoseScene = memo(function PoseScene({ delta, center, rotation, refe
   </div>;
 });
 
-export function LivePoseScene({tracking}: {tracking: boolean}) {
+export function LivePoseScene({tracking, previewModel}: {tracking: boolean; previewModel: string}) {
   const [scene, setScene] = useState<SceneProps>({reference:null, delta:null, center:null, rotation:null,
     trackingOrigin:null, trail:[], until:Infinity, cameras:noCameras, usedSlots:noSlots});
   useEffect(() => {
     let active=true, timer: number, expiry: number;
     let trailId: string | null = null, trail: ChartPoint[] = [];
     let calibrationId: string | null = null, cameras: SceneCamera[] = noCameras;
+    let shapeId: string | null = null, shape: SceneShape | null = null;
     let position: ScenePose | null = null, oriented: ScenePose | null = null;
     let localOrigin = 0;
     setScene(s => ({...s, delta:null, center:null, rotation:null, heldPosition:false, heldRotation:false, usedSlots:noSlots}));
     const poll = async () => {
       try {
         const sample = await rpc<SceneResponse>("stereo.scene",
-          {trail_id: trailId, trail_cursor: trail.length, known_calibration: calibrationId});
+          {trail_id: trailId, trail_cursor: trail.length, known_calibration: calibrationId,
+            known_shape: shape && shapeId, preview_model: previewModel});
         if (!active) return;
         window.clearTimeout(expiry);
-        if (sample.trail_id !== trailId || sample.calibration_id !== calibrationId) {
+        if (sample.trail_id !== trailId || sample.calibration_id !== calibrationId || (sample.shape_id ?? null) !== shapeId) {
           position = null;
           oriented = null;
         }
+        if ((sample.shape_id ?? null) !== shapeId) shape=null;
+        shapeId=sample.shape_id ?? null;
+        if (sample.shape && sample.shape.id === shapeId) shape=sample.shape;
         if (sample.trail_id !== trailId || sample.trail_from === 0) trail = sample.trail;
         else if (sample.trail.length) trail = trail.concat(sample.trail);
         trailId = sample.trail_id;
@@ -328,7 +397,7 @@ export function LivePoseScene({tracking}: {tracking: boolean}) {
           const measured = recentSceneSample(sample.pose, now);
           setScene({delta:p?.delta ?? null, center:p?.center_mm ?? null, rotation:r?.rotation ?? null,
             heldPosition:!!p && !measured, heldRotation:!!r && !measured?.rotation,
-            usedSlots:measured?.used_slots ?? noSlots, reference:sample.reference,
+            usedSlots:measured?.used_slots ?? noSlots, reference:sample.reference, shape, shapeId,
             trackingOrigin:sample.tracking_origin_mm, trail, until:measured?.t ?? Infinity, cameras});
           if (p) {
             const nextExpiry = Math.min(p.t, r?.t ?? Infinity) + sceneHoldSeconds;
@@ -341,6 +410,6 @@ export function LivePoseScene({tracking}: {tracking: boolean}) {
     };
     void poll();
     return () => { active=false; window.clearTimeout(timer); window.clearTimeout(expiry); };
-  }, [tracking]);
+  }, [tracking, previewModel]);
   return <PoseScene {...scene}/>;
 }

@@ -87,6 +87,19 @@ class StudioStereoTests(unittest.TestCase):
         self.assertEqual(load_json(recording.folder/'calibration.json')['rig'], self.rig)
         self.assertIsNone(session.take)
 
+    def test_reference_shape_preview_is_unmeasured_and_cached_by_id(self):
+        from rig.specimen import MODEL_ID, specimen
+        session = self.connect()
+        self.assertIsNone(session.scene(preview_model=MODEL_ID)['shape_id'])
+        with session.lock:
+            session.rig = dict(session.rig, calibration_id=specimen()['calibration_id'], third={})
+            preview = session.scene(preview_model=MODEL_ID)
+            self.assertEqual(preview['shape']['id'], MODEL_ID)
+            self.assertEqual(preview['tracking_origin_mm'], specimen()['reference_center_mm'])
+            self.assertIsNone(preview['pose'])
+            self.assertNotIn('shape', session.scene(preview_model=MODEL_ID, known_shape=MODEL_ID))
+            self.assertIsNone(session.scene()['shape_id'])
+
     def test_slow_detection_is_rechecked_on_a_new_bundle_before_publication(self):
         from rig.frame_motion import FrameMotion
         session = self.connect()
@@ -438,6 +451,14 @@ class StudioStereoTests(unittest.TestCase):
         self.assertEqual(library.samples(reprocessed['id'])['scene_cameras'], [])
         write_json(variant / 'calibration.json', dict(rig={'R':[]}))
         self.assertEqual(library.samples(reprocessed['id'])['scene_cameras'], [])
+        write_json(variant / 'calibration.json', dict(rig=self.rig, scene_shape_id='test-shape'))
+        missing = library.samples(reprocessed['id'])
+        self.assertEqual(missing['scene_shape_id'], 'test-shape')
+        self.assertIsNone(missing['scene_shape'])
+        snapshot = dict(id='test-shape', label='test', vertices_mm=[[0,0,0],[0,1,0],[1,0,0]], faces=[[0,1,2]])
+        write_json(variant / 'scene_shape.json', snapshot)
+        self.assertEqual(library.samples(reprocessed['id'])['scene_shape'], snapshot)
+        self.assertIsNone(library.samples(original['id'])['scene_shape_id'])
 
     def test_rebase_recorded_rotation_across_vertical_pitch_and_a_gap(self):
         take = self.folder / 'recordings' / 'rotation'

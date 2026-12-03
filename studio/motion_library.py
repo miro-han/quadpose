@@ -80,7 +80,7 @@ class MotionLibrary:
         with self.lock:
             self.entries = entries
         return sorted((v[2] for v in entries.values()),
-                      key=lambda v: (v['created_at'], not v['variant']), reverse=True)
+                      key=lambda v: (v['created_at'], v['variant']=='specimen', not v['variant']), reverse=True)
 
     def entry(self, key):
         with self.lock:
@@ -98,9 +98,11 @@ class MotionLibrary:
         rows = []
         readout = RotationReadout()
         reference = None
+        shape_id = None
         try:
             # Reprocessed variants can have a different zero from their parent take.
             calibration = load_json(folder / 'calibration.json')
+            shape_id = calibration.get('scene_shape_id')
             scene_reference = calibration.get('pose_reference')
             scene_cameras = camera_layout(calibration.get('rig'))
         except (OSError, ValueError, AttributeError):
@@ -109,6 +111,14 @@ class MotionLibrary:
         if segment_start is not None and (not isinstance(segment_start, (int,float)) or not math.isfinite(segment_start)):
             raise ValueError('유효한 구간 시작 시각을 선택하세요.')
         table = read_table(folder)
+        shape = None
+        if shape_id:
+            try:
+                candidate = load_json(folder/'scene_shape.json')
+                if candidate.get('id') == shape_id:
+                    shape = candidate
+            except (ValueError, OSError, AttributeError):
+                pass
         displacement, extrinsic, intrinsic = take_coordinates(table, pose_reference(folder))
         rotation_frame_slot = 1 if 'rotation_frame_slot' in table.dtype.names else None
         slots = [1, 2, 3] if 'camera3_frame' in table.dtype.names else [1, 2]
@@ -158,6 +168,7 @@ class MotionLibrary:
         anchor = next((r for r in rows if r['center'] is not None and r['delta'] is not None), None)
         tracking_origin = [c-d for c,d in zip(anchor['center'], anchor['delta'])] if anchor else None
         return dict(rows=rows, rotation_frame_slot=rotation_frame_slot, scene_reference=scene_reference,
+                    scene_shape=shape, scene_shape_id=shape_id,
                     scene_cameras=scene_cameras, tracking_origin_mm=tracking_origin, camera_times=camera_times,
                     cameras=[(take / f'camera_{i}.avi').is_file() for i in slots],
                     replay=self.replay_status(key))

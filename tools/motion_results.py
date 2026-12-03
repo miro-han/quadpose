@@ -175,7 +175,7 @@ PLOT_LABELS = (
 
 def draw_chart(fig, folder, t, series, duration):
     axes = fig.subplots(3,1,sharex=True)
-    fig.suptitle(f'실제 상자 추적   |   {folder.name}',fontsize=14)
+    fig.suptitle(f'물체 추적   |   {folder.name}',fontsize=14)
     for ax,values,(title,labels) in zip(axes,series,PLOT_LABELS):
         ax.set_title(title,loc='left',fontsize=10)
         for y,label in zip(values.T,labels):
