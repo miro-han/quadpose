@@ -53,7 +53,7 @@ export interface StereoStatus {
   assist_status?: { candidates: number; agreements: number; disagreements: number; skipped_frames: number; error: string | null } | null;
   continuous_preview?: boolean;
   frame_detection?: boolean;
-  tracking_method?: "current_frame" | "vision" | null;
+  tracking_method?: "current_frame" | "vision" | "cad" | null;
   vision_available?: boolean;
   needs_rotation_reference?: boolean;
   calibration_progress?: CalibrationProgress | null;
@@ -155,7 +155,8 @@ export function StereoControls({ stereo, ready, recording, refresh, recordButton
     title = tracking ? "움직임 기록 중" : "원본 영상 녹화 중";
     hint = tracking ? stereo.message : "녹화를 마치면 촬영 파일을 저장합니다.";
   } else if (tracking) {
-    title = stereo.pose ? (stereo.tracking_method === "vision" ? "영상 복원 물체 추적 중" : "상자 추적 중") : "측정 대기";
+    title = stereo.pose ? (stereo.tracking_method === "cad" ? "STEP 계단형 물체 추적 중" :
+      stereo.tracking_method === "vision" ? "영상 복원 물체 추적 중" : "상자 추적 중") : "측정 대기";
     hint = stereo.message;
   } else if (selecting) {
     title = "물체 인식"; hint = "검출한 앞면이 추적할 상자인지 확인하세요.";
@@ -171,7 +172,8 @@ export function StereoControls({ stereo, ready, recording, refresh, recordButton
       <div className="sidebar-section">
         {phase === "ready" && stereo.vision_available && !recording &&
           <label>추적 방식 <select value={model} onChange={e => setModelChoice(e.target.value)} disabled={busy}>
-            <option value="vision">영상에서 자동 복원</option><option value="cuboid">기존 직육면체 실험</option>
+            <option value="cad">계단형 물체 · STEP 모델</option><option value="cuboid">기존 직육면체 실험</option>
+            <option value="vision">영상에서 자동 복원</option>
           </select></label>}
         {phase === "ready" && calibrated && stereo.assist_supported && model === "cuboid" && !recording &&
           <label><input type="checkbox" checked={assist} disabled={busy} onChange={e => setAssist(e.target.checked)}/> 보조 융합</label>}

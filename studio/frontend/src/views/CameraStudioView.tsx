@@ -152,7 +152,7 @@ export function CameraStudioView({ defaultRecordingsDir, onAnalyze }: {
   const [fourthCamera, setFourthCamera] = useState(false);
   const [graphsOpen, setGraphsOpen] = useState(false);
   const [rotationView, setRotationView] = useState("quaternion");
-  const [modelChoice, setModelChoice] = useState("vision");
+  const [modelChoice, setModelChoice] = useState("cad");
   const lastSelection = useRef<Record<number, string> | null>(null);
 
   async function scan(target: string, previous: Record<number, string> | null = null) {

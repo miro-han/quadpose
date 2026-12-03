@@ -117,6 +117,9 @@ class SilhouetteMotion:
             return None
         return fit
 
+    def recover(self, frames, stamp):
+        return None
+
     def measure(self, frames, stamps):
         stamp = max(stamps.values())
         if self.last_stamp is not None and stamp <= self.last_stamp:
@@ -135,7 +138,10 @@ class SilhouetteMotion:
             if angle <= np.deg2rad(32) and np.linalg.norm(pose.translation-prior.translation) <= max_displacement:
                 break
         else:
-            raise TrackingGap('두 카메라 이상에서 물체의 현재 외곽을 확인할 수 없습니다.')
+            recovered = self.recover(frames,stamp)
+            if recovered is None:
+                raise TrackingGap('두 카메라 이상에서 물체의 현재 외곽을 확인할 수 없습니다.')
+            pose,overlaps,outlines = recovered
         self.last, self.last_stamp = pose, stamp
         self.used_slots = tuple(sorted(overlaps))
         if self.origin is None:
@@ -146,12 +152,8 @@ class SilhouetteMotion:
             self.rotation_origin.rotation,pose.rotation,None)
 
 
-class VisionMotion(SilhouetteMotion):
-    def __init__(self, rig, frames):
-        if len(frames)!=3 or any(f is None or list(f.shape[1::-1])!=rig['size'] for f in frames):
-            raise ValueError('보정 해상도로 촬영된 세 카메라 영상이 필요합니다.')
-        shape, regions = reconstruct(frames,rig)
-        super().__init__(rig,shape)
+class AppearanceMotion(SilhouetteMotion):
+    def learn_foreground(self, frames, regions):
         self.appearance = []
         for frame,region in zip(frames,regions):
             small = cv2.resize(frame,None,fx=.5,fy=.5,interpolation=cv2.INTER_AREA)
@@ -168,3 +170,12 @@ class VisionMotion(SilhouetteMotion):
         plane = lab[:,:,channel]
         mask = (plane <= level if below else plane > level) & np.all((lab>=low)&(lab<=high),axis=2)
         return np.uint8(mask)*255
+
+
+class VisionMotion(AppearanceMotion):
+    def __init__(self, rig, frames):
+        if len(frames)!=3 or any(f is None or list(f.shape[1::-1])!=rig['size'] for f in frames):
+            raise ValueError('보정 해상도로 촬영된 세 카메라 영상이 필요합니다.')
+        shape, regions = reconstruct(frames,rig)
+        super().__init__(rig,shape)
+        self.learn_foreground(frames,regions)

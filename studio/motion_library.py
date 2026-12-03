@@ -80,7 +80,7 @@ class MotionLibrary:
         with self.lock:
             self.entries = entries
         return sorted((v[2] for v in entries.values()),
-                      key=lambda v: (v['created_at'], v['variant']=='vision', not v['variant']), reverse=True)
+                      key=lambda v: (v['created_at'], v['variant']=='cad', v['variant']=='vision', not v['variant']), reverse=True)
 
     def entry(self, key):
         with self.lock:

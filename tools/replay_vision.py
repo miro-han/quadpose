@@ -1,4 +1,4 @@
-"""Initialize an unknown shape from the first synchronized triplet and replay the take."""
+"""Replay calibrated RGB footage with a reconstructed shape or the supplied CAD model."""
 import argparse
 from contextlib import ExitStack
 from pathlib import Path
@@ -72,9 +72,11 @@ def replay(take, initialize=VisionMotion, variant='vision'):
         raise ValueError('No verified specimen pose in the recording')
     folder = take/variant
     write_json(folder/'scene_shape.json',tracker.shape)
-    write_json(folder/'calibration.json',dict(meta=setup['meta'],rig=rig,scene_shape_id=tracker.shape['id'],
-               reconstruction_frames=reference_frames,
-               pose_reference=dict(rotation=tracker.origin.rotation.tolist(),delta=[0.,0.,0.])))
+    calibration = dict(meta=setup['meta'],rig=rig,scene_shape_id=tracker.shape['id'],
+                       pose_reference=dict(rotation=tracker.origin.rotation.tolist(),delta=[0.,0.,0.]))
+    frame_key = 'registration_frames' if tracker.shape.get('source')=='STEP' else 'reconstruction_frames'
+    calibration[frame_key] = reference_frames
+    write_json(folder/'calibration.json',calibration)
     error = save(folder,rows,(session['stop_monotonic_ns']-session['start_monotonic_ns'])/1e9,fields=fields)
     if error:
         raise RuntimeError(error)
@@ -84,4 +86,10 @@ def replay(take, initialize=VisionMotion, variant='vision'):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('take',type=Path)
-    print('Measured / total:', replay(parser.parse_args().take))
+    parser.add_argument('--model', choices=('vision','cad'), default='vision')
+    args = parser.parse_args()
+    if args.model == 'cad':
+        from rig.cad_motion import CadMotion
+        print('Measured / total:', replay(args.take, CadMotion, 'cad'))
+    else:
+        print('Measured / total:', replay(args.take))

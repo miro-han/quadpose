@@ -19,7 +19,7 @@ const replayFps = 24;
 const readoutHz = 5;
 const defaultViewerWidth = 49;
 const takeLabel = (take: Take) => (take.created_at ? take.created_at.slice(0, 19).replace("T", " ") : take.name)
-  + (take.variant ? " · " + (take.variant === "vision" ? "영상 자동 복원" : take.variant === "specimen" ? "수동 모델 실험" : take.variant) : "");
+  + (take.variant ? " · " + (take.variant === "cad" ? "계단형 STEP 모델" : take.variant === "vision" ? "영상 자동 복원" : take.variant === "specimen" ? "수동 모델 실험" : take.variant) : "");
 
 function sampleIndex(rows: Sample[] | number[], t: number) {
   let lo = 0, hi = rows.length;
@@ -338,7 +338,7 @@ function MeasurementPlayer({ take, data, viewerWidth, onResize }: {
             <select aria-label="좌표 기준" value={basis}
               onChange={e => { setBasis(e.target.value as typeof basis); setNotice(""); }}>
               <option value="take_delta">촬영 시작점 대비 변위</option>
-              <option value="center" disabled={!hasCenter}>카메라 1 기준 {data.scene_shape_id ? "복원 기준점" : "중심"} 위치{!hasCenter ? " · 기록 없음" : ""}</option>
+              <option value="center" disabled={!hasCenter}>카메라 1 기준 {data.scene_shape_id?.startsWith("step-") ? "설계 체적 중심" : data.scene_shape_id ? "복원 기준점" : "중심"} 위치{!hasCenter ? " · 기록 없음" : ""}</option>
             </select></header>
           <div className="coordinate-body">
             <div className="axis-values">{axes.map((axis, i) => <div key={axis}>

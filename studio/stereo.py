@@ -18,12 +18,13 @@ from capture.motion_take import MotionTake
 from experiments.async_pose.fusion import Result
 from rig.box_motion import TrackingGap
 from rig.box_pair import MIN_PAIRS, PLAIN_BOARD, pair_info, solve_pair
+from rig.cad_motion import CadMotion, model as cad_model
 from rig.common import load_json, write_json
 from rig.live_cuboid import CuboidMotion, table_heading
 from rig.face_recognition import front_faces
 from rig.frame_flow import CameraFlowStream
 from rig.frame_motion import FrameMotion
-from rig.vision_motion import VisionMotion
+from rig.vision_motion import AppearanceMotion, VisionMotion
 from rig.rotation_angles import RotationReadout, camera1_motion_rpy, camera1_rotation_vector
 from rig.take_coordinates import camera_quaternion, frd_attitude, frd_vector, relative_angles, relative_quaternion
 from rig.turn_counter import TurnCounter
@@ -149,11 +150,12 @@ class StereoSession:
                         continuous_preview=True, pose_frame_slot=1, segment_readout=True,
                         independent_camera_flow=self.camera_flow is not None,
                         vision_available=bool(self.rig and 'third' in self.rig),
-                        assist_supported=not isinstance(self.tracker, VisionMotion), assist_enabled=self.assist is not None,
+                        assist_supported=not isinstance(self.tracker, AppearanceMotion), assist_enabled=self.assist is not None,
                         primary_count=self.primary_count, assist_count=self.assist_count,
                         assist_status=self.assist.status() if self.assist else None,
                         frame_detection=True,
-                        tracking_method='vision' if isinstance(self.tracker, VisionMotion) else
+                        tracking_method='cad' if isinstance(self.tracker, CadMotion) else
+                                        'vision' if isinstance(self.tracker, VisionMotion) else
                                         'current_frame' if isinstance(self.tracker, FrameMotion) else None,
                         needs_rotation_reference=bool(getattr(self.tracker, 'needs_rotation_reference', False)),
                         calibration_progress=self.calibration_progress,
@@ -182,6 +184,8 @@ class StereoSession:
             if not calibration_id or known_calibration != calibration_id:
                 result['cameras'] = self.scene_cameras if calibration_id else []
             shape = getattr(self.tracker, 'shape', None)
+            if self.phase == 'ready' and preview_model == 'cad' and 'third' in (self.rig or {}):
+                shape = cad_model()[0]
             result['shape_id'] = shape['id'] if shape else None
             if shape and known_shape != shape['id']:
                 result['shape'] = shape
@@ -206,7 +210,7 @@ class StereoSession:
 
     def recording_minimum(self):
         with self.lock:
-            return 2 if self.phase == 'tracking' and isinstance(self.tracker, (FrameMotion,VisionMotion)) else None
+            return 2 if self.phase == 'tracking' and isinstance(self.tracker, (FrameMotion,AppearanceMotion)) else None
 
     def detach_take(self):
         with self.measure_gate, self.lock:
@@ -301,20 +305,30 @@ class StereoSession:
 
     def start_automatic(self, assist=True, model='cuboid'):
         with self.lock:
-            if model not in ('cuboid','vision'):
+            if model not in ('cuboid','vision','cad'):
                 raise ValueError('알 수 없는 물체 형상입니다.')
             if self.phase == 'tracking' and ((model == 'cuboid' and isinstance(self.tracker, FrameMotion)) or
+                                             (model == 'cad' and isinstance(self.tracker, CadMotion)) or
                                              (model == 'vision' and isinstance(self.tracker, VisionMotion))):
                 return
             if not self.rig or self.phase not in ('ready', 'selecting'):
                 raise ValueError('보정이 완료된 카메라에서 자동 추적을 시작하세요.')
-            if model == 'vision':
+            epoch,rig = self.epoch,self.rig
+            if model in ('vision','cad'):
                 views = synchronized_views(self.workers, {}, time.perf_counter_ns())
                 if set(views) != {1,2,3}:
                     raise ValueError('세 카메라에 물체를 정지시킨 뒤 다시 시작하세요.')
-                tracker = VisionMotion(self.rig, [views[i].data[0] for i in (1,2,3)])
-            else:
-                tracker = FrameMotion(self.rig, camera_pool=self.camera_pool)
+                frames = [views[i].data[0] for i in (1,2,3)]
+        # Global CAD registration can span multiple preview polls.
+        if model == 'cad':
+            tracker = CadMotion(rig,frames)
+        elif model == 'vision':
+            tracker = VisionMotion(rig,frames)
+        else:
+            tracker = FrameMotion(rig, camera_pool=self.camera_pool)
+        with self.lock:
+            if self.epoch != epoch or self.phase not in ('ready','selecting'):
+                raise ValueError('카메라 상태가 변경됐습니다. 다시 시작하세요.')
             self.reset()
             self.tracker = tracker
             if isinstance(tracker, FrameMotion) and not self.closed.is_set():
@@ -571,7 +585,7 @@ class StereoSession:
                     if now - last_inspection < 1_000_000_000 // CALIBRATION_CHECK_HZ:
                         continue
                     views, skew_ms = calibration_views(self.workers, consumed, now)
-                elif isinstance(tracker, (FrameMotion,VisionMotion)):
+                elif isinstance(tracker, (FrameMotion,AppearanceMotion)):
                     choices = tracking_view_sets(self.workers, consumed, now, self.last_primary_stamp)
                     views = choices[0] if choices else {}
                 else:
@@ -607,12 +621,12 @@ class StereoSession:
                     delay = 0
                     with self.measure_gate:
                         frames = [v.data[0] for v in views.values()]
-                        if isinstance(tracker, (FrameMotion,VisionMotion)):
+                        if isinstance(tracker, (FrameMotion,AppearanceMotion)):
                             for index, candidate in enumerate(choices):
                                 frames = [candidate[s].data[0] if s in candidate else None for s in self.workers]
                                 stamps = {s:v.data[2] for s,v in candidate.items()}
                                 try:
-                                    if isinstance(tracker, VisionMotion):
+                                    if isinstance(tracker, AppearanceMotion):
                                         result = tracker.measure(frames, stamps)
                                     else:
                                         history = {s:self.workers[s].recent_frames() for s in candidate}
@@ -632,7 +646,7 @@ class StereoSession:
                             if self.epoch == epoch:
                                 stamp = views[min(views)].data[2]
                                 self.last_primary_stamp = stamp
-                                if isinstance(tracker, (FrameMotion,VisionMotion)) and time.perf_counter_ns()-stamp > 350_000_000:
+                                if isinstance(tracker, (FrameMotion,AppearanceMotion)) and time.perf_counter_ns()-stamp > 350_000_000:
                                     # Its verified pixels can seed the next bundle. Publish only a
                                     # fresh measurement with edge support from two current views.
                                     if not self.publish_assist(time.perf_counter_ns()):

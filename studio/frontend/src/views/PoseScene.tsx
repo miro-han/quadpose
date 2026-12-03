@@ -87,7 +87,7 @@ type SceneProps = {
   center: XYZ | null; trackingOrigin: XYZ | null; cameras: SceneCamera[]; usedSlots?: number[] | null;
   trail: SceneTrailPoint[]; until: number; normalized?: boolean; positionOnlyArchive?: boolean;
   archived?: boolean; heldPosition?: boolean; heldRotation?: boolean;
-  shape?: SceneShape | null; shapeId?: string | null; awaitingShape?: boolean;
+  shape?: SceneShape | null; shapeId?: string | null; awaitingShape?: boolean; previewCad?: boolean;
 };
 
 // CAM 01 positions and displacements have different origins, even when their axes agree.
@@ -98,7 +98,7 @@ function scenePosition(delta: XYZ | null, center: XYZ | null | undefined, wide: 
 
 export const PoseScene = memo(function PoseScene({ delta, center, rotation, reference, trail, until,
     cameras, trackingOrigin, usedSlots, normalized = false, positionOnlyArchive = false, archived = false,
-    heldPosition = false, heldRotation = false, shape, shapeId, awaitingShape = false }: SceneProps) {
+    heldPosition = false, heldRotation = false, shape, shapeId, awaitingShape = false, previewCad = false }: SceneProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const drag = useRef<{id: number; x: number; y: number} | null>(null);
   const [view, setView] = useState(initialView);
@@ -287,7 +287,10 @@ export const PoseScene = memo(function PoseScene({ delta, center, rotation, refe
       }
     }
     const p = centerPoint;
-    if (!p) return;
+    if (!p) {
+      if (previewCad && !wide && mesh) drawMesh(identity,origin,false);
+      return;
+    }
     if (!bodyRotation || awaitingShape || (shapeId && !mesh)) {
       const point = project(p);
       marker(point,6,"#efbf72"); marker(point,2,"#151e26");
@@ -309,9 +312,10 @@ export const PoseScene = memo(function PoseScene({ delta, center, rotation, refe
     triad(p,bodyRotation,62,false);
     marker(project(p),2.5,"#e8f5f4");
   }, [size, view.zoom, extent, spacing, frame, centerPoint, bodyRotation, reference, ghost, trail, until,
-    wide, offset, cameras, usedSlots, heldPosition, mesh, bodyRadius, shapeId, awaitingShape]);
+    wide, offset, cameras, usedSlots, heldPosition, mesh, bodyRadius, shapeId, awaitingShape, previewCad]);
 
-  const state = !centerPoint ? (wide && delta ? "물체 절대 위치 기록 없음" : "위치·회전 미측정")
+  const state = previewCad && !wide && mesh ? "설계 모델 미리보기 · 자세 미측정"
+    : !centerPoint ? (wide && delta ? "물체 절대 위치 기록 없음" : "위치·회전 미측정")
     : heldPosition ? (bodyRotation ? "직전 자세 유지" : "직전 중심 유지")
     : bodyRotation && heldRotation ? "중심 측정 · 직전 방향 유지"
     : wide && rotation && normalized ? "중심 측정 · 시작 방향 기록 없음"
@@ -418,5 +422,6 @@ export function LivePoseScene({tracking, previewModel}: {tracking: boolean; prev
     void poll();
     return () => { active=false; window.clearTimeout(timer); window.clearTimeout(expiry); };
   }, [tracking, previewModel]);
-  return <PoseScene {...scene} awaitingShape={!tracking && previewModel === "vision" && !scene.shape}/>;
+  return <PoseScene {...scene} previewCad={!tracking && previewModel === "cad" && scene.shapeId?.startsWith("step-")}
+    awaitingShape={!tracking && previewModel !== "cuboid" && !scene.shape}/>;
 }
