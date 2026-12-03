@@ -54,8 +54,13 @@ def silhouettes(gray):
                 continue
             area = cv2.contourArea(contour)
             hull = cv2.convexHull(contour)
-            if area < .6*w*h or area < .83*cv2.contourArea(hull):
+            if area < .83*cv2.contourArea(hull):
                 continue
+            if area < .6*w*h:
+                # A tilted face leaves empty triangles in an axis-aligned box.
+                short, long = sorted(cv2.minAreaRect(hull)[1])
+                if short < 18 or short <= .32*long or area < .6*short*long:
+                    continue
             center = np.float64([2*x+w, 2*y+h])
             if all(np.linalg.norm(center-old) > 12 for old, _, _ in candidates):
                 # Opening disconnects thin supports but rounds the corners.

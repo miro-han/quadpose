@@ -359,6 +359,17 @@ class FrameMotionTests(unittest.TestCase):
         self.motion.measure(views, 1_550_000_000)
         self.assertEqual(self.motion.used_slots, (1,2))
 
+    def test_diagonal_solid_outline_survives_beside_a_slender_diagonal_object(self):
+        frame = np.full((480,640,3), 215, np.uint8)
+        for center, size in (((195,240), (130,95)), ((460,240), (150,20))):
+            corners = cv2.boxPoints((center, size, 43))
+            cv2.fillConvexPoly(frame, np.int32(corners.round()), (12,12,12), cv2.LINE_AA)
+        _, _, _, outlines = FrameDetector.prepare(frame)
+        self.assertEqual(len(outlines), 1)
+        center, hull, _ = outlines[0]
+        np.testing.assert_allclose(center, [195,240], atol=3)
+        self.assertGreater(cv2.contourArea(hull), .9*130*95)
+
     def test_each_pair_preserves_the_world_origin_and_returns_to_three(self):
         pool = ThreadPoolExecutor(max_workers=3)
         self.addCleanup(pool.shutdown)
