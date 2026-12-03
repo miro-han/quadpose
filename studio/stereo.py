@@ -159,6 +159,7 @@ class StereoSession:
                                         'vision' if isinstance(self.tracker, VisionMotion) else
                                         'current_frame' if isinstance(self.tracker, FrameMotion) else None,
                         keypoint_recovery_available=cad_kp_checkpoint() is not None,
+                        keypoint_recovery=getattr(self.tracker, 'keypoint_recovery_info', None),
                         keypoint_rescues=int(getattr(self.tracker, 'keypoint_rescues', 0)),
                         needs_rotation_reference=bool(getattr(self.tracker, 'needs_rotation_reference', False)),
                         calibration_progress=self.calibration_progress,
@@ -340,6 +341,12 @@ class StereoSession:
             if assist and isinstance(tracker, FrameMotion):
                 self.assist = LivePoseAssist(self.rig, self.workers, self.closed)
             self.phase, self.message = 'tracking', '현재 영상에서 물체 형상을 확인하는 중'
+            kp_info = getattr(tracker, 'keypoint_recovery_info', None)
+            if isinstance(tracker, CadMotion) and kp_info:
+                if kp_info.get('active'):
+                    self.message = 'STEP 추적 중 (물리 특징점 재획득 활성)'
+                elif kp_info.get('status', '').startswith('fallback_'):
+                    self.message = f"STEP 기본 추적 중 (특징점 재획득 폴백: {kp_info.get('status')})"
 
     def reset_rotation_reference(self):
         with self.measure_gate, self.lock:

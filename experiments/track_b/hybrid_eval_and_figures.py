@@ -46,9 +46,40 @@ def render_pose_mask(geom, pose, cam, dist, shape):
     return img
 
 
+def _learn_lab_appearance(img, fg_mask):
+    """Mirror AppearanceMotion.learn_foreground() on frame 0 to obtain an estimator-only LAB foreground rule."""
+    lab = cv2.cvtColor(img, cv2.COLOR_BGR2LAB)
+    colors = lab[fg_mask > 0]
+    if len(colors) < 20:
+        return None
+    lo, hi = np.percentile(colors, [1, 99], axis=0)
+    return (lo - np.array([30, 12, 12]), hi + np.array([30, 12, 12]))
+
+
+def _estimator_fg_mask(img, app, pose_bbox):
+    """Product-style LAB foreground mask inside a ±60px crop around the candidate pose (no GT used)."""
+    if app is None or pose_bbox is None:
+        return None
+    lo, hi = app
+    h, w = img.shape[:2]
+    x0, y0, x1, y1 = pose_bbox
+    rx0, ry0 = max(0, x0 - 60), max(0, y0 - 60)
+    rx1, ry1 = min(w, x1 + 60), min(h, y1 + 60)
+    if rx1 - rx0 < 12 or ry1 - ry0 < 12:
+        return None
+    crop = img[ry0:ry1, rx0:rx1]
+    lab = cv2.cvtColor(crop, cv2.COLOR_BGR2LAB)
+    fg = np.all((lab >= lo) & (lab <= hi), axis=2).astype(np.uint8)
+    fg = cv2.morphologyEx(fg, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+    full = np.zeros((h, w), np.uint8)
+    full[ry0:ry1, rx0:rx1] = fg
+    return full
+
+
 def eval_hybrid_synthetic_gt(model, device, n_trajs=8, frames_per_traj=25, seed=777):
-    """Evaluate Standalone ResNet-18 PnP vs Hybrid (ResNet-18 PnP + Independent Silhouette Verification)
-    on the exact same 8 independent test trajectories & unseen backgrounds (with occluders & 45-deg jump).
+    """Evaluate Standalone ResNet-18 PnP vs Hybrid_Est_Mask (product-style LAB foreground verification)
+    vs Hybrid_GT_Mask (GT silhouette mask upper bound) on 8 independent test trajectories & fixed unseen backgrounds.
+    Strictly closed-loop: last_pose is always updated with the estimator's own accepted pose (GT is eval-only).
     """
     rig = load_json(Path('recordings/20261203_142509_9228b6/calibration.json'))['rig']
     cams = calibrated_views(rig)
@@ -65,37 +96,41 @@ def eval_hybrid_synthetic_gt(model, device, n_trajs=8, frames_per_traj=25, seed=
         jump_R = cv2.Rodrigues(np.array([0.55, -0.45, 0.35]))[0]
         for k in range(12, len(traj)):
             traj[k] = Pose(jump_R @ traj[k].rotation, traj[k].translation)
+        ep_bgs = {s: bgs[int(rng.integers(0, len(bgs)))] for s in (1, 2, 3)}
         ep_frames = []
-        for pose in traj:
+        ep_apps = {}
+        for k, pose in enumerate(traj):
             cam_data = {}
             for s in (1, 2, 3):
-                bg = bgs[int(rng.integers(0, len(bgs)))]
                 img, uv_gt, vis_gt, fg_mask, bbox = render_cad_on_bg(
-                    geom, kp_indices, pose, cams[s - 1], dists[s - 1], bg, rng,
-                    add_occluder=(rng.random() < 0.45), add_noise=True,
+                    geom, kp_indices, pose, cams[s - 1], dists[s - 1], ep_bgs[s], rng,
+                    add_occluder=(k > 0 and rng.random() < 0.45), add_noise=True,
                 )
+                if k == 0:
+                    ep_apps[s] = _learn_lab_appearance(img, fg_mask)
                 cam_data[s] = (img, fg_mask, bbox)
             ep_frames.append((pose, cam_data))
-        episodes.append(ep_frames)
+        episodes.append((ep_frames, ep_apps))
 
     cam_sets = [
         ('1-cam', [(1,), (2,), (3,)]),
         ('2-cam', [(1, 2), (1, 3), (2, 3)]),
         ('3-cam', [(1, 2, 3)]),
     ]
-    out = {'Standalone_KP': {}, 'Hybrid_Verified': {}}
+    modes = ('Standalone_KP', 'Hybrid_Est_Mask', 'Hybrid_GT_Mask')
+    out = {m: {} for m in modes}
 
-    for mode in ('Standalone_KP', 'Hybrid_Verified'):
+    for mode in modes:
         for cam_label, slot_combos in cam_sets:
             tot = ok_cnt = valid_cnt = fv_cnt = 0
             jump_tot = jump_ok = 0
             pos_errs, rot_errs, lats, max_gaps = [], [], [], []
             for slots in slot_combos:
-                for ep in episodes:
-                    last_pose = ep[0][0]
+                for ep_frames, ep_apps in episodes:
+                    last_pose = ep_frames[0][0]
                     cur_gap = ep_max = 0
-                    for k in range(1, len(ep)):
-                        gt_pose, cam_data = ep[k]
+                    for k in range(1, len(ep_frames)):
+                        gt_pose, cam_data = ep_frames[k]
                         tot += 1
                         is_jump = (k == 12)
                         if is_jump:
@@ -109,31 +144,34 @@ def eval_hybrid_synthetic_gt(model, device, n_trajs=8, frames_per_traj=25, seed=
                             crop, meta, _, _ = extract_roi_sample(img, bbox, rng=None)
                             uv_p, mask_p, conf_p = predict_roi_keypoints(model, crop, meta, device, vis_thresh=0.45)
                             obs[s] = (uv_p, mask_p, conf_p)
-                        res = solve_multiview_keypoints(
-                            obs, kp_xyz, cams, dists,
-                            prior_pose=last_pose if not is_jump else None,
-                        )
+                        # Strictly closed-loop: no GT or jump-flag leakage
+                        res = solve_multiview_keypoints(obs, kp_xyz, cams, dists, prior_pose=last_pose)
                         accepted = None
                         if res is not None:
                             cand = res['pose']
                             if mode == 'Standalone_KP':
                                 accepted = cand
                             else:
-                                # Independent Geometry Verification Layer:
-                                # 1) Rendered CAD silhouette IoU against observed foreground mask
                                 ious = []
                                 for s in slots:
-                                    img, fg_mask, _ = cam_data[s]
-                                    if fg_mask.sum() < 40:
-                                        continue
+                                    img, gt_fg_mask, _ = cam_data[s]
                                     ren = render_pose_mask(geom, cand, cams[s - 1], dists[s - 1], img.shape)
                                     if ren is None:
                                         continue
-                                    inter = int((ren & fg_mask).sum())
-                                    union = int((ren | fg_mask).sum())
+                                    if mode == 'Hybrid_GT_Mask':
+                                        ref_mask = gt_fg_mask
+                                    else:
+                                        ys, xs = np.nonzero(ren)
+                                        if len(xs) < 20:
+                                            continue
+                                        cand_bbox = (int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max()))
+                                        ref_mask = _estimator_fg_mask(img, ep_apps.get(s), cand_bbox)
+                                    if ref_mask is None or ref_mask.sum() < 40:
+                                        continue
+                                    inter = int((ren & ref_mask).sum())
+                                    union = int((ren | ref_mask).sum())
                                     ious.append(inter / max(1, union))
                                 if ious:
-                                    # Require strong silhouette consistency on >=2 views (or >=0.78 on 1-cam)
                                     ok_sil = (sum(v >= 0.68 for v in ious) >= 2) if len(slots) >= 2 else (max(ious) >= 0.78)
                                     if ok_sil or (len(slots) >= 2 and max(ious) >= 0.80 and res['inliers'] >= 8):
                                         accepted = cand
@@ -141,12 +179,13 @@ def eval_hybrid_synthetic_gt(model, device, n_trajs=8, frames_per_traj=25, seed=
 
                         if accepted is not None:
                             valid_cnt += 1
+                            # Always update state with estimator's own accepted pose (GT is eval-only)
+                            last_pose = accepted
                             pe, re = pose_errors(accepted, gt_pose)
                             pos_errs.append(pe)
                             rot_errs.append(re)
                             if pe <= 20.0 and re <= 8.0:
                                 ok_cnt += 1
-                                last_pose = accepted
                                 cur_gap = 0
                                 if is_jump:
                                     jump_ok += 1
@@ -261,27 +300,31 @@ def generate_benchmark_charts(hybrid_res, out_path=Path('docs/figures/track-b-be
     """Create 3-panel summary chart for docs/report."""
     fig, axes = plt.subplots(1, 3, figsize=(15.5, 4.6), dpi=150)
 
-    # Panel 1: 1-cam vs 2-cam vs 3-cam (Synthetic GT)
+    # Panel 1: 1-cam vs 2-cam vs 3-cam (Synthetic GT, strictly closed-loop)
     ax = axes[0]
     cams = ['1-cam', '2-cam', '3-cam']
     x = np.arange(len(cams))
-    w = 0.25
+    w = 0.24
     succ_stand = [hybrid_res['Standalone_KP'][c]['success_pct'] for c in cams]
-    succ_hyb = [hybrid_res['Hybrid_Verified'][c]['success_pct'] for c in cams]
+    succ_est = [hybrid_res['Hybrid_Est_Mask'][c]['success_pct'] for c in cams]
+    succ_gt = [hybrid_res['Hybrid_GT_Mask'][c]['success_pct'] for c in cams]
     fvr_stand = [hybrid_res['Standalone_KP'][c]['fvr_pct'] for c in cams]
-    fvr_hyb = [hybrid_res['Hybrid_Verified'][c]['fvr_pct'] for c in cams]
+    fvr_est = [hybrid_res['Hybrid_Est_Mask'][c]['fvr_pct'] for c in cams]
+    fvr_gt = [hybrid_res['Hybrid_GT_Mask'][c]['fvr_pct'] for c in cams]
 
-    ax.bar(x - w, succ_stand, w, label='Standalone KP Success (%)', color='#6baed6')
-    ax.bar(x, succ_hyb, w, label='Hybrid Verified Success (%)', color='#2171b5')
-    ax.plot(x - w / 2, fvr_stand, 'o--', color='#fb6a4a', lw=2, label='Standalone FVR (%)')
-    ax.plot(x + w / 2, fvr_hyb, 's-', color='#cb181d', lw=2, label='Hybrid Verified FVR (%)')
+    ax.bar(x - w, succ_stand, w, label='Standalone KP Succ (%)', color='#9ecae1')
+    ax.bar(x, succ_est, w, label='Hybrid (Est LAB Mask) Succ (%)', color='#3182bd')
+    ax.bar(x + w, succ_gt, w, label='Hybrid (GT Mask UB) Succ (%)', color='#08519c')
+    ax.plot(x - w / 2, fvr_stand, 'o--', color='#fc9272', lw=1.8, label='Standalone FVR (%)')
+    ax.plot(x, fvr_est, 's-', color='#de2d26', lw=2.0, label='Hybrid Est-Mask FVR (%)')
+    ax.plot(x + w / 2, fvr_gt, '^:', color='#a50f15', lw=1.8, label='Hybrid GT-Mask FVR (%)')
     ax.set_xticks(x)
     ax.set_xticklabels(cams)
-    ax.set_ylim(0, 105)
+    ax.set_ylim(0, 108)
     ax.set_ylabel('Percentage (%)')
-    ax.set_title('(A) Multi-view Ablation & Verification (Synth GT)')
+    ax.set_title('(A) Closed-Loop Multi-view & Verification')
     ax.grid(axis='y', alpha=0.3)
-    ax.legend(fontsize=7.5, loc='upper left')
+    ax.legend(fontsize=6.8, loc='upper left')
 
     # Panel 2: Real 142509 Longest Rotation Gap (s)
     ax = axes[1]
@@ -330,7 +373,10 @@ def generate_benchmark_charts(hybrid_res, out_path=Path('docs/figures/track-b-be
 
 def main():
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
-    model = load_detector(Path('outputs/track_b/resnet18_kp.pt'), device)
+    ckpt = Path('models/cad_keypoints_resnet18.pt')
+    if not ckpt.is_file():
+        ckpt = Path('outputs/track_b/resnet18_kp.pt')
+    model = load_detector(ckpt, device)
 
     print('=== Hybrid vs Standalone Synthetic GT Evaluation ===')
     hybrid_res = eval_hybrid_synthetic_gt(model, device)

@@ -6,6 +6,7 @@ ResNet-18 physical keypoint detector + multi-view RANSAC PnP + independent CAD
 silhouette IoU verification to bridge occlusions or re-acquire after large rotations.
 """
 from functools import lru_cache
+import logging
 from pathlib import Path
 
 import cv2
@@ -14,6 +15,8 @@ import numpy as np
 from rig.box_motion import TrackingGap
 from rig.cad_motion import CadMotion
 from rig.rotation_angles import camera1_motion_rpy
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_CHECKPOINTS = (
     Path(__file__).resolve().parents[1] / 'models' / 'cad_keypoints_resnet18.pt',
@@ -35,8 +38,12 @@ def _load_model_cached(checkpoint_str):
 
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
     ckpt = torch.load(checkpoint_str, map_location=device, weights_only=True)
+    state_dict = {
+        k: (v.float() if v.is_floating_point() else v)
+        for k, v in ckpt['state_dict'].items()
+    }
     model = ResNetKeypointDetector(num_keypoints=ckpt['num_keypoints'], pretrained=False).to(device)
-    model.load_state_dict(ckpt['state_dict'])
+    model.load_state_dict(state_dict)
     model.eval()
     return model, device
 
@@ -155,13 +162,52 @@ class KeypointCadMotion(CadMotion):
         )
 
 
-def create_cad_tracker(rig, frames, *, enable_keypoint_recovery=True):
-    """Factory used by Studio: returns KeypointCadMotion if weights & PyTorch are available,
-    otherwise falls back seamlessly to stock CadMotion.
+def create_cad_tracker(rig, frames, *, enable_keypoint_recovery=True, checkpoint=None):
+    """Factory used by Studio: returns KeypointCadMotion if weights & PyTorch load cleanly,
+    otherwise falls back to stock CadMotion while explicitly logging and recording status
+    (no silent fallback).
     """
-    if enable_keypoint_recovery and default_checkpoint() is not None:
-        try:
-            return KeypointCadMotion(rig, frames)
-        except Exception:
-            pass
-    return CadMotion(rig, frames)
+    if not enable_keypoint_recovery:
+        tracker = CadMotion(rig, frames)
+        tracker.keypoint_recovery_info = {
+            'status': 'disabled',
+            'active': False,
+            'checkpoint': None,
+            'error': None,
+        }
+        return tracker
+
+    ckpt = Path(checkpoint) if checkpoint is not None else default_checkpoint()
+    if ckpt is None or not ckpt.is_file():
+        msg = f'Track B checkpoint not found (searched: {[str(p) for p in DEFAULT_CHECKPOINTS]})'
+        logger.warning('KeypointCadMotion fallback to stock CadMotion: %s', msg)
+        tracker = CadMotion(rig, frames)
+        tracker.keypoint_recovery_info = {
+            'status': 'fallback_missing_checkpoint',
+            'active': False,
+            'checkpoint': str(ckpt) if ckpt is not None else None,
+            'error': msg,
+        }
+        return tracker
+
+    try:
+        tracker = KeypointCadMotion(rig, frames, checkpoint=ckpt)
+        tracker.keypoint_recovery_info = {
+            'status': 'active',
+            'active': True,
+            'checkpoint': str(ckpt),
+            'error': None,
+        }
+        logger.info('KeypointCadMotion active with checkpoint %s', ckpt)
+        return tracker
+    except Exception as exc:
+        err = f'{type(exc).__name__}: {exc}'
+        logger.warning('KeypointCadMotion load failed (%s); falling back to stock CadMotion.', err)
+        tracker = CadMotion(rig, frames)
+        tracker.keypoint_recovery_info = {
+            'status': 'fallback_load_error',
+            'active': False,
+            'checkpoint': str(ckpt),
+            'error': err,
+        }
+        return tracker

@@ -22,6 +22,7 @@ build/
 
 # Reproducibly fetched weights & third-party source (see segmentation/setup_sam2.py)
 /models/*.pt
+!/models/cad_keypoints_resnet18.pt
 /models/*.part
 /third_party/*.zip
 /third_party/sam2/

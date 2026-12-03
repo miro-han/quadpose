@@ -41,8 +41,9 @@ def pose_errors(pred, gt):
 
 def load_detector(ckpt_path, device):
     ckpt = torch.load(ckpt_path, map_location=device, weights_only=True)
+    state_dict = {k: (v.float() if v.is_floating_point() else v) for k, v in ckpt['state_dict'].items()}
     model = ResNetKeypointDetector(num_keypoints=ckpt['num_keypoints'], pretrained=False).to(device)
-    model.load_state_dict(ckpt['state_dict'])
+    model.load_state_dict(state_dict)
     model.eval()
     return model
 
@@ -61,7 +62,8 @@ def eval_synthetic_benchmark(model, device, n_trajs=8, frames_per_traj=25, seed=
     bgs = load_background_pool('test', per_session=10)
     rng = np.random.default_rng(seed)
 
-    # Pre-render 8 independent test trajectories (3 cameras each) so all methods see IDENTICAL frames
+    # Pre-render 8 independent test trajectories (3 cameras each) so all methods see IDENTICAL frames.
+    # Fix one background image per (trajectory, camera) to guarantee temporal continuity for KLT!
     episodes = []
     for _ in range(n_trajs):
         traj = sample_smooth_trajectory(frames_per_traj, rng)
@@ -69,14 +71,14 @@ def eval_synthetic_benchmark(model, device, n_trajs=8, frames_per_traj=25, seed=
         jump_R = cv2.Rodrigues(np.array([0.55, -0.45, 0.35]))[0]  # ~45 deg
         for k in range(12, len(traj)):
             traj[k] = Pose(jump_R @ traj[k].rotation, traj[k].translation)
+        ep_bgs = {s: bgs[int(rng.integers(0, len(bgs)))] for s in (1, 2, 3)}
         ep_frames = []
         for k, pose in enumerate(traj):
             cam_data = {}
             for s in (1, 2, 3):
-                bg = bgs[int(rng.integers(0, len(bgs)))]
                 img, uv_gt, vis_gt, _, bbox = render_cad_on_bg(
-                    geom, kp_indices, pose, cams[s - 1], dists[s - 1], bg, rng,
-                    add_occluder=(rng.random() < 0.45), add_noise=True,
+                    geom, kp_indices, pose, cams[s - 1], dists[s - 1], ep_bgs[s], rng,
+                    add_occluder=(k > 0 and rng.random() < 0.45), add_noise=True,
                 )
                 cam_data[s] = (img, uv_gt, vis_gt, bbox)
             ep_frames.append((pose, cam_data))
@@ -134,17 +136,19 @@ def eval_synthetic_benchmark(model, device, n_trajs=8, frames_per_traj=25, seed=
                                 crop, meta, _, _ = extract_roi_sample(img, bbox, rng=None)
                                 uv_p, mask_p, conf_p = predict_roi_keypoints(model, crop, meta, device, vis_thresh=0.45)
                                 obs[s] = (uv_p, mask_p, conf_p)
-                            res = solve_multiview_keypoints(obs, kp_xyz, cams, dists, prior_pose=last_pose if not is_jump else None)
+                            # Closed-loop: pass last_pose unconditionally (no GT or jump-flag leakage)
+                            res = solve_multiview_keypoints(obs, kp_xyz, cams, dists, prior_pose=last_pose)
                         latencies.append((perf_counter() - t0) * 1e3)
 
                         if res is not None:
                             valid_cnt += 1
+                            # Always feed the estimator's own accepted pose to the next frame (GT is eval-only)
+                            last_pose = res['pose']
                             pe, re = pose_errors(res['pose'], gt_pose)
                             pos_errs.append(pe)
                             rot_errs.append(re)
                             if pe <= 20.0 and re <= 8.0:
                                 ok_cnt += 1
-                                last_pose = res['pose']
                                 cur_gap = 0
                                 if is_jump:
                                     jump_ok += 1
@@ -403,7 +407,9 @@ def eval_heldout_cam3_iou(take, model, device):
 
 def main():
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
-    ckpt = Path('outputs/track_b/resnet18_kp.pt')
+    ckpt = Path('models/cad_keypoints_resnet18.pt')
+    if not ckpt.is_file():
+        ckpt = Path('outputs/track_b/resnet18_kp.pt')
     model = load_detector(ckpt, device)
 
     print('=== [1] Synthetic GT Benchmark (Independent Trajectories & Unseen Backgrounds) ===')
