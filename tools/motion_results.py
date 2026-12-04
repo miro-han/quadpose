@@ -1,7 +1,5 @@
-"""Plot the measured 6-DoF motion from the two AVI files of a QuadPose take."""
-import argparse
+"""Measure and render QuadPose results without a graphical display."""
 import csv
-import os
 import tempfile
 from contextlib import ExitStack
 from pathlib import Path
@@ -12,39 +10,12 @@ import numpy as np
 from rig.box_motion import TrackingGap
 from rig.common import load_json
 from rig.live_cuboid import CuboidMotion, table_heading
-from rig.take_coordinates import CHART_FIELDS, QUAT_FIELDS, camera_quaternion, chart_inputs, pose_reference, read_table, recorded_quaternions, take_coordinates
+from rig.take_coordinates import CHART_FIELDS, QUAT_FIELDS, camera_quaternion, pose_reference, read_table, recorded_quaternions, take_coordinates
 
 
-ROOT = Path(__file__).resolve().parents[1]
 FIELDS = ('time_s', 'camera1_frame', 'camera2_frame', 'delta_x_mm', 'delta_y_mm',
           'delta_z_mm', 'roll_deg', 'pitch_deg', 'yaw_deg','table_yaw_deg',
           'center_x_mm', 'center_y_mm', 'center_z_mm')
-
-
-def pick_folder():
-    from tkinter import Tk, filedialog
-    root = Tk()
-    root.withdraw()
-    try:
-        name = filedialog.askopenfilename(title='촬영 결과 PNG 또는 촬영 정보 session.json 선택',
-            initialdir=ROOT/'outputs/motion_takes', parent=root,
-            filetypes=[('촬영 결과 및 정보','motion_result.png session.json'),('모든 파일','*.*')])
-        return Path(name).parent if name else None
-    finally:
-        root.destroy()
-
-
-def pick_face(frame):
-    import matplotlib.pyplot as plt
-    fig,ax = plt.subplots(figsize=(11,7))
-    ax.imshow(cv2.cvtColor(frame,cv2.COLOR_BGR2RGB))
-    ax.set_title('세워 둔 100×100 mm 앞면을 왼쪽 위부터 시계 방향으로 네 번 클릭하세요')
-    ax.axis('off')
-    points = fig.ginput(4,timeout=0)
-    plt.close(fig)
-    if len(points)!=4:
-        raise ValueError('네 꼭짓점 선택을 완료해야 그래프를 계산할 수 있습니다.')
-    return np.asarray(points)
 
 
 def timestamps(folder, slot):
@@ -53,6 +24,9 @@ def timestamps(folder, slot):
 
 
 def measure(folder, calibration, face, *, with_quaternion=False):
+    """Reproduce edge-only measurements using four supplied CAM 01 face corners."""
+    if face is None:
+        raise ValueError('CAM 01 앞면의 네 꼭짓점이 필요합니다.')
     session = load_json(folder/'session.json')
     cams = session['cameras']
     rig = calibration['rig']
@@ -102,7 +76,7 @@ def measure(folder, calibration, face, *, with_quaternion=False):
                 row[len(FIELDS)] = indices[3]
             initial = None
             if not initialized:
-                initial = face if face is not None else pick_face(frame)
+                initial = face
                 initialized = True
             try:
                 _,delta,angles = tracker.measure_views(frames, initial=initial,edges_only=True)
@@ -188,45 +162,3 @@ def draw_chart(fig, folder, t, series, duration):
     axes[-1].set_xlabel('녹화 시작 이후 시간 (초)')
     if duration is not None and duration>0:
         axes[-1].set_xlim(0,duration)
-
-
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('folder',nargs='?')
-    parser.add_argument('--face',nargs=8,type=float,metavar='PX')
-    parser.add_argument('--calibration',type=Path)
-    parser.add_argument('--open',action='store_true')
-    args = parser.parse_args()
-    source = args.folder or pick_folder()
-    if not source:
-        return
-    folder = Path(source).resolve()
-    chart = folder/'motion_result.png'
-    table = folder/'motion_pose.csv'
-    if args.open and args.face is None and (table.exists() or chart.exists()):
-        if table.exists() and (not chart.exists() or any(
-                p.stat().st_mtime_ns > chart.stat().st_mtime_ns for p in [table, *chart_inputs(folder)])):
-            chart_from_table(folder)
-    else:
-        face = None if args.face is None else np.array(args.face).reshape(4,2)
-        calibration = args.calibration or folder/'calibration.json'
-        if not calibration.exists() and not args.calibration:
-            calibration = ROOT/'outputs/pair_calibration/active.json'
-        session = load_json(folder/'session.json')
-        setup = load_json(calibration)
-        fields = (*FIELDS, *(('camera3_frame',) if 'third' in setup['rig'] else ()), *QUAT_FIELDS)
-        chart_error = save(folder,measure(folder,setup,face,with_quaternion=True),
-                           (session['stop_monotonic_ns']-session['start_monotonic_ns'])/1e9, fields=fields)
-        if chart_error:
-            raise RuntimeError(f'CSV 저장 완료 · 그래프 생성 실패 · {chart_error}')
-    if args.open:
-        os.startfile(chart)
-
-
-if __name__=='__main__':
-    try:
-        main()
-    except (ValueError,OSError,RuntimeError,ImportError,KeyError,cv2.error) as exc:
-        from tkinter import messagebox
-        messagebox.showerror('결과 열기 실패',str(exc))
-        raise SystemExit(1)

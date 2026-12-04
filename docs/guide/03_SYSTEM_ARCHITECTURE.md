@@ -1,6 +1,8 @@
 # 한 번의 측정이 만들어지는 과정
 
-두 카메라 통합 UI는 최근 프레임에서 수신 시각이 가까운 쌍을 골라 `CuboidMotion`에 전달한다. 추적기는 두 영상의 선분과 기존 `refine_frame()`으로 자세 하나를 구한다. 녹화를 마치면 저장한 원본 프레임의 수신 시각으로 측정값을 연결해 그래프를 만든다. [실시간 추적](../../rig/live_cuboid.py) · [녹화 결과 연결](../../capture/motion_take.py)
+QuadPose Studio의 실시간 화면은 RPC로 장치 연결, 보정과 추적을 제어한다. `capture/live_board.py`는 수신 시각이 가까운 프레임을 고른다. `studio/stereo.py`는 모드에 맞는 추적기를 호출하고 필요하면 두 카메라 조합을 사용한다. 녹화 시 원본 프레임을 저장한 뒤 수신 시각을 기준으로 자세를 연결한다. [Studio RPC](../../studio/server.py) · [실시간 추적](../../studio/stereo.py) · [녹화 결합](../../capture/motion_take.py)
+
+촬영 결과 화면은 원본 AVI와 타임스탬프 및 CSV에서 영상과 자세를 함께 재생한다. 재계산은 별도 경로에 결과를 쓰고 MP4 내보내기는 원본 영상과 선택한 알고리즘의 자세를 합성한다. 분할 화면은 SAM 세션을 호출하며 오프라인 분석·검증은 별도의 분석 단계를 실행한다. [촬영 결과](../../studio/motion_library.py) · [MP4 내보내기](../../tools/motion_replay.py) · [SAM 세션](../../perception/segmentation/sam_session.py)
 
 아래는 **네 카메라 오프라인 분석의 개념도**다. 화살표는 녹화 이후 점멸 정렬, 시점별 관측, 자세 추정 사이의 데이터 의존 관계를 표시한다. 네 대 실시간 운용은 별도 현장 검증 항목이다.
 
@@ -22,4 +24,4 @@ flowchart LR
 
 한 시점의 입력에는 카메라 ID, 원본 프레임 번호, 픽셀 좌표계, 보정 버전과 유효 시간이 필요하다. 동일 번호 프레임이라도 실제 촬영 시각이 다를 수 있다. group에서 카메라 하나가 누락되면 해당 슬롯을 비워 두고 동기화되지 않은 프레임으로 채우지 않는다. 신뢰할 만한 출력에는 자세와 함께 **언제, 어떤 시점, 어떤 특징에서 계산했는지**를 남긴다. [프레임 정렬](../../rig/synchronize.py) · [녹화 그룹용 어댑터](../../perception/observations/fuse_group.py)
 
-**오프라인 연구 경로.** 합성 생성기는 보정·치수·픽셀 관측을 추정기로 전달하고 정답 자세와 물리 ID는 별도 평가 경로로 보낸다. Oracle 실험만 명시적으로 ID를 받는다. 실제 영상 경로는 마스크와 LSD 산출물에서 후보를 만든다. Phase IV의 실험용 추정기는 독립 모듈에서 비교하므로 기존 GUI에서 프로그램을 실행한다고 새 연구 방법이 선택되지는 않는다. [입력 분리 감사](../../evaluation/audit/README.md) · [Phase IV 실행](../../evaluation/pose_benchmark/README.md)
+**오프라인 연구 경로.** 합성 생성기는 보정·치수·픽셀 관측을 추정기로 전달하고 정답 자세와 물리 ID는 별도 평가 경로로 보낸다. Oracle 실험만 명시적으로 ID를 받는다. 실제 영상 경로는 마스크와 LSD 산출물에서 후보를 만든다. Phase IV의 실험용 추정기는 독립 모듈에서 비교하므로 Hardware-aware Online을 기본으로 운용하고 부분 관측 융합은 명시적으로 선택해 비교한다. [입력 분리 감사](../../evaluation/audit/README.md) · [Phase IV 실행](../../evaluation/pose_benchmark/README.md)

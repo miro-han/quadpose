@@ -9,15 +9,13 @@ description = "Multi-view RGB 6DoF cuboid tracking via geometric edge/corner cor
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
-    "numpy",
-    "opencv-python",
+    "numpy>=1.23",
+    "opencv-python>=4.8",
 ]
 
 [project.optional-dependencies]
-replay = ["matplotlib", "Pillow", "imageio-ffmpeg"]
-capture = [
-    "cv2-enumerate-cameras",
-]
+replay = ["matplotlib", "Pillow>=9.1", "imageio-ffmpeg"]
+capture = ["cv2-enumerate-cameras==1.4.0"]
 segmentation = [
     "requests",
     "tqdm",
@@ -28,4 +26,7 @@ segmentation = [
 ]
 
 [tool.setuptools.packages.find]
-include = ["capture*", "rig*", "perception*", "pose*", "evaluation*", "experiments*", "tools*"]
+include = ["studio", "capture*", "rig*", "perception*", "pose*", "learning*", "evaluation*", "experiments*", "tools*"]
+
+[tool.setuptools.package-data]
+studio = ["frontend/dist/index.html", "frontend/dist/assets/*"]

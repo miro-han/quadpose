@@ -3,8 +3,7 @@ from unittest.mock import Mock
 
 import numpy as np
 
-from capture.live_board import BoardFrame, LiveBoardPair, black_frame, calibration_views, tracking_view_sets
-from capture.box_studio import synchronized_views
+from capture.live_board import black_frame, calibration_views, synchronized_views, tracking_view_sets
 
 
 class CaptureTests(unittest.TestCase):
@@ -69,26 +68,3 @@ class CaptureTests(unittest.TestCase):
         self.assertTrue(black_frame(image))
         image[16:48, 16:48] = 255
         self.assertFalse(black_frame(image))
-
-    def test_sequential_capture_preserves_displayed_pair(self):
-        app = LiveBoardPair.__new__(LiveBoardPair)
-        app.closing = False
-        app.next_slots = None
-        app.fixed, app.points = {}, {}
-        app.labels = {1:Mock(), 2:Mock()}
-        app.hint, app.switch, app.close = Mock(), Mock(), Mock()
-        corners = np.arange(96).reshape(48, 2)
-        from time import perf_counter_ns
-        for slot in (1,2):
-            data = (np.full((64,64,3), slot, np.uint8), 10, perf_counter_ns(), 30, '', '')
-            frame = BoardFrame({'path':str(slot)}, {}, 0, data)
-            app.displayed = {slot:frame}
-            app.validated = {slot:(frame, corners+slot)}
-            app.capture()
-            if slot == 1:
-                app.switch.assert_called_once_with((2,))
-        app.close.assert_called_once()
-        frames, sample = app.result
-        for slot, frame in frames.items():
-            self.assertEqual(frame.snapshot()[0][0,0,0], slot)
-            np.testing.assert_equal(sample['xy'][slot-1], corners+slot)

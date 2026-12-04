@@ -138,5 +138,6 @@ https://zju3dv.github.io/deep_ac/
 https://github.com/WangLongZJU/DeepAC
 윤곽 기반 자세 추정 참고 후보. 단일 RGB 추적이며 우리 다중 시점 융합은 별도 구현이 필요하다.
 
-실행: 프로젝트 루트의 01_Camera_Recorder.cmd / 02_Object_Tracking.cmd.
+당시 실행: 프로젝트 루트의 01_Camera_Recorder.cmd / 02_Object_Tracking.cmd.
+현재 실행은 QuadPose_Studio.cmd를 사용합니다. 초기 실행기는 커밋 1c2e25f에서 확인할 수 있습니다.
 상세 상태와 인계: docs/PROJECT_CONTEXT.txt. 상세 연구 메모: docs/RESEARCH_NOTES.txt.

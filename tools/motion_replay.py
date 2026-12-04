@@ -20,7 +20,6 @@ from rig.take_coordinates import chart_inputs, pose_reference, read_table, recor
 from tools.motion_results import PLOT_LABELS
 
 
-ROOT = Path(__file__).resolve().parents[1]
 WIDTH, CAMERA_HEIGHT, HEADER, PLOT_HEIGHT = 1280,360,62,470
 FPS = 24
 
@@ -97,10 +96,14 @@ class Plots:
         return np.asarray(self.canvas.buffer_rgba())[:,:,:3]
 
 
-def export(source):
+def export(source, *, take=None):
     from imageio_ffmpeg import get_ffmpeg_exe
     folder = source if source.is_dir() else source.parent
-    take = folder if (folder/'session.json').is_file() else folder.parent
+    if take is None:
+        take = folder if (folder/'session.json').is_file() else folder.parent
+    take_path = take.resolve()
+    derived = folder.resolve() != take_path
+    external = derived and folder.parent.resolve() != take_path
     table = folder/'motion_pose.csv'
     data = read_table(folder)
     if not len(data):
@@ -113,12 +116,18 @@ def export(source):
     slots = (1,2,3) if 'camera3_frame' in data.dtype.names else (1,2)
     inputs = [Path(__file__), *chart_inputs(folder),table,take/'session.json',
               *(take/f'camera_{s}{suffix}' for s in slots for suffix in ('.avi','_timestamps.csv'))]
-    if result.is_file() and result.stat().st_mtime>=max(p.stat().st_mtime for p in inputs):
+    if (derived and (take/'calibration.json').is_file()
+            and (external or not (folder/'calibration.json').is_file())):
+        inputs.append(take/'calibration.json')
+    if result.is_file() and result.stat().st_mtime_ns >= max(p.stat().st_mtime_ns for p in inputs):
         return result
     with ExitStack() as stack, rc_context({'font.family':'Malgun Gothic','axes.unicode_minus':False}):
         cuts = np.linspace(0, WIDTH, len(slots)+1, dtype=int)
         streams = [Stream(take,i,stack,cuts[i]-cuts[i-1]) for i in slots]
-        plots = Plots(data,duration,pose_reference(folder))
+        reference = pose_reference(folder)
+        if reference is None and external:
+            reference = pose_reference(take)
+        plots = Plots(data,duration,reference)
         font = ImageFont.truetype(str(Path(os.environ['WINDIR'])/'Fonts/malgun.ttf'),20)
         header = Image.new('RGB',(WIDTH,HEADER),'#152836')
         canvas = np.empty((HEADER+CAMERA_HEIGHT+PLOT_HEIGHT,WIDTH,3),np.uint8)
@@ -167,32 +176,12 @@ def export(source):
 
 
 def main():
-    from tkinter import filedialog, messagebox, Tk
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('source',nargs='?',type=Path)
-    parser.add_argument('--open',action='store_true')
+    parser.add_argument('source', type=Path, help='Take folder or motion_pose.csv')
+    parser.add_argument('--take', type=Path, help='Original recording folder for a separately stored variant')
     args = parser.parse_args()
-    root = Tk()
-    root.withdraw()
-    try:
-        source = args.source
-        if source is None:
-            choice = filedialog.askopenfilename(parent=root,title='재생할 촬영의 측정 CSV 또는 기존 MP4 선택',
-                initialdir=ROOT/'outputs/motion_takes',filetypes=[('측정 결과 또는 재생 영상','motion_pose.csv motion_replay.mp4')])
-            if not choice:
-                return
-            source = Path(choice)
-        result = source if source.is_file() and source.name=='motion_replay.mp4' else export(source)
-        if args.open:
-            os.startfile(result)
-        print(result)
-    except (OSError,ValueError,RuntimeError,ImportError,KeyError) as exc:
-        if args.open:
-            messagebox.showerror('재생 영상 열기 실패',str(exc),parent=root)
-        raise
-    finally:
-        root.destroy()
+    print(export(args.source, take=args.take))
 
 
-if __name__=='__main__':
+if __name__ == '__main__':
     main()
