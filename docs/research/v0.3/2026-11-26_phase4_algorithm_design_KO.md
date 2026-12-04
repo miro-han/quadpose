@@ -99,4 +99,4 @@ $$
 python -B -c "from evaluation.resource_limits import limit_process; limit_process(1,3); import unittest; unittest.main(module='pose.test_refinement',verbosity=2)"
 ```
 
-[독립 테스트](../../../pose/test_refinement.py)는 완전탐색과 Hungarian 비교, 유한 선분·토폴로지 검사, 조각 병합, 최종 검증 부분집합, 정규화 Jacobian 차분 검사, 충분한 1·2시점 및 평행 에지만 있는 4시점 조건, 순환·과도한 삭제·시간 초과 시 유효 상태 보존을 검사한다. 실제 대응률과 자세 오차, 계산 시간은 합성 벤치마크와 평가 표로 확인한다.
+[독립 테스트](https://github.com/miro-han/quadpose/blob/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb/pose/test_refinement.py)는 완전탐색과 Hungarian 비교, 유한 선분·토폴로지 검사, 조각 병합, 최종 검증 부분집합, 정규화 Jacobian 차분 검사, 충분한 1·2시점 및 평행 에지만 있는 4시점 조건, 순환·과도한 삭제·시간 초과 시 유효 상태 보존을 검사한다. 실제 대응률과 자세 오차, 계산 시간은 합성 벤치마크와 평가 표로 확인한다.

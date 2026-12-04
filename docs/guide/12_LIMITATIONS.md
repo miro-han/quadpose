@@ -37,4 +37,4 @@ flowchart LR
 
 한 20프레임 시나리오에서 전체 복구 정책은 다시 보이는 첫 프레임에서 PnP로 위치를 찾았지만 그 갱신에 약 2.30초가 걸렸다. 또 거의 평행한 선의 끝점에 0.05 px 잡음을 추가하자 정보행렬 랭크가 6이 되어 약한 자세를 승인했다. 그 프레임의 위치 오차 6.69 mm는 실험의 실패 문턱인 20 mm보다 작았다. 즉, 실패율 표만 봐서는 불확실한 자세를 승인한 이 사례를 찾기 어렵다. [프레임별 측정](../../evaluation/pose_benchmark/results/recovery_diagnostic/recovery_frames.csv) · [복구 진단과 해석](../research/v0.3/2026-11-26_phase4_hypotheses_and_recovery_KO.md)
 
-이 그림들은 [생성 코드](../../evaluation/pose_benchmark/render_guide_figures.py)로 재현한다. 여러 시드에서 같은 현상이 얼마나 흔한지는 [독립 시험](../research/v0.3/2026-11-26_phase4_ablation_study_KO.md)과 [실패 분석](../research/v0.3/2026-11-26_phase4_failure_analysis_KO.md)을 참조한다.
+이 그림들은 [생성 코드](https://github.com/miro-han/quadpose/blob/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb/evaluation/pose_benchmark/render_guide_figures.py)로 재현한다. 여러 시드에서 같은 현상이 얼마나 흔한지는 [독립 시험](../research/v0.3/2026-11-26_phase4_ablation_study_KO.md)과 [실패 분석](../research/v0.3/2026-11-26_phase4_failure_analysis_KO.md)을 참조한다.

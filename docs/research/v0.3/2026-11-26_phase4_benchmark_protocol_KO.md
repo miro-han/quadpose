@@ -67,6 +67,8 @@ foreach ($suite in ('recovery','observability')) {
 
 프로젝트 루트에서 기존 Windows Python 3.12 환경을 사용한다. 아래는 PowerShell 명령이다. 계산은 CPU에서 실행한다. 출력 폴더는 새 이름을 사용한다. 전체 비교는 다섯 suite를 순차 실행한다.
 
+아래 연구 명령은 [v0.9.1 Git 스냅샷](https://github.com/miro-han/quadpose/tree/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb)에서 실행한다.
+
 ```powershell
 $env:OPENBLAS_NUM_THREADS = '1'
 $env:OMP_NUM_THREADS = '1'
@@ -97,4 +99,4 @@ FULL_PACKAGE_MANIFEST.json: 831/831 verified
 phase4/provenance/before.json: 642/642 verified
 ```
 
-[검증 프로그램](../../../evaluation/pose_benchmark/verify_preservation.py) · [단계별 미해결 사항 및 결정 이력](../v0.4/2026-11-26_early_development_history_KO.md) · [현장 미검증 항목](../../guide/15_PHYSICAL_VALIDATION.md)
+[검증 프로그램](https://github.com/miro-han/quadpose/blob/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb/evaluation/pose_benchmark/verify_preservation.py) · [단계별 미해결 사항 및 결정 이력](../v0.4/2026-11-26_early_development_history_KO.md) · [현장 미검증 항목](../../guide/15_PHYSICAL_VALIDATION.md)

@@ -3,8 +3,8 @@ requires = ["setuptools>=68.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "team7-plate-tracking"
-version = "0.9.1"
+name = "quadpose"
+version = "0.9.2"
 description = "QuadPose Studio for calibrated multi-view RGB 6DoF tracking, recording and motion analysis"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -26,8 +26,13 @@ segmentation = [
 ]
 
 [tool.setuptools.packages.find]
-include = ["studio", "capture*", "rig*", "perception*", "pose*", "learning*", "evaluation*", "experiments*", "tools*"]
+include = ["studio", "capture*", "rig*", "perception*", "pose*", "learning*", "evaluation*", "tools*", "models", "third_party"]
+exclude = ["*.tests", "*.tests.*"]
 
 [tool.setuptools.package-data]
 studio = ["frontend/dist/index.html", "frontend/dist/assets/*", "frontend/dist/fonts/*"]
 tools = ["assets/Pretendard-Regular.ttf", "assets/OFL-Pretendard.txt"]
+evaluation = ["pose_benchmark/benchmark_config.json"]
+perception = ["segmentation/requirements.txt", "observations/sample11/*.json", "observations/illustrative11/*.json", "observations/illustrative11/frame/*.json"]
+models = ["cad_keypoints_resnet18.pt", "stepped_cad.npz", "sam2_source.json"]
+third_party = ["sam2_commit.txt"]

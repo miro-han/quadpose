@@ -48,6 +48,8 @@ Studio에서 **고급 도구 → 녹화 영상 분할**을 엽니다. 실제 장
 
 ## 벤치마크 방법
 
+`tools\benchmark_sam` 명령은 [v0.9.1 Git 스냅샷](https://github.com/miro-han/quadpose/tree/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb)에서 실행합니다.
+
 ```powershell
 .\.venv\Scripts\python.exe .\tools\benchmark_sam.py --device cuda
 .\.venv\Scripts\python.exe .\tools\benchmark_sam.py --device cpu

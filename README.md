@@ -9,17 +9,17 @@ QuadPose는 보정된 범용 RGB 카메라로 강체의 3차원 위치와 자세
 - **Related commit** · `6dd9155813fe82b4975e237c3b694c2686343f55`
 - **first_committed_at** · 2026-11-26T12:52:58+09:00
 
-현재 작업 버전은 **v0.9.1 Studio Polish**입니다. [변경 이력](CHANGELOG.md) · [연구 및 개발 마일스톤](docs/INDEX.md)
+현재 작업 버전은 **v0.9.2 Tracking Core Consolidation**입니다. [변경 이력](CHANGELOG.md) · [연구 및 개발 마일스톤](docs/INDEX.md)
 
 ## 지원 장비와 운용 범위
 
 - 실시간 6DoF 운용은 최대 세 대의 USB RGB 카메라를 사용합니다. Windows에서 DirectShow와 MSMF를 선택할 수 있습니다. 연구 장비는 SILUNA Q-26-1080P 세 대이며, 대표 운용 해상도는 1280×720입니다.
-- 알려진 치수의 직육면체, 프로젝트에 포함된 계단형 시편의 STEP 모델, 영상에서 복원한 형상을 사용할 수 있습니다. 네 번째 슬롯은 추가 원본 녹화에 사용할 수 있으며, 기존 4슬롯의 교정·시간 정렬·3D 재생은 별도의 오프라인 연구 경로입니다.
+- 알려진 치수의 직육면체, 프로젝트에 포함된 계단형 시편의 STEP 모델, 영상에서 복원한 형상을 사용할 수 있습니다. 세 대를 보정해 운용하며 가림 등으로 한 시점이 유효하지 않으면 검증된 두 시점으로 추정할 수 있습니다.
 - 카메라는 하드웨어 동기화 없이 동작합니다. 자동초점, 자동노출, 롤링셔터, 모션 블러, 가림은 관측 품질과 추적 연속성에 영향을 줍니다.
 
 ## 설치 및 실행
 
-1. ZIP으로 받았다면 쓰기 가능한 폴더에 압축을 풉니다. Python 3.10 이상이 설치된 Windows에서 [Setup_Project.cmd](Setup_Project.cmd)를 실행합니다. 기존 `.venv`를 재사용하고 카메라 탐색, PNG와 MP4 생성에 필요한 패키지를 설치합니다. 최초 설치에는 인터넷이 필요합니다.
+1. ZIP으로 받았다면 쓰기 가능한 폴더에 압축을 풉니다. Python 3.10 이상이 설치된 Windows에서 [Setup_Project.cmd](Setup_Project.cmd)를 실행합니다. 기존 `.venv`를 재사용하고 이전 배포명 `team7-plate-tracking`을 `quadpose`로 교체합니다. 카메라 탐색, PNG와 MP4 생성에 필요한 패키지도 설치합니다. 최초 설치에는 인터넷이 필요합니다.
 2. [QuadPose_Studio.cmd](QuadPose_Studio.cmd)를 엽니다. 터미널에서는 저장소 루트에서 `.\.venv\Scripts\python.exe -m studio.server`를 실행할 수 있습니다.
 3. SAM 2.1 영상 분할이 필요하면 `Setup_Project.cmd --sam`을 실행합니다. 설치 후 **고급 도구 → 녹화 영상 분할**에서 영상 구간과 포함·제외 프롬프트를 지정하고 마스크를 확인합니다. CPU에서는 짧은 구간으로 시작합니다.
 
@@ -63,7 +63,9 @@ QuadPose는 보정된 범용 RGB 카메라로 강체의 3차원 위치와 자세
 | [studio/](studio/) · [capture/](capture/) | Studio UI와 RPC, 장치 연결, 원본과 자세 기록 |
 | [rig/](rig/) · [pose/](pose/) | 카메라 보정과 시각 정렬, 온라인·오프라인 자세 추정, 독립 기하 연구 |
 | [perception/](perception/) · [learning/](learning/) | 영상 관측, SAM 2.1, 학습 기반 물리 꼭짓점 보조 |
-| [tools/](tools/) · [evaluation/](evaluation/) · [experiments/](experiments/) | 분석 출력, 검증과 재현 CLI |
+| [tools/](tools/) · [evaluation/](evaluation/) | 분석 출력, 운영 알고리즘 검증, Studio 합성 기하 benchmark |
+
+실시간과 저장 영상의 후보 측정은 `rig/tracking_core.py`를 공유합니다. 비동기 단안 추적과 보조 융합은 `rig/async_pose/`에 있습니다. **오프라인 분석·검증**의 자세 benchmark는 합성 관측으로 기하 기반 대응·자세 추정 정책을 평가합니다.
 
 자세한 명령과 고정 설정은 [문서 목차](docs/INDEX.md)와 [연구 재현 가이드](docs/guide/13_IMPLEMENTATION_GUIDE.md)에 있습니다. 저장소 루트에서 전체 회귀를 실행합니다.
 

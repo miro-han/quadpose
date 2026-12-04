@@ -48,6 +48,8 @@ Studio의 **물체 인식 · 추적 시작**은 100 × 100 × 50 mm 상자를 �
 
 실시간 판정과 녹화 경로의 회귀 테스트는 프로젝트 루트에서 실행할 수 있다.
 
+아래 연구 명령은 [v0.9.1 Git 스냅샷](https://github.com/miro-han/quadpose/tree/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb)에서 실행한다.
+
 ```powershell
 .\.venv\Scripts\python.exe -B -m unittest capture.test_live_board rig.test_frame_motion studio.test_stereo
 ```

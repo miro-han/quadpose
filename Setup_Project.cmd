@@ -17,6 +17,9 @@ if errorlevel 1 goto failed
 :install
 ".venv\Scripts\python.exe" -c "import sys; assert sys.version_info >= (3,10), 'Python 3.10 or newer required'"
 if errorlevel 1 goto failed
+rem Remove metadata from earlier editable or wheel installations in this venv.
+".venv\Scripts\python.exe" -m pip uninstall -y team7-plate-tracking
+if errorlevel 1 goto failed
 ".venv\Scripts\python.exe" -m pip install -e ".[capture,replay]"
 if errorlevel 1 goto failed
 if /i not "%~1"=="--sam" goto ready

@@ -44,6 +44,8 @@
 
 Studio에서 보정된 CAM 01·02·03의 원본 영상을 녹화한다. 이 변경부터 대기 상태에서 시작하는 원본 녹화도 해당 세션의 `calibration.json`을 저장한다. 이번 실험에서는 실행 중인 Studio의 보정 ID를 대조해 같은 파일을 촬영 폴더에 복사했다. 새 촬영에서는 세 카메라의 원본 픽셀로 시편 영역 다각형을 지정한다. 다음은 이 녹화의 재현 명령이다.
 
+아래 연구 명령은 [v0.9.1 Git 스냅샷](https://github.com/miro-han/quadpose/tree/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb)에서 실행한다.
+
 ```powershell
 .\.venv\Scripts\python.exe -B -m tools.reconstruct_lines recordings/20261203_140908_2a3baa --regions docs/figures/static-lines-140908/regions.json --output outputs/diagnostics/20261203_140908_2a3baa/line_map --times 0.4 1.0 1.6 2.2 2.8 3.4 --check-points docs/figures/static-lines-140908/check-points.json
 ```
@@ -81,6 +83,8 @@ Studio에서 보정된 CAM 01·02·03의 원본 영상을 녹화한다. 이 변�
 실시간 추적의 **물체 형상 → 계단형 시편 · 영상 복원**을 선택한다. 대기 화면은 정지 촬영의 기준 자세를 보여준다. 추적을 시작하면 측정값으로 메시를 움직인다. 새 자세가 들어오지 않으면 0.35초 후 현재 자세를 숨긴다. 시편 형상 파일은 자세 녹화와 함께 저장된다. 촬영 결과에서 **2026-12-03 14:25:09 · 계단형 시편 재분석**을 열면 같은 형상이 표시된다. 원본 결과도 같은 목록에서 비교할 수 있다.
 
 아래 명령은 앞 절에서 만든 정지 지도와 기준 영상 판독점으로 형상을 재생성하고, 회전 녹화 아래 `specimen` 폴더에 CSV·그래프·형상 스냅숏을 저장한다.
+
+아래 연구 명령은 [v0.9.1 Git 스냅샷](https://github.com/miro-han/quadpose/tree/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb)에서 실행한다.
 
 ```powershell
 .\.venv\Scripts\python.exe -B -m tools.build_specimen_shape recordings/20261203_140908_2a3baa outputs/diagnostics/20261203_140908_2a3baa/line_map/line_map.json docs/figures/static-lines-140908/silhouettes.json docs/figures/static-lines-140908/check-points.json models/stepped_specimen.npz

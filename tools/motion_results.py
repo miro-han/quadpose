@@ -1,17 +1,11 @@
-"""Measure and render QuadPose results without a graphical display."""
-import csv
+"""Save and render QuadPose results without a graphical display."""
 import tempfile
-from contextlib import ExitStack
 from pathlib import Path
 
-import cv2
 import numpy as np
 
-from capture.replay import timestamps
-from rig.box_motion import TrackingGap
 from rig.common import load_json
-from rig.live_cuboid import CuboidMotion, table_heading
-from rig.take_coordinates import CHART_FIELDS, QUAT_FIELDS, camera_quaternion, pose_reference, read_table, recorded_quaternions, take_coordinates
+from rig.take_coordinates import CHART_FIELDS, QUAT_FIELDS, pose_reference, read_table, recorded_quaternions, take_coordinates
 from rig.rotation_history import recorded_rotation
 from tools.export_font import apply_figure_font
 
@@ -19,74 +13,6 @@ from tools.export_font import apply_figure_font
 FIELDS = ('time_s', 'camera1_frame', 'camera2_frame', 'delta_x_mm', 'delta_y_mm',
           'delta_z_mm', 'roll_deg', 'pitch_deg', 'yaw_deg','table_yaw_deg',
           'center_x_mm', 'center_y_mm', 'center_z_mm')
-
-
-def measure(folder, calibration, face, *, with_quaternion=False):
-    """Reproduce edge-only measurements using four supplied CAM 01 face corners."""
-    if face is None:
-        raise ValueError('CAM 01 앞면의 네 꼭짓점이 필요합니다.')
-    session = load_json(folder/'session.json')
-    cams = session['cameras']
-    rig = calibration['rig']
-    slots = (1,2,3) if 'third' in rig else (1,2)
-    if session['status'] != 'completed' or not all(str(i) in cams for i in slots):
-        raise ValueError('보정에 사용한 카메라의 녹화가 완료된 촬영을 선택하세요.')
-    if any(cams[str(i)]['device']['path']!=calibration['meta']['devices'][i-1] or
-           cams[str(i)]['actual']['size_px']!=rig['size'] for i in slots):
-        raise ValueError('촬영에 사용한 카메라 순서와 해상도에 맞는 보정 파일이 필요합니다.')
-    tracker = CuboidMotion(rig,None)
-    times = {i:timestamps(folder,i) for i in slots}
-    rows = []
-    with ExitStack() as stack:
-        caps = {i:cv2.VideoCapture(str(folder/f'camera_{i}.avi')) for i in slots}
-        for cap in caps.values():
-            stack.callback(cap.release)
-        next_index = {i:0 for i in slots}
-        initialized = False
-        for j,stamp in enumerate(times[1]):
-            ok,frame = caps[1].read()
-            if not ok:
-                raise ValueError('1번 영상 파일과 타임스탬프 길이가 다릅니다.')
-            row = [np.nan]*(len(FIELDS)+int(3 in slots)+(4 if with_quaternion else 0))
-            row[:2] = [(stamp-session['start_monotonic_ns'])/1e9,j]
-            rows.append(row)
-            indices = {1:j}
-            for i in slots[1:]:
-                nearest = times[i].searchsorted(stamp)
-                candidates = [k for k in (nearest-1,max(nearest,next_index[i])) if next_index[i]<=k<len(times[i])]
-                if candidates:
-                    indices[i] = min(candidates,key=lambda k:abs(times[i][k]-stamp))
-            if len(indices)!=len(slots) or np.ptp([times[i][k] for i,k in indices.items()])>40_000_000:
-                continue
-            frames = [frame]
-            for i in slots[1:]:
-                k = indices[i]
-                while next_index[i]<k:
-                    caps[i].grab()
-                    next_index[i]+=1
-                ok,other = caps[i].read()
-                next_index[i]+=1
-                if not ok:
-                    raise ValueError(f'{i}번 영상 파일과 타임스탬프 길이가 다릅니다.')
-                frames.append(other)
-            row[2] = indices[2]
-            if 3 in slots:
-                row[len(FIELDS)] = indices[3]
-            initial = None
-            if not initialized:
-                initial = face
-                initialized = True
-            try:
-                _,delta,angles = tracker.measure_views(frames, initial=initial,edges_only=True)
-                row[3:len(FIELDS)] = [*delta,*angles,table_heading(tracker.origin.rotation,tracker.last.rotation),
-                                     *(tracker.last.translation * 1000)]
-                if with_quaternion:
-                    row[-4:] = camera_quaternion(tracker.last.rotation)
-            except TrackingGap:
-                pass
-    if not rows or not np.isfinite(np.array(rows)[:,3]).any():
-        raise ValueError('이 촬영에서 자세를 확인할 수 없습니다. 카메라 보정과 첫 면 지정을 확인하세요.')
-    return np.array(rows)
 
 
 def save(folder, data, duration=None, *, fields=None):

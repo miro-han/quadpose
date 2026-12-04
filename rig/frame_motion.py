@@ -6,7 +6,7 @@ import cv2
 import numpy as np
 
 from pose.fusion import EDGE_AXES, EDGES, Pose, SIGNS, visible
-from rig.frame_detector import edge_fit_bundles, verified_edge_errors, FrameDetector, SCALE, protrudes_into_background
+from rig.frame_detector import FrameDetector, SCALE, edge_fit_bundles, protrudes_into_background, verified_edge_errors
 from rig.frame_flow import CornerTracks, MAX_UNVERIFIED_FLOW_NS, tracking_gray
 from rig.box_motion import TrackingGap
 from rig.rotation_angles import camera1_motion_rpy

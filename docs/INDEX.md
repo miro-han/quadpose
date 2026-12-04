@@ -171,7 +171,8 @@ v0.1–v0.8은 기존 연구를 소급 분류한 마일스톤이다. 기존 문�
 |---|---|---|
 | v0.9 | Productization & Refactoring | Studio 통합, 배포 및 구조 정리 |
 | v0.9.0 | [Studio Consolidation](development/v0.9/2026-12-04_v0.9.0_studio_consolidation_KO.md) | 구현 · [Studio 통합 · `6dd9155`](https://github.com/miro-han/quadpose/tree/6dd9155813fe82b4975e237c3b694c2686343f55) |
-| v0.9.1 | [Studio Polish](development/v0.9/2026-12-04_v0.9.1_studio_polish_KO.md) | 현재 작업 버전 · 로컬 구현 기준 `f061632977a8d1914c633d106f6ee1440c6fb49e` |
+| v0.9.1 | [Studio Polish](development/v0.9/2026-12-04_v0.9.1_studio_polish_KO.md) | 구현 · 로컬 구현 기준 `f061632977a8d1914c633d106f6ee1440c6fb49e` |
+| v0.9.2 | [Tracking Core Consolidation](development/v0.9/2026-12-05_v0.9.2_tracking_core_KO.md) | 현재 작업 버전 · 3카메라 Studio |
 | v0.9.2 | Tracking Core Consolidation & Pruning | 계획 |
 | v0.9.3 | Camera Throughput Optimization | 계획 |
 | v1.0 | First Stable Release | 계획 |

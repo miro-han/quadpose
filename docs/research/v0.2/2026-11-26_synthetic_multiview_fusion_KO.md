@@ -13,6 +13,8 @@ This experiment fits one rigid 6-DoF pose per frame for a 190 × 120 × 85 mm bo
 
 Run these commands from the project directory with Python 3.10+ and NumPy installed.
 
+아래 연구 명령은 [v0.9.1 Git 스냅샷](https://github.com/miro-han/quadpose/tree/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb)에서 실행한다.
+
 ```powershell
 python experiments/fusion/fusion_poc.py
 python experiments/fusion/fusion_poc.py --axis-only

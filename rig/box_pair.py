@@ -68,31 +68,6 @@ def checker_corners(frame, exhaustive=False, *, fast=False):
     return None
 
 
-def detect_pair(frames, pattern=None):
-    if pattern == PLAIN_BOARD:
-        cols, rows = pattern['inner_cols'], pattern['inner_rows']
-        views = []
-        for i, frame in enumerate(frames, 1):
-            corners = checker_corners(frame)
-            if corners is None:
-                raise ValueError(f'{i}번에서 8×6 교점을 찾지 못했습니다. 판 전체를 선명하게 보여 주세요.')
-            views.append(corners.reshape(-1, 2).tolist())
-        return dict(ids=list(range(rows*cols)), xy=views)
-    if pattern is not None:
-        raise ValueError('지원하지 않는 보정판입니다.')
-    detector = cv2.aruco.CharucoDetector(board())
-    views = []
-    for i, frame in enumerate(frames, 1):
-        corners, ids, _, _ = detector.detectBoard(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY))
-        if ids is None or len(ids) < 10:
-            raise ValueError(f'{i}번에서 보정판 교점이 부족합니다. 인쇄면을 크게 보여 주세요.')
-        views.append(dict(zip(ids.ravel().tolist(), corners.reshape(-1, 2).tolist())))
-    ids = sorted(views[0].keys() & views[1].keys())
-    if len(ids) < 10:
-        raise ValueError('두 화면에 같은 교점 10개 이상이 보이게 하세요.')
-    return dict(ids=ids, xy=[[v[i] for i in ids] for v in views])
-
-
 def plain_grid(pixels):
     return np.asarray(pixels).reshape(PLAIN_BOARD['inner_rows'], PLAIN_BOARD['inner_cols'], 2)
 
@@ -256,74 +231,3 @@ def solve_pair(samples, meta, reference=None, *, max_train=None):
                 D=[d1.ravel().tolist(), d2.ravel().tolist()], R=R.tolist(), t=t.ravel().tolist(),
                 stereo_rms_px=float(rms), training_count=len(train), held_out_count=len(held),
                 held_out_rms_px=errors, box_size_m=BOX_M.tolist())
-
-
-def candidate_region(frames, source_mask, rig):
-    """Match green components along the epipolar line and test their metric extents."""
-    h, w = source_mask.shape
-    ys, xs = np.nonzero(source_mask)
-    if len(xs) < 30:
-        raise ValueError('1번 SAM 마스크가 너무 작습니다.')
-    hsv = [cv2.cvtColor(f, cv2.COLOR_BGR2HSV) for f in frames]
-    samples = hsv[0][ys, xs]
-    green = samples[(samples[:,0] >= 28) & (samples[:,0] <= 95) & (samples[:,1] >= 35)]
-    if len(green) < max(20, .08*len(xs)):
-        raise ValueError('1번 선택에 녹색 표면이 충분하지 않습니다.')
-    hue = float(np.median(green[:,0]))
-    color = cv2.inRange(hsv[1], (max(25, hue-17), 30, 25), (min(98, hue+17), 255, 255))
-    color = cv2.morphologyEx(color, cv2.MORPH_CLOSE, np.ones((5,5),np.uint8))
-    K = [np.array(k) for k in rig['K']]
-    D = [np.array(d) for d in rig['D']]
-    R, t = np.array(rig['R']), np.array(rig['t'])
-    p1 = np.array([xs.mean(), ys.mean()])
-    def ray(p, i):
-        return cv2.undistortPoints(np.asarray(p,np.float64).reshape(1,1,2), K[i], D[i]).ravel()
-    a = ray(p1, 0)
-    line = np.cross(t, R @ np.r_[a,1.])
-    line /= max(np.linalg.norm(line[:2]), 1e-12)
-    _, _, stats, centers = cv2.connectedComponentsWithStats(color)
-    matches = []
-    for (x,y,bw,bh,area), center in zip(stats[1:], centers[1:]):
-        if area < 45 or min(bw,bh) < 5:
-            continue
-        b = ray(center, 1)
-        epi = abs(line @ np.r_[b,1.]) * np.mean([K[1][0,0], K[1][1,1]])
-        gate = max(4., .30*np.hypot(bw,bh))
-        if epi > gate:
-            continue
-        X = cv2.triangulatePoints(np.eye(3,4), np.column_stack((R,t)), a[:,None], b[:,None]).ravel()
-        if abs(X[3]) < 1e-9:
-            continue
-        point = X[:3]/X[3]
-        other = R@point+t
-        if min(point[2],other[2]) <= 0:
-            continue
-        span1 = np.hypot(np.ptp(xs)/K[0][0,0], np.ptp(ys)/K[0][1,1]) * point[2]
-        span2 = np.hypot(bw/K[1][0,0], bh/K[1][1,1]) * other[2]
-        diameter = np.linalg.norm(BOX_M)
-        # Image bounding-box diagonals approximate scale; allow partial occlusion and perspective.
-        if not (.35*diameter < span1 < 1.7*diameter and .15*diameter < span2 < 1.7*diameter):
-            continue
-        score = epi/gate + .30*abs(np.log(span2/span1))
-        pad = max(4, round(.12*max(bw,bh)))
-        rect = (max(0,x-pad)/w, max(0,y-pad)/h, min(w,x+bw+pad)/w, min(h,y+bh+pad)/h)
-        matches.append((score, rect, (x,y,bw,bh)))
-    matches.sort(key=lambda m:m[0])
-    if not matches or (len(matches)>1 and matches[1][0]-matches[0][0]<.22):
-        raise ValueError('2번 대상 후보가 없거나 모호합니다. 녹색 면과 가림을 확인하세요.')
-    _, region, (x,y,bw,bh) = matches[0]
-    component = np.zeros_like(color)
-    component[y:y+bh,x:x+bw] = color[y:y+bh,x:x+bw]
-    return region, component
-
-
-def transfer(filters, frames, region, rig):
-    # Use calibrated, full-resolution pixels for geometry; the preview renderer scales only afterwards.
-    h,w = frames[0].shape[:2]
-    mask = filters.segment(frames[0], np.asarray(region)*[w-1,h-1,w-1,h-1])
-    target, component = candidate_region(frames, mask, rig)
-    mask2 = filters.segment(frames[1], np.asarray(target)*[w-1,h-1,w-1,h-1]).astype(bool)
-    overlap = np.count_nonzero(mask2 & (component>0))
-    if overlap < .35*np.count_nonzero(component) or overlap < .12*np.count_nonzero(mask2):
-        raise ValueError('2번 SAM 마스크와 녹색 후보가 일치하지 않습니다.')
-    return tuple(float(v) for v in target)

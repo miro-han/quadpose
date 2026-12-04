@@ -16,7 +16,7 @@
 | Phase III B 손 조건의 대응 후검사 | 모델에 맞는 쌍 정밀도 68.22% → 98.15%, 쌍 재현율 74.30% → 68.25% | 임계값 적용 전후에 자세를 고정했다. 이 실험만으로 자세가 개선됐다고 할 수 없다 |
 | Phase IV 독립 비교 (3배치 × 15조건 × 2시드, 전체 1,620 / 활성 762프레임) | 전체 성공률 `phase2_all` 85.93% (오답 측정 9.73%), `cross_verify` 70.74% (오답 측정 0.00%, 활성 에지 F1 82.40%, 쌍 정확도 89.82%) | 각 방법의 자체 이전 출력 사용, 별도 dev/test 시드(53003·53017), 거부 유지 자세가 RMSE에 포함됨 |
 
-[Phase I 원시 표](../../experiments/fusion/results/summary.csv) · [Phase II 자기 이전 자세 표](../../pose/results/autonomous_summary.csv) · [Phase III 후검사 집계](../../evaluation/edge_identity/results/summary.csv) · [Phase IV 독립 시험 집계](../../evaluation/pose_benchmark/results/primary/summary.csv) · [Phase IV 재획득 집계](../../evaluation/pose_benchmark/results/primary/recovery.csv)
+[Phase I 원시 표](https://github.com/miro-han/quadpose/blob/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb/experiments/fusion/results/summary.csv) · [Phase II 자기 이전 자세 표](https://github.com/miro-han/quadpose/blob/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb/pose/results/autonomous_summary.csv) · [Phase III 후검사 집계](https://github.com/miro-han/quadpose/blob/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb/evaluation/edge_identity/results/summary.csv) · [Phase IV 독립 시험 집계](../../evaluation/pose_benchmark/results/primary/summary.csv) · [Phase IV 재획득 집계](../../evaluation/pose_benchmark/results/primary/recovery.csv)
 
 ![Phase III B 배치에서 검증 강도에 따른 쌍 정밀도와 재현율](assets/phase3_pr.svg)
 
@@ -50,6 +50,6 @@
 
 ### 대표 실패를 어떻게 설명할까
 
-Phase II 시험 `test-simultaneous-01` 20번 프레임에서 전체 시점 적합은 네 카메라를 지지 시점으로 보고 유효 자세를 출력했지만 위치 오차는 33.54 mm, 회전 오차는 22.70°였다. 참 물리선들을 관측해도 두 대에 동시 오류가 있으면 공동 자세가 틀릴 수 있다. 다른 실패 유형은 자세를 계속 거부하며 다음 검색 중심이 실제 물체와 멀어지는 경우다. 같은 실패율 숫자라도 어느 쪽이 많은지에 따라 개선 방법은 달라진다. [실패 프레임 CSV](../../pose/results/autonomous_failure_examples.csv) · [IV 실패 사례](../research/v0.3/2026-11-26_phase4_failure_analysis_KO.md)
+Phase II 시험 `test-simultaneous-01` 20번 프레임에서 전체 시점 적합은 네 카메라를 지지 시점으로 보고 유효 자세를 출력했지만 위치 오차는 33.54 mm, 회전 오차는 22.70°였다. 참 물리선들을 관측해도 두 대에 동시 오류가 있으면 공동 자세가 틀릴 수 있다. 다른 실패 유형은 자세를 계속 거부하며 다음 검색 중심이 실제 물체와 멀어지는 경우다. 같은 실패율 숫자라도 어느 쪽이 많은지에 따라 개선 방법은 달라진다. [실패 프레임 CSV](https://github.com/miro-han/quadpose/blob/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb/pose/results/autonomous_failure_examples.csv) · [IV 실패 사례](../research/v0.3/2026-11-26_phase4_failure_analysis_KO.md)
 
 **지표 읽기.** 정밀도는 주장한 것 중 정답, 재현율은 가능한 정답 중 회수된 비율이다. F1은 두 비율의 조화평균이다. 카메라 쌍 기준과 검출 조각 기준은 분모가 다르며 분절된 조각 수만 늘려 물리 모서리 복원율을 높게 보이게 해서는 안 된다. 자세 오차는 측정 출력 비율과 함께 읽는다. 미출력 프레임이 많고 유효 출력만 평균낸 알고리즘이 더 정확해 보일 수 있다. 실패 후 관측 종료까지 복구되지 않은 사례도 재획득 분모에 남겨야 한다.

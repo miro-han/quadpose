@@ -19,4 +19,4 @@
 - 생성기는 후보가 전혀 보이지 않는 카메라에서 길이 0인 배열의 임의 원소를 clutter로 선택할 수 있다. 완전 시야 이탈을 시험할 때는 빈 입력을 명시적으로 처리해야 한다. 국소 예측을 그대로 유지하는 동작은 전역 재검출을 제공하지 않는다.
 - 독립 검증은 수식과 대표 실행 경로의 검사다. 과거 튜닝 자료의 계보나 실제 장비에서의 통계적 일반화는 소스 분석만으로 확정할 수 없다.
 
-[확장 실험](../../../pose) · [Phase I 원본 코드](../../../experiments/fusion/fusion_poc.py)
+[확장 실험](../../../pose) · [Phase I 원본 코드](https://github.com/miro-han/quadpose/blob/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb/experiments/fusion/fusion_poc.py)

@@ -24,6 +24,8 @@
 
 프로젝트 루트에서 OpenCV와 NumPy가 설치된 Python으로 실행한다. 매번 새 출력 경로를 지정한다. `--zip`을 생략하면 프로젝트 상위의 원본 `Team7_Complete_Handoff.zip`을 읽는다. 이번 회귀는 Python 3.12.10과 OpenCV 5.0.0에서 실행했다. 회귀 결과 report.json (`outputs/regression/20261125/report.json`)
 
+아래 연구 명령은 [v0.9.1 Git 스냅샷](https://github.com/miro-han/quadpose/tree/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb)에서 실행한다.
+
 ```powershell
 python tools/run_handoff_regression.py --output outputs/regression/replay_01
 ```
@@ -64,7 +66,7 @@ python tools/run_handoff_regression.py --output outputs/regression/replay_01
 - **분할 초기화**. 현재 UI는 사용자가 첫 프레임에서 대상을 지정하며 영상별 지역 객체 ID를 사용한다. 첫 구간을 다시 설정해 재초기화할 수 있지만, 추적 중간의 교정·완전 가림 이후 재획득 품질은 미검증이다. `SamSession.prepare()`는 120프레임까지 임시 JPEG를 만들어 모델에 넘긴다. 프레임 수와 저장 공간, 메모리 사용량은 별도로 관리해야 한다.
 - **3D 입력 계약**. 뷰별 관측에 장치·세션·프레임 ID, CSV 시각 또는 정렬 ID, 픽셀 좌표계, 보정 버전, 관측 유효 여부와 이유를 명시해야 한다. 캘리브레이션과 시간 정렬 후 서로 다른 카메라에서 동일한 3D 구조를 보는 제약과 가시성을 검증해야 한다. 물리 모서리·꼭짓점 대응이 없으면 후보 선분이나 마스크의 좌표만으로 자세를 결정할 수 없다.
 
-새 합성 실험은 자세 추정과 가시성 비교를 각각 실행한다. 두 실험은 실제 녹화기의 산출물을 입력받는 통합 경로에 앞서 기하와 실험 지표를 확인하는 데 사용한다. [자세 융합 실험](../../../experiments/fusion) · [손 접근 가시성 실험](../../../experiments/mount_occlusion)
+새 합성 실험은 자세 추정과 가시성 비교를 각각 실행한다. 두 실험은 실제 녹화기의 산출물을 입력받는 통합 경로에 앞서 기하와 실험 지표를 확인하는 데 사용한다. [자세 융합 실험](https://github.com/miro-han/quadpose/tree/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb/experiments/fusion) · [손 접근 가시성 실험](https://github.com/miro-han/quadpose/tree/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb/experiments/mount_occlusion)
 
 ## 원본 보존
 

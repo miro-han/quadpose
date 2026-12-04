@@ -11,6 +11,8 @@
 
 `Team7_Plate_Tracking`에서 다음 명령을 실행한다. NumPy를 사용하며 수치 라이브러리의 스레드를 1개로 제한하고 실험 프로세스에 메모리 커밋 3 GiB 상한을 적용한다. GPU나 OpenCV를 불러오지 않는다.
 
+아래 연구 명령은 [v0.9.1 Git 스냅샷](https://github.com/miro-han/quadpose/tree/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb)에서 실행한다.
+
 ```powershell
 python -B -m evaluation.resource_limits --threads 1 --memory-gib 3 evaluation.layout_pose.benchmark
 python -B -m unittest evaluation.layout_pose.test_benchmark -v

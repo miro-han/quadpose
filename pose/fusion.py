@@ -12,16 +12,6 @@ SIGNS = np.array(list(product((-1, 1), repeat=3)))
 EDGES = np.array([(a, b) for a in range(8) for b in range(a + 1, 8)
                   if np.count_nonzero(SIGNS[a] != SIGNS[b]) == 1])
 EDGE_AXES = np.argmax(SIGNS[EDGES[:, 0]] != SIGNS[EDGES[:, 1]], axis=1)
-TOKEN_FIELDS = (
-    "local_valid", "local_rms_px", "local_corner_count", "local_edge_count", "local_condition",
-    "all_residual_px", "all_supported", "leave_self_out_residual_px", "leave_self_out_supported",
-    *(f"residual_as_camera_h{index}_px" for index in range(4)),
-    *(f"support_as_camera_h{index}" for index in range(4)),
-    *(f"residual_as_hypothesis_camera{index}_px" for index in range(4)),
-    *(f"support_as_hypothesis_camera{index}" for index in range(4)),
-    "hypothesis_valid", "local_tx_m", "local_ty_m", "local_tz_m",
-    *(f"local_r{row}{column}" for row in range(3) for column in range(3)),
-)
 
 
 @dataclass(frozen=True)
@@ -319,13 +309,6 @@ def analyze_frame(prior, cameras, detections, box):
     return evidence_from_matches(prior, box, matches)
 
 
-def analyze_oracle_frame(prior, cameras, detections, box, labels):
-    """Simulation-only counterpart with ground-truth correspondence IDs, no fault labels."""
-    matches = tuple(view_match(camera, measured, *oracle_pairs(ids))
-                    for camera, measured, ids in zip(cameras, detections, labels, strict=True))
-    return evidence_from_matches(prior, box, matches)
-
-
 def normalized_rotation(rotation):
     u, _, vt = np.linalg.svd(rotation)
     u[:, -1] *= np.linalg.det(u @ vt)
@@ -379,18 +362,3 @@ def choose_result(evidence, method="reliable"):
     if not joint.valid or np.count_nonzero(final_support) < 3:
         return make_estimate(evidence.prior, False, final_support)
     return make_estimate(joint.pose, True, final_support)
-
-
-def make_tokens(evidence):
-    """One fixed finite feature vector per camera. No labels or ground truth."""
-    rows = []
-    for camera, (fit, match) in enumerate(zip(evidence.local, evidence.matches, strict=True)):
-        rows.append([
-            fit.valid, min(fit.rms, 50), match.corners, match.edges, np.log1p(min(fit.condition, 5000)),
-            min(evidence.all_residuals[camera], 50), evidence.all_support[camera],
-            min(evidence.residuals[camera, camera], 50), evidence.support[camera, camera],
-            *np.minimum(evidence.residuals[:, camera], 50), *evidence.support[:, camera],
-            *np.minimum(evidence.residuals[camera], 50), *evidence.support[camera],
-            evidence.hypotheses[camera].valid, *fit.pose.translation, *fit.pose.rotation.ravel(),
-        ])
-    return np.asarray(rows, dtype=np.float32)
