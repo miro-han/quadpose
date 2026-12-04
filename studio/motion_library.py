@@ -255,6 +255,7 @@ class MotionLibrary:
                         segment = camera1_rotation_vector(reference, matrix).tolist()
                     segment_id = 0
             mask = number(row, 'used_camera_mask')
+            partial_mask = number(row, 'partial_camera_mask')
             source = {1:'primary', 2:'assist', 3:'position_only'}.get(number(row, 'pose_source'))
             rows.append(dict(t=t, frame1=number(row, 'camera1_frame'),
                              take_delta=displacement[index].tolist() if np.isfinite(displacement[index]).all() else None,
@@ -266,6 +267,8 @@ class MotionLibrary:
                              frame3=number(row, 'camera3_frame'), center=vector(row, 'center'),
                              heading=number(row, 'table_yaw_deg'),
                              used_slots=None if mask is None else [s for s in slots if int(mask) & (1 << (s-1))],
+                             partial_slots=[s for s in slots if partial_mask and int(partial_mask) & (1 << (s-1))],
+                             partial_samples=number(row, 'partial_samples'),
                              rotation=readout.update(rotation) if None not in rotation else None,
                              measured_rpy=rotation if rotation_frame_slot == 1 and None not in rotation else None,
                              segment=segment, segment_id=segment_id, source=source,

@@ -10,7 +10,7 @@ from rig.frame_detector import FrameDetector, SCALE, protrudes_into_background
 from rig.frame_flow import CornerTracks, MAX_UNVERIFIED_FLOW_NS, tracking_gray
 from rig.box_motion import TrackingGap
 from rig.rotation_angles import camera1_motion_rpy
-from rig.partial_observation import fuse_partial_third_view
+from rig.partial_observation import PartialFusionConfig, fuse_partial_third_view, seed_partial_face_tracks
 from rig.silhouette_pose import fit_edges, observed_edges, shift_pose
 from rig.surface_pose import surface_fit
 
@@ -43,7 +43,10 @@ class FrameMotion:
         self.camera_pool = camera_pool
         self.camera_flow = camera_flow
         self.hardware_aware = hardware_aware
-        self.partial_fusion = partial_fusion
+        self.partial_fusion = (PartialFusionConfig(mode=partial_fusion)
+                               if isinstance(partial_fusion, str) else partial_fusion)
+        self.partial_tracks = {}
+        self.output_pose = None
         self.last_partial_diagnostics = None
         self.detector = FrameDetector(rig)
         self.pairs = {ids: FrameDetector(rig, ids) for ids in combinations(range(3), 2)} if 'third' in rig else {}
@@ -65,6 +68,7 @@ class FrameMotion:
 
     def reset_rotation(self):
         self.anchors.clear()
+        self.partial_tracks.clear()
         for flow in (self.camera_flow or {}).values():
             flow.reset()
         self.rotation_origin = None
@@ -627,6 +631,7 @@ class FrameMotion:
     def measure(self, frames, stamp, *, history=None):
         if len(frames) != len(self.detector.cameras):
             raise ValueError('보정 순서에 맞는 카메라 슬롯이 필요합니다.')
+        self.last_partial_diagnostics = None
         prepared = self.prepare_views(frames, stamp, history)
         stamps = {i:stamp[i+1] if isinstance(stamp, dict) else stamp for i in prepared}
         if (self.hardware_aware and stamps and self.last_pose_stamp is not None
@@ -634,17 +639,6 @@ class FrameMotion:
             self.lin_vel[:] = 0.
             self.ang_vel[:] = 0.
         ids, (pose, overlays, selected_images, self.source) = self.detect_views(frames, prepared, stamps)
-        self.last_partial_diagnostics = None
-        if self.partial_fusion and len(ids) == 2 and len(self.detector.cameras) == 3:
-            pair_det = self.pairs.get(ids)
-            if pair_det is not None:
-                pose, diag = fuse_partial_third_view(
-                    self.detector, pair_det, ids, pose, prepared, stamps,
-                    frames_bgr=frames, mode=self.partial_fusion,
-                    lin_vel=self.lin_vel if self.hardware_aware else None,
-                    ang_vel=self.ang_vel if self.hardware_aware else None,
-                )
-                self.last_partial_diagnostics = diag
         self.used_slots = tuple(i+1 for i in ids)
         if self.source == 'silhouette':
             self.last_outline_stamp = max(stamps[i] for i in ids)
@@ -691,6 +685,7 @@ class FrameMotion:
                 verified = aligned is not None
                 self.needs_rotation_reference = not any(
                     0 <= max(stamps.values()) - t.measured <= MAX_UNVERIFIED_FLOW_NS for t in self.anchors.values())
+        lin_vel, ang_vel = self.lin_vel.copy(), self.ang_vel.copy()
         prev_pose, prev_stamp = self.last, self.last_pose_stamp
         self.last = pose if aligned is None else aligned
         if stamp is not None:
@@ -724,4 +719,32 @@ class FrameMotion:
                     self.appearance.append((aligned.rotation, self.surface_features(aligned, images)))
                 self.seed_views(aligned, ids, prepared, stamps)
             angles = self.last_angles = camera1_motion_rpy(self.rotation_origin.rotation, aligned.rotation, self.last_angles)
-        return overlays, (pose.translation-self.origin.translation)*1000, angles
+        self.output_pose = self.last
+        if (self.partial_fusion is not None and self.partial_fusion.mode != "none"
+                and len(ids) == 2 and ids in self.pairs):
+            corrected, diag = fuse_partial_third_view(
+                self.detector, self.pairs[ids], ids, pose, prepared, stamps, frames_bgr=frames,
+                mode=self.partial_fusion, lin_vel=lin_vel if self.hardware_aware else None,
+                ang_vel=ang_vel if self.hardware_aware else None,
+            )
+            self.last_partial_diagnostics = diag
+            if diag.applied:
+                correction = corrected.rotation @ pose.rotation.T
+                self.output_pose = Pose(correction @ self.last.rotation, corrected.translation)
+                if aligned is not None:
+                    angles = camera1_motion_rpy(self.rotation_origin.rotation, self.output_pose.rotation, angles)
+                if aligned is not None and verified:
+                    i = diag.third_cam_idx
+                    p_i = shift_pose(aligned, diag.dt_ms / 1000., lin_vel, ang_vel) if self.hardware_aware else aligned
+                    track = self.partial_tracks.get(i)
+                    if track is not None:
+                        track = track.advance_through(prepared[i][1], stamps[i], (history or {}).get(i+1, ()))
+                    if track is None:
+                        track = seed_partial_face_tracks(self, p_i, i, prepared[i][1], stamps[i], bgr_full=frames[i])
+                    # Keep unverified tracks on their own clock, separate from full-view anchors.
+                    if track is not None:
+                        self.partial_tracks[i] = track
+                        diag.klt_tracks = len(track.points)
+                    else:
+                        self.partial_tracks.pop(i, None)
+        return overlays, (self.output_pose.translation-self.origin.translation)*1000, angles

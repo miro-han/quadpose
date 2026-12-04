@@ -1,4 +1,5 @@
 """Locate a solid, dark cuboid by its outlines and verify it in every camera."""
+from dataclasses import dataclass
 from itertools import combinations, product
 
 import cv2
@@ -203,7 +204,30 @@ def fit_outline_seeds(detector, seeds, references):
     return [Pose(r, t) for r, t in zip(rotations, centers)]
 
 
-def observed_edges(detector, pose, i, gradient, scale, *, subpixel=True):
+@dataclass(frozen=True)
+class EdgeMatches:
+    ids: np.ndarray
+    points: np.ndarray
+    normals: np.ndarray
+    targets: np.ndarray
+
+    def residuals(self, detector, pose, i):
+        cam = detector.cameras[i]
+        xyz = (self.points @ pose.rotation.T + pose.translation - cam.center) @ cam.rotation.T
+        uv = cv2.projectPoints(xyz, np.zeros(3), np.zeros(3), cam.intrinsic, detector.geometry.dist[i])[0]
+        return self.targets - np.sum(uv.reshape(-1, 2) * self.normals, axis=1)
+
+
+def save_edge_matches(matches, ids, points, normals, pixels, residual, keep):
+    if matches is not None and keep.any():
+        keys = np.column_stack(np.nonzero(keep))
+        keys[:, 0] = ids[keys[:, 0]]
+        normals = np.broadcast_to(normals[:, None], pixels.shape)[keep]
+        targets = np.sum(pixels[keep] * normals, axis=1) + residual[keep]
+        matches.append(EdgeMatches(keys, points[keep], normals, targets))
+
+
+def observed_edges(detector, pose, i, gradient, scale, *, subpixel=True, matches=None):
     cam = detector.cameras[i]
     gx, gy, canny = gradient
     ids = visible(detector.geometry.box, pose, cam)[2]
@@ -214,7 +238,8 @@ def observed_edges(detector, pose, i, gradient, scale, *, subpixel=True):
     normals = direction[:,[1,0]] * [-1,1]
     normals /= np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1)
     ends = detector.vertices[EDGES[ids]]
-    offsets = ((1-EDGE_FRACTIONS)*ends[:,0,None] + EDGE_FRACTIONS*ends[:,1,None]) @ pose.rotation.T
+    points = (1-EDGE_FRACTIONS)*ends[:,0,None] + EDGE_FRACTIONS*ends[:,1,None]
+    offsets = points @ pose.rotation.T
     xyz = (offsets + pose.translation - cam.center) @ cam.rotation.T
     uv, jac = cv2.projectPoints(xyz.reshape(-1,3), np.zeros(3), np.zeros(3), cam.intrinsic,
                                 detector.geometry.dist[i])
@@ -257,6 +282,7 @@ def observed_edges(detector, pose, i, gradient, scale, *, subpixel=True):
     matched &= supported[:,None]
     jacobian = image_jacobian(jac[:,3:6].reshape(*offsets.shape[:2],2,3)[matched], cam,
                               np.broadcast_to(normals[:,None], uv.shape)[matched], offsets[matched])
+    save_edge_matches(matches, ids, points, normals, (uv+.5)/scale-.5, residual, matched)
     error = residual[matched]
     verified = (supported.sum() >= max(4, len(ids)/2) and len(np.unique(EDGE_AXES[ids[supported]])) >= 2
                 and np.median(abs(error)) <= 3.5)

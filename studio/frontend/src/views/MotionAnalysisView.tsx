@@ -8,7 +8,7 @@ import { noCameras, noSlots, PoseScene, recentSceneSample, recordedOrientation, 
 
 type Take = { id: string; name: string; variant: string; created_at: string; duration: number; can_compute_variants?: boolean };
 type VariantStatus = { status: "idle" | "running" | "ready" | "error"; message?: string };
-type Sample = ChartPoint & { frame1: number | null; frame2: number | null; frame3?: number | null; center: XYZ | null; used_slots?: number[] | null;
+type Sample = ChartPoint & { frame1: number | null; frame2: number | null; frame3?: number | null; center: XYZ | null; used_slots?: number[] | null; partial_slots?: number[]; partial_samples?: number | null;
   optical_q?: Quaternion | null; measured_rpy?: XYZ | null; source?: "primary" | "assist" | "position_only" | null; output_age_ms?: number | null };
 type Replay = { phase: "ready" | "missing" | "building" | "error" | "unavailable"; message?: string };
 type Data = { rows: Sample[]; cameras: boolean[]; camera_times?: (number[] | null)[]; rotation_frame_slot?: number | null;
@@ -19,13 +19,15 @@ const errorText = (err: unknown) => err instanceof Error ? err.message : String(
 const replayFps = 24;
 const readoutHz = 5;
 const defaultViewerWidth = 49;
-const computableVariants = ["online_stock", "online_hw", "offline_mocap", "cad", "vision"] as const;
+const computableVariants = ["online_stock", "online_hw", "partial_proximity", "partial_geometric", "partial_photometric", "offline_mocap", "cad", "vision"] as const;
 const variantLabels: Record<string, string> = {
   "": "기본 기록 (촬영 원본)",
   online_stock: "직육면체 온라인 (기존)",
   online_hw: "직육면체 온라인 (하드웨어 인지)",
   offline_mocap: "오프라인 SE(3) 궤적 복원",
-  partial_fusion: "부분 관측 픽셀 융합",
+  partial_proximity: "Partial Fusion — Proximity",
+  partial_geometric: "Partial Fusion — Geometric",
+  partial_photometric: "Partial Fusion — Photometric",
   cad: "계단형 STEP 모델 (CAD)",
   vision: "영상 자동 복원 (Vision)",
   specimen: "수동 모델 실험",
@@ -389,6 +391,9 @@ function MeasurementPlayer({ take, data, viewerWidth, onResize }: {
               {hasSource && <div className="sample-stamp"><span>측정 방식</span><b>{metadata?.source ? { primary: "기본 추정", assist: "보조 융합", position_only: "위치만" }[metadata.source] : "—"}
                 {metadata?.output_age_ms != null && ` · 출력까지 ${metadata.output_age_ms.toFixed(0)} ms`}</b></div>}
               {hasSlots && <div className="sample-stamp"><span>측정 카메라</span><b>{metadata?.used_slots?.length ? "CAM "+metadata.used_slots.map(s => String(s).padStart(2,"0")).join(" · ") : "—"}</b></div>}
+              {!!metadata?.partial_slots?.length && <div className="sample-stamp"><span>부분 관측 보정</span>
+                <b>CAM {metadata.partial_slots.map(s => String(s).padStart(2,"0")).join(" · ")} · {metadata.partial_samples}</b>
+              </div>}
               <div className="sample-stamp"><span>카메라별 프레임</span><b>{readoutFrames.map(f => f ?? "—").join(" / ")}</b></div>
               <div className="sample-stamp angle-reading"><span>상대 쿼터니언 · w/x/y/z<HeldLabel held={!!attitude && attitude !== readoutRow}/></span><b>{attitude?.quaternion?.map(v => v.toFixed(3)).join(" / ") ?? "—"}</b></div>
               {details && mode === "replay" && <div className="source-inspect"><h3>같은 시점의 원본</h3>{rawFrames}</div>}
@@ -557,7 +562,7 @@ export function MotionAnalysisView({ initialFolder, onCapture }: { initialFolder
         <select aria-label="촬영 세션" disabled={!sessions.length} value={take?.name ?? ""}
           onChange={e => {
             const group = sessions.find(s => s.name === e.target.value);
-            if (!group) return;
+            if (!group || group.name === take?.name) return;
             const preferred = group.variants.find(v => v.variant === "") ?? group.variants[0];
             setPendingVariant(null);
             setVariantStatus({ status: "idle" });

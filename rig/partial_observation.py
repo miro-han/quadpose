@@ -19,9 +19,11 @@ from dataclasses import dataclass
 import cv2
 import numpy as np
 
-from pose.fusion import EDGES, EDGE_AXES, SIGNS, Pose, project
+from pose.fusion import EDGES, EDGE_AXES, SIGNS, Pose
 from rig.frame_detector import SCALE, protrudes_into_background
-from rig.silhouette_pose import EDGE_FRACTIONS, NORMAL_OFFSETS, image_jacobian, pose_step, shift_pose
+from rig.silhouette_pose import (
+    EDGE_FRACTIONS, NORMAL_OFFSETS, image_jacobian, observed_edges, pose_step, save_edge_matches, shift_pose,
+)
 
 
 @dataclass(frozen=True)
@@ -67,6 +69,13 @@ class PartialObservationDiagnostics:
     median_abs_res_3rd_after_px: float
     rms_2cam_before_px: float
     rms_2cam_after_px: float
+    reason: str = ""
+    weak_direction: tuple[float, ...] = ()
+    marginal_eigenvalues_before: tuple[float, ...] = ()
+    marginal_eigenvalues_after: tuple[float, ...] = ()
+    hessian_condition: float = np.nan
+    retained_samples: int = 0
+    klt_tracks: int = 0
 
 
 def _huber_weights(residual: np.ndarray, delta: float = 2.5) -> np.ndarray:
@@ -74,10 +83,11 @@ def _huber_weights(residual: np.ndarray, delta: float = 2.5) -> np.ndarray:
     return np.minimum(1.0, delta / abs_r)
 
 
-def _edge_visibility_and_silhouette(box, pose: Pose, camera) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+def _edge_visibility_and_silhouette(box, pose: Pose, camera, uv) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Return (visible_edge_ids, is_silhouette_edge, uv_vertices) in full-res pixels."""
     vertices = box.vertices
-    uv, depth = project(vertices, pose, camera)
+    xyz = (vertices @ pose.rotation.T + pose.translation - camera.center) @ camera.rotation.T
+    depth = xyz[:, 2]
     inside = depth > 0
     if camera.image_size is not None:
         inside &= np.all((uv >= 0) & (uv < camera.image_size), axis=1)
@@ -103,6 +113,7 @@ def extract_partial_third_view(
     gray_full: np.ndarray | None = None,
     bgr_full: np.ndarray | None = None,
     config: PartialFusionConfig = PartialFusionConfig(),
+    matches: list | None = None,
 ) -> tuple[np.ndarray, np.ndarray, int, int, int]:
     """Extract partial subpixel edge residuals and Jacobians from excluded camera ``cam_idx``.
 
@@ -110,11 +121,12 @@ def extract_partial_third_view(
     """
     cam = full_detector.cameras[cam_idx]
     gx, gy, canny = gradient
-    vis_ids, is_sil, uv_verts = _edge_visibility_and_silhouette(full_detector.geometry.box, pose_k, cam)
+    uv_verts = full_detector.geometry.pixels(pose_k, cam_idx)
+    vis_ids, is_sil, _ = _edge_visibility_and_silhouette(full_detector.geometry.box, pose_k, cam, uv_verts)
     if not vis_ids.size:
         return np.empty(0), np.empty((0, 6)), 0, 0, 0
 
-    segments_full = full_detector.geometry.pixels(pose_k, cam_idx)[EDGES[vis_ids]]
+    segments_full = uv_verts[EDGES[vis_ids]]
     center_2d = uv_verts.mean(axis=0)
     direction = segments_full[:, 1] - segments_full[:, 0]
     normals = direction[:, [1, 0]] * np.array([-1.0, 1.0])
@@ -126,7 +138,8 @@ def extract_partial_third_view(
 
     ends = full_detector.vertices[EDGES[vis_ids]]
     fracs_1d = EDGE_FRACTIONS.ravel()  # length 11 in [0.12, 0.88]
-    offsets = ((1.0 - EDGE_FRACTIONS) * ends[:, 0, None] + EDGE_FRACTIONS * ends[:, 1, None]) @ pose_k.rotation.T
+    points = (1.0 - EDGE_FRACTIONS) * ends[:, 0, None] + EDGE_FRACTIONS * ends[:, 1, None]
+    offsets = points @ pose_k.rotation.T
     xyz = (offsets + pose_k.translation - cam.center) @ cam.rotation.T
     uv_raw, jac_raw = cv2.projectPoints(
         xyz.reshape(-1, 3), np.zeros(3), np.zeros(3), cam.intrinsic, full_detector.geometry.dist[cam_idx]
@@ -165,6 +178,9 @@ def extract_partial_third_view(
 
     matched_prox = hits.any(axis=2) & (np.abs(residual_px) <= config.max_residual_px)
     raw_prox_count = int(matched_prox.sum())
+
+    if config.mode == "photometric" and gray_full is None:
+        return np.empty(0), np.empty((0, 6)), int(len(vis_ids)), 0, raw_prox_count
 
     if config.mode == "proximity":
         keep = matched_prox
@@ -228,7 +244,6 @@ def extract_partial_third_view(
             r_c = residual_px[e_idx, cand]
             # RANSAC-like 2-point / Theil-Sen line fit on 5..11 1D samples
             best_inliers = None
-            best_line = None
             for p_a in range(len(cand) - 1):
                 for p_b in range(p_a + 1, len(cand)):
                     df = f_c[p_b] - f_c[p_a]
@@ -242,7 +257,6 @@ def extract_partial_third_view(
                     inl = np.abs(r_c - pred) <= config.collinear_mad_px
                     if best_inliers is None or int(inl.sum()) > int(best_inliers.sum()):
                         best_inliers = inl
-                        best_line = (intercept, slope)
             if best_inliers is None or int(best_inliers.sum()) < config.min_edge_inliers:
                 continue
             # Refit least-squares on the consensus set and verify tight scatter
@@ -272,8 +286,36 @@ def extract_partial_third_view(
         np.broadcast_to(normals[:, None, :], uv_full.shape)[keep],
         offsets[keep],
     )
+    save_edge_matches(matches, vis_ids, points, normals, uv_full, residual_px, keep)
     res_kept = residual_px[keep]
     return res_kept, jac_kept, int(len(vis_ids)), accepted_edges, raw_prox_count
+
+
+def _reference_jacobian(jac, dt, ang_vel):
+    if not dt or ang_vel is None:
+        return jac
+    result = jac.copy()
+    result[:, :3] = jac[:, :3] @ cv2.Rodrigues(ang_vel * dt)[0]
+    return result
+
+
+def marginal_translation(weighted_jac):
+    """Schur complement via projection off the rotation columns (SVD pseudoinverse)."""
+    angular, translation = weighted_jac[:, :3], weighted_jac[:, 3:]
+    remaining = translation - angular @ np.linalg.lstsq(angular, translation, rcond=None)[0]
+    return remaining.T @ remaining
+
+
+def _huber_cost(residual, delta=2.5):
+    magnitude = np.abs(residual)
+    quadratic = np.minimum(magnitude, delta)
+    return float(np.sum(.5 * quadratic**2 + delta * (magnitude - quadratic)))
+
+
+def _trust_step(step, config):
+    factor = min(1., config.trust_trans_m / max(np.linalg.norm(step[3:]), 1e-12),
+                 np.deg2rad(config.trust_rot_deg) / max(np.linalg.norm(step[:3]), 1e-12))
+    return step * factor, bool(factor < 1.)
 
 
 def refine_with_partial_third_view(
@@ -289,228 +331,160 @@ def refine_with_partial_third_view(
     ang_vel: np.ndarray | None = None,
     config: PartialFusionConfig = PartialFusionConfig(),
 ) -> tuple[Pose, list, PartialObservationDiagnostics]:
-    """Fuse partial edge observations from the excluded 3rd view with a verified 2-camera pose.
+    """Attempt one bounded joint update using fixed physical edge samples."""
+    if config.mode not in ("none", "proximity", "geometric", "photometric"):
+        raise ValueError(f"Unknown partial fusion mode: {config.mode}")
+    diag = PartialObservationDiagnostics(
+        False, config.mode, -1, 0., 0, 0, 0, 0, 0., 0., False, 0., np.nan, np.nan,
+        np.nan, np.nan, np.nan, np.nan,
+    )
+    overlays = []
 
-    Preserves the verified 2-camera constraints directly in the joint Gauss-Newton normal
-    equations while incorporating gated partial residuals from the failed 3rd camera.
-    """
-    from rig.silhouette_pose import observed_edges
+    def fallback(reason):
+        diag.reason = reason
+        return pose_2cam, overlays, diag
 
-    all_slots = tuple(range(len(full_detector.cameras)))
-    excluded = [k for k in all_slots if k not in pair_ids]
+    if config.mode == "none":
+        return fallback("disabled")
+    excluded = set(range(len(full_detector.cameras))) - set(pair_ids)
+    if len(excluded) != 1 or len(pair_ids) != 2:
+        return fallback("requires_pair_and_third")
+    k = diag.third_cam_idx = excluded.pop()
+    slots = (*pair_ids, k)
+    if any(i not in prepared or (stamps is not None and i not in stamps) for i in slots):
+        return fallback("missing_view")
     ref_stamp = min(stamps[i] for i in pair_ids) if stamps is not None else 0
-    sub_dt_2 = [(stamps[i] - ref_stamp) * 1e-9 if stamps is not None else 0.0 for i in pair_ids]
+    times = {i: (stamps[i] - ref_stamp) * 1e-9 if stamps is not None else 0. for i in slots}
+    diag.dt_ms = times[k] * 1000.
+    if abs(times[k]) > config.max_skew_s:
+        return fallback("skew")
+    inputs = (pose_2cam.rotation, pose_2cam.translation, lin_vel, ang_vel)
+    if any(a is not None and not np.isfinite(a).all() for a in inputs):
+        return fallback("nonfinite")
 
-    def eval_pair(p_ref: Pose):
-        errs, jacs, ovs, oks = [], [], [], []
-        for local_j, (slot_i, dt_i) in enumerate(zip(pair_ids, sub_dt_2)):
-            gray_small = prepared[slot_i][1]
-            grad_i = (
-                cv2.Sobel(gray_small, cv2.CV_32F, 1, 0),
-                cv2.Sobel(gray_small, cv2.CV_32F, 0, 1),
-                prepared[slot_i][2],
-            )
-            p_i = shift_pose(p_ref, dt_i, lin_vel, ang_vel)
-            err, jac, ov, ok = observed_edges(pair_detector, p_i, local_j, grad_i, SCALE, subpixel=True)
-            if dt_i and ang_vel is not None and len(jac):
-                jac = jac.copy()
-                jac[:, :3] = jac[:, :3] @ cv2.Rodrigues(ang_vel * dt_i)[0]
-            errs.append(err)
-            jacs.append(jac)
-            ovs.append(ov)
-            oks.append(ok)
-        return errs, jacs, ovs, oks
+    def shifted(pose, slot):
+        return shift_pose(pose, times[slot], lin_vel, ang_vel)
 
-    errs_0, jacs_0, ovs_0, oks_0 = eval_pair(pose_2cam)
-    r2_0 = np.concatenate(errs_0) if errs_0 else np.empty(0)
-    rms_2_before = float(np.sqrt(np.mean(r2_0 ** 2))) if len(r2_0) else np.nan
+    gradients = {}
+    for i in slots:
+        _, small, canny, _ = prepared[i]
+        gradients[i] = cv2.Sobel(small, cv2.CV_32F, 1, 0), cv2.Sobel(small, cv2.CV_32F, 0, 1), canny
 
-    empty_diag = lambda k_idx=-1, dt_ms=0.0, vis_e=0, acc_e=0, acc_s=0, raw_s=0: PartialObservationDiagnostics(
-        applied=False, mode=config.mode, third_cam_idx=k_idx, dt_ms=dt_ms,
-        visible_edges=vis_e, accepted_edges=acc_e, accepted_samples=acc_s,
-        raw_proximity_samples=raw_s, step_trans_mm=0.0, step_rot_deg=0.0,
-        trust_clipped=False, effective_weight=0.0, cond_2cam_trans=np.nan,
-        depth_info_gain_ratio=1.0, median_abs_res_3rd_before_px=np.nan,
-        median_abs_res_3rd_after_px=np.nan, rms_2cam_before_px=rms_2_before,
-        rms_2cam_after_px=rms_2_before,
-    )
+    def pair_observations(pose, matches):
+        return [observed_edges(pair_detector, shifted(pose, i), j, gradients[i], SCALE, matches=matches)
+                for j, i in enumerate(pair_ids)]
 
-    if config.mode == "none" or not excluded or not all(oks_0) or len(r2_0) < 12:
-        return pose_2cam, ovs_0, empty_diag()
+    bgr = frames_bgr[k] if frames_bgr is not None and k < len(frames_bgr) else None
 
-    k = excluded[0]
-    if k not in prepared:
-        return pose_2cam, ovs_0, empty_diag(k_idx=k)
-
-    dt_k = (stamps[k] - ref_stamp) * 1e-9 if (stamps is not None and k in stamps) else 0.0
-    if abs(dt_k) > config.max_skew_s:
-        return pose_2cam, ovs_0, empty_diag(k_idx=k, dt_ms=dt_k * 1000.0)
-
-    gray_k_full, small_k, canny_k, _ = prepared[k]
-    grad_k = (
-        cv2.Sobel(small_k, cv2.CV_32F, 1, 0),
-        cv2.Sobel(small_k, cv2.CV_32F, 0, 1),
-        canny_k,
-    )
-    bgr_k = frames_bgr[k] if (frames_bgr is not None and k < len(frames_bgr)) else None
-    p_k0 = shift_pose(pose_2cam, dt_k, lin_vel, ang_vel)
-
-    r3_0, j3_0, vis_e, acc_e, raw_s = extract_partial_third_view(
-        full_detector, p_k0, k, grad_k, SCALE, gray_full=gray_k_full, bgr_full=bgr_k, config=config
-    )
-    min_total_samples = 3 if config.mode == "proximity" else config.min_edge_inliers
-    if len(r3_0) < min_total_samples:
-        return pose_2cam, ovs_0, empty_diag(k_idx=k, dt_ms=dt_k * 1000.0, vis_e=vis_e, acc_e=acc_e,
-                                            acc_s=len(r3_0), raw_s=raw_s)
-
-    j2_0 = np.concatenate(jacs_0)
-    w2_0 = _huber_weights(r2_0)
-    h2 = (j2_0 * w2_0[:, None]).T @ j2_0
-
-    if dt_k and ang_vel is not None and len(j3_0):
-        j3_use = j3_0.copy()
-        j3_use[:, :3] = j3_use[:, :3] @ cv2.Rodrigues(ang_vel * dt_k)[0]
-    else:
-        j3_use = j3_0
-
-    # Conditioning & depth-direction information diagnostics on translational block
-    h2_tt = h2[3:, 3:]
-    eigvals_2, eigvecs_2 = np.linalg.eigh(h2_tt)
-    eigvals_2 = np.maximum(eigvals_2, 1e-9)
-    cond_2_trans = float(np.sqrt(eigvals_2[-1] / eigvals_2[0]))
-    weak_dir = eigvecs_2[:, 0]  # Weakest 3D translational eigenvector (typically epipolar depth)
-
-    # Compute effective weight w_eff
-    if config.mode == "proximity":
-        w_eff = 1.0
-    else:
-        w_eff = float(config.weight_3rd)
-        if config.adaptive_weight:
-            sigma2_est = max(0.55, float(np.median(np.abs(r2_0))) * 1.4826)
-            mad3 = float(np.median(np.abs(r3_0 - np.median(r3_0)))) * 1.4826
-            med3 = float(np.median(np.abs(r3_0)))
-            # Down-weight when 3rd-view scatter or calibration bias floor exceeds 2-cam precision
-            sigma3_eff = np.sqrt(mad3 ** 2 + (0.5 * config.cal_sigma_px) ** 2 + (0.35 * med3) ** 2)
-            w_eff *= float(np.clip((sigma2_est / max(sigma3_eff, 1e-4)) ** 2, 0.08, 1.0))
-
-    w3_0 = _huber_weights(r3_0)
-    h3 = (j3_use * w3_0[:, None]).T @ j3_use
-    weak_info_before = float(weak_dir @ h2_tt @ weak_dir)
-    weak_info_after = float(weak_dir @ (h2_tt + w_eff * h3[3:, 3:]) @ weak_dir)
-    depth_gain = weak_info_after / max(weak_info_before, 1e-9)
-
-    med_3_before = float(np.median(np.abs(r3_0)))
-
-    # Perform up to 2 damped Gauss-Newton steps anchored on the live 2-camera edges
-    pose_cur = pose_2cam
-    for it in range(2):
-        if it == 0:
-            errs_c, jacs_c, r3_c, j3_c = errs_0, jacs_0, r3_0, j3_use
-        else:
-            errs_c, jacs_c, _, oks_c = eval_pair(pose_cur)
-            if not all(oks_c):
-                break
-            p_kc = shift_pose(pose_cur, dt_k, lin_vel, ang_vel)
-            r3_c, j3_raw, _, _, _ = extract_partial_third_view(
-                full_detector, p_kc, k, grad_k, SCALE, gray_full=gray_k_full, bgr_full=bgr_k, config=config
-            )
-            if len(r3_c) < min_total_samples:
-                break
-            if dt_k and ang_vel is not None:
-                j3_c = j3_raw.copy()
-                j3_c[:, :3] = j3_c[:, :3] @ cv2.Rodrigues(ang_vel * dt_k)[0]
-            else:
-                j3_c = j3_raw
-
-        r2_c = np.concatenate(errs_c)
-        j2_c = np.concatenate(jacs_c)
-        w2_c = _huber_weights(r2_c)
-        w3_c = _huber_weights(r3_c)
-
-        h2_c = (j2_c * w2_c[:, None]).T @ j2_c
-        g2_c = j2_c.T @ (w2_c * r2_c)
-        h3_c = (j3_c * w3_c[:, None]).T @ j3_c
-        g3_c = j3_c.T @ (w3_c * r3_c)
-
-        if config.weak_subspace_only:
-            # Restrict translational 3rd-view contribution strictly to the weakest 2-cam direction
-            proj = np.eye(6)
-            proj[3:, 3:] = np.outer(weak_dir, weak_dir)
-            h3_c = proj.T @ h3_c @ proj
-            g3_c = proj.T @ g3_c
-
-        damp = np.diag([
-            config.damping_rot ** 2, config.damping_rot ** 2, config.damping_rot ** 2,
-            config.damping_trans ** 2, config.damping_trans ** 2, config.damping_trans ** 2,
-        ])
-        step = np.linalg.solve(h2_c + w_eff * h3_c + damp, g2_c + w_eff * g3_c)
-        pose_cur = pose_step(pose_cur, step)
-
-    # Enforce total trust-region bound relative to pose_2cam (Caveat #6)
-    d_trans = pose_cur.translation - pose_2cam.translation
-    d_rvec = cv2.Rodrigues(pose_cur.rotation @ pose_2cam.rotation.T)[0].ravel()
-    trans_norm = float(np.linalg.norm(d_trans))
-    rot_norm_rad = float(np.linalg.norm(d_rvec))
-    max_rot_rad = np.deg2rad(config.trust_rot_deg)
-
-    scale_t = min(1.0, config.trust_trans_m / max(trans_norm, 1e-12))
-    scale_r = min(1.0, max_rot_rad / max(rot_norm_rad, 1e-12))
-    clip_scale = min(scale_t, scale_r)
-    trust_clipped = clip_scale < 0.9999
-    if trust_clipped:
-        pose_cur = Pose(
-            cv2.Rodrigues(d_rvec * clip_scale)[0] @ pose_2cam.rotation,
-            pose_2cam.translation + d_trans * clip_scale,
+    def third_observations(pose, matches):
+        return extract_partial_third_view(
+            full_detector, shifted(pose, k), k, gradients[k], SCALE, gray_full=prepared[k][0],
+            bgr_full=bgr, config=config, matches=matches,
         )
 
-    # Re-verify that both primary cameras still pass strict silhouette/edge & background checks
-    errs_f, _, ovs_f, oks_f = eval_pair(pose_cur)
-    if not all(oks_f):
-        return pose_2cam, ovs_0, empty_diag(k_idx=k, dt_ms=dt_k * 1000.0, vis_e=vis_e, acc_e=acc_e,
-                                            acc_s=len(r3_0), raw_s=raw_s)
-    for slot_i, dt_i in zip(pair_ids, sub_dt_2):
-        p_i = shift_pose(pose_cur, dt_i, lin_vel, ang_vel)
-        if protrudes_into_background(prepared[slot_i][1], full_detector.geometry.pixels(p_i, slot_i)):
-            return pose_2cam, ovs_0, empty_diag(k_idx=k, dt_ms=dt_k * 1000.0, vis_e=vis_e, acc_e=acc_e,
-                                                acc_s=len(r3_0), raw_s=raw_s)
+    fixed_pair = []
+    initial = pair_observations(pose_2cam, fixed_pair)
+    overlays = [v[2] for v in initial]
+    if not all(v[3] for v in initial):
+        return fallback("initial_pair")
+    r2 = np.concatenate([v[0] for v in initial])
+    diag.rms_2cam_before_px = diag.rms_2cam_after_px = float(np.sqrt(np.mean(r2**2)))
+    j2 = np.concatenate([_reference_jacobian(v[1], times[i], ang_vel) for i, v in zip(pair_ids, initial)])
 
-    r2_f = np.concatenate(errs_f)
-    rms_2_after = float(np.sqrt(np.mean(r2_f ** 2))) if len(r2_f) else rms_2_before
-    # Reject if 2-camera RMS degrades excessively (> +0.45 px)
-    if rms_2_after > rms_2_before + 0.45:
-        return pose_2cam, ovs_0, empty_diag(k_idx=k, dt_ms=dt_k * 1000.0, vis_e=vis_e, acc_e=acc_e,
-                                            acc_s=len(r3_0), raw_s=raw_s)
-
-    p_kf = shift_pose(pose_cur, dt_k, lin_vel, ang_vel)
-    r3_f, _, _, _, _ = extract_partial_third_view(
-        full_detector, p_kf, k, grad_k, SCALE, gray_full=gray_k_full, bgr_full=bgr_k, config=config
+    fixed_third = []
+    r3, j3, diag.visible_edges, diag.accepted_edges, diag.raw_proximity_samples = third_observations(
+        pose_2cam, fixed_third,
     )
-    med_3_after = float(np.median(np.abs(r3_f))) if len(r3_f) else med_3_before
+    diag.accepted_samples = len(r3)
+    minimum = 3 if config.mode == "proximity" else config.min_edge_inliers
+    if len(r3) < minimum:
+        return fallback("insufficient_third")
+    j3 = _reference_jacobian(j3, times[k], ang_vel)
+    if any(not np.isfinite(a).all() for a in (r2, r3, j2, j3)):
+        return fallback("nonfinite")
 
-    final_trans_mm = float(np.linalg.norm(pose_cur.translation - pose_2cam.translation) * 1000.0)
-    final_rot_deg = float(np.rad2deg(np.linalg.norm(cv2.Rodrigues(pose_cur.rotation @ pose_2cam.rotation.T)[0])))
+    weight = 1. if config.mode == "proximity" else config.weight_3rd
+    if config.mode != "proximity" and config.adaptive_weight:
+        sigma2 = max(.55, float(np.median(np.abs(r2))) * 1.4826)
+        mad3 = float(np.median(np.abs(r3 - np.median(r3))) * 1.4826)
+        sigma3 = np.linalg.norm([mad3, .5 * config.cal_sigma_px, .35 * np.median(np.abs(r3))])
+        weight *= float(np.clip((sigma2 / max(sigma3, 1e-4))**2, .08, 1.))
+    diag.effective_weight = weight
+    diag.median_abs_res_3rd_before_px = float(np.median(np.abs(r3)))
+    w2 = np.sqrt(_huber_weights(r2))
+    w3 = np.sqrt(weight * _huber_weights(r3))
+    a2 = j2 * w2[:, None]
+    a3 = j3 * w3[:, None]
+    try:
+        # Normalize rotation by cuboid size before testing conditioning across m/rad.
+        units = np.array([1. / np.linalg.norm(full_detector.geometry.box.size_m)] * 3 + [1.] * 3)
+        if np.linalg.matrix_rank(a2 * units) < 6:
+            return fallback("degenerate_pair")
+        before = marginal_translation(a2)
+        eigenvalues, eigenvectors = np.linalg.eigh(before)
+        weak = eigenvectors[:, 0]
+        if eigenvalues[0] <= eigenvalues[-1] * 1e-12:
+            return fallback("degenerate_pair")
+        diag.weak_direction = tuple(weak)
+        diag.marginal_eigenvalues_before = tuple(eigenvalues)
+        diag.cond_2cam_trans = float(eigenvalues[-1] / eigenvalues[0])
+        if config.weak_subspace_only:
+            a3[:, 3:] = np.outer(a3[:, 3:] @ weak, weak)
+        design = np.vstack((a2, a3))
+        after = marginal_translation(design)
+        diag.marginal_eigenvalues_after = tuple(np.linalg.eigvalsh(after))
+        diag.depth_info_gain_ratio = float(weak @ after @ weak / eigenvalues[0])
+        diag.hessian_condition = float(np.linalg.cond(design * units)**2)
+        if not np.isfinite(diag.hessian_condition) or diag.hessian_condition > 1e12:
+            return fallback("ill_conditioned")
+        damping = np.diag([config.damping_rot] * 3 + [config.damping_trans] * 3)
+        step = np.linalg.lstsq(np.vstack((design, damping)) * units, np.r_[r2*w2, r3*w3, np.zeros(6)],
+                               rcond=None)[0] * units
+    except np.linalg.LinAlgError:
+        return fallback("linear_solve")
+    if not np.isfinite(step).all():
+        return fallback("nonfinite")
+    step, diag.trust_clipped = _trust_step(step, config)
 
-    diag = PartialObservationDiagnostics(
-        applied=True,
-        mode=config.mode,
-        third_cam_idx=k,
-        dt_ms=round(dt_k * 1000.0, 3),
-        visible_edges=vis_e,
-        accepted_edges=acc_e,
-        accepted_samples=int(len(r3_0)),
-        raw_proximity_samples=raw_s,
-        step_trans_mm=round(final_trans_mm, 4),
-        step_rot_deg=round(final_rot_deg, 4),
-        trust_clipped=trust_clipped,
-        effective_weight=round(w_eff, 4),
-        cond_2cam_trans=round(cond_2_trans, 3),
-        depth_info_gain_ratio=round(depth_gain, 4),
-        median_abs_res_3rd_before_px=round(med_3_before, 4),
-        median_abs_res_3rd_after_px=round(med_3_after, 4),
-        rms_2cam_before_px=round(rms_2_before, 4),
-        rms_2cam_after_px=round(rms_2_after, 4),
-    )
-    return pose_cur, ovs_f, diag
+    third_match = fixed_third[0]
+    initial_cost = _huber_cost(r2) + weight * _huber_cost(r3)
+    for fraction in (1., .5, .25):
+        trial_step = fraction * step
+        trial = pose_step(pose_2cam, trial_step)
+        fixed2 = [matches.residuals(pair_detector, shifted(trial, i), j)
+                  for j, (i, matches) in enumerate(zip(pair_ids, fixed_pair))]
+        fixed3 = third_match.residuals(full_detector, shifted(trial, k), k)
+        if not all(np.isfinite(a).all() for a in (*fixed2, fixed3)):
+            continue
+        cost3 = _huber_cost(fixed3)
+        cost = sum(map(_huber_cost, fixed2)) + weight * cost3
+        if cost >= initial_cost - 1e-8 or cost3 >= _huber_cost(r3) - 1e-8:
+            continue
+        if any(np.sqrt(np.mean(a**2)) > np.sqrt(np.mean(v[0]**2)) + .45 for a, v in zip(fixed2, initial)):
+            continue
+        verified_pair = pair_observations(trial, None)
+        if any(not v[3] or len(v[0]) < len(old[0])
+               or np.sqrt(np.mean(v[0]**2)) > np.sqrt(np.mean(old[0]**2)) + .45
+               or protrudes_into_background(prepared[i][1], full_detector.geometry.pixels(shifted(trial, i), i))
+               for i, v, old in zip(pair_ids, verified_pair, initial)):
+            return fallback("pair_revalidation")
+        new_matches = []
+        r3_new, _, _, _, _ = third_observations(trial, new_matches)
+        if new_matches:
+            # Both scans must support the same model samples with compatible observed pixels.
+            comparable = {tuple(key): r for key, r in zip(new_matches[0].ids, r3_new)}
+            diag.retained_samples = int(sum(abs(comparable.get(tuple(key), np.inf) - r) <= 1.5
+                                            for key, r in zip(third_match.ids, fixed3)))
+        if diag.retained_samples < max(minimum, (len(r3) + 1) // 2):
+            return fallback("third_revalidation")
+        diag.applied = True
+        diag.reason = "applied"
+        diag.step_trans_mm = float(np.linalg.norm(trial_step[3:]) * 1000.)
+        diag.step_rot_deg = float(np.rad2deg(np.linalg.norm(trial_step[:3])))
+        diag.median_abs_res_3rd_after_px = float(np.median(np.abs(fixed3)))
+        diag.rms_2cam_after_px = float(np.sqrt(np.mean(np.concatenate(fixed2)**2)))
+        return trial, [v[2] for v in verified_pair], diag
+    return fallback("fixed_objective")
 
 
 def fuse_partial_third_view(

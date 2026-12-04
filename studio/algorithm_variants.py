@@ -4,6 +4,9 @@ from __future__ import annotations
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
+from dataclasses import asdict
+import json
+from time import perf_counter
 from pathlib import Path
 import threading
 
@@ -24,8 +27,11 @@ from rig.take_coordinates import QUAT_FIELDS, camera_quaternion
 from tools.motion_results import FIELDS, save, timestamps
 
 
+PARTIAL_VARIANTS = {f"partial_{mode}": mode for mode in ("proximity", "geometric", "photometric")}
+
 ALGORITHMS = [
     {"variant": "online_hw", "label": "하드웨어 인지 온라인"},
+    *({"variant": key, "label": f"Partial Fusion — {mode.title()}"} for key, mode in PARTIAL_VARIANTS.items()),
     {"variant": "online_stock", "label": "기존 온라인 직육면체"},
     {"variant": "offline_mocap", "label": "오프라인 SE(3) 복원"},
     {"variant": "cad", "label": "계단형 STEP 모델"},
@@ -34,7 +40,8 @@ ALGORITHMS = [
 VARIANT_IDS = {item["variant"] for item in ALGORITHMS}
 VARIANT_LABELS = {item["variant"]: item["label"] for item in ALGORITHMS}
 
-OUTPUT_FIELDS = (*FIELDS, "camera3_frame", *QUAT_FIELDS, "used_camera_mask", "pose_source")
+BASE_OUTPUT_FIELDS = (*FIELDS, "camera3_frame", *QUAT_FIELDS, "used_camera_mask", "pose_source")
+OUTPUT_FIELDS = (*BASE_OUTPUT_FIELDS, "partial_camera_mask", "partial_samples", "compute_ms")
 
 
 class _ReplayCamera:
@@ -164,7 +171,7 @@ def _save_variant_outputs(
         raise RuntimeError("알고리즘 결과 CSV 저장에 실패했습니다.")
 
 
-def _generate_online(take: Path, out_folder: Path, *, hardware_aware: bool) -> None:
+def _generate_online(take: Path, out_folder: Path, *, hardware_aware: bool, partial_mode=None) -> None:
     cal = load_json(take / "calibration.json")
     sess = load_json(take / "session.json")
     rig = cal["rig"]
@@ -184,7 +191,8 @@ def _generate_online(take: Path, out_folder: Path, *, hardware_aware: bool) -> N
 
     flows = {s - 1: CameraFlow() for s in slots}
     pool = ThreadPoolExecutor(max_workers=3)
-    tracker = FrameMotion(rig, camera_pool=pool, camera_flow=flows, hardware_aware=hardware_aware)
+    tracker = FrameMotion(rig, camera_pool=pool, camera_flow=flows, hardware_aware=hardware_aware,
+                          partial_fusion=partial_mode)
     assist_engine = AsyncPose(rig, window_ms=115 if hardware_aware else 80)
     # Disable per-camera SIFT appearance recovery during offline stream replay, matching evaluate_hardware_aware.
     for cam_tracker in assist_engine.cameras.values():
@@ -199,6 +207,7 @@ def _generate_online(take: Path, out_folder: Path, *, hardware_aware: bool) -> N
     last_published_stamp = 0
 
     events: list[tuple[int, dict]] = []
+    partial_attempts = []
     caps = {s: cv2.VideoCapture(str(take / f"camera_{s}.avi")) for s in slots}
     try:
         for now_ns, slot, idx in arrivals:
@@ -221,6 +230,8 @@ def _generate_online(take: Path, out_folder: Path, *, hardware_aware: bool) -> N
                 continue
             consumed.update({i: v.data[2] for i, v in choices[0].items()})
             published = None
+            published_diag = None
+            cycle_started = perf_counter()
             for candidate in choices:
                 c_frames = [candidate[s].data[0] if s in candidate else None for s in slots]
                 c_stamps = {s: v.data[2] for s, v in candidate.items()}
@@ -235,6 +246,9 @@ def _generate_online(take: Path, out_folder: Path, *, hardware_aware: bool) -> N
                     used_views = {s: candidate[s] for s in tracker.used_slots}
                     stamp = int(used_views[min(used_views)].data[2])
                     last_primary_stamp = stamp
+                    diag = tracker.last_partial_diagnostics
+                    if diag is not None:
+                        partial_attempts.append(dict(time_s=(stamp-origin_ns)/1e9, **asdict(diag)))
                     if angles is not None:
                         assist_gate.observe(Result(stamp, tracker.last, tuple(sorted(used_views))), primary=True)
                     elif (
@@ -246,9 +260,13 @@ def _generate_online(take: Path, out_folder: Path, *, hardware_aware: bool) -> N
                         published = (int(aligned_f.stamp), aligned_f.pose, True, 2.0, tuple(aligned_f.slots), frame_map)
                         break
                     frame_map = {s: float(used_views[s].data[1]) for s in tracker.used_slots}
+                    if diag is not None and diag.applied:
+                        slot3 = diag.third_cam_idx + 1
+                        frame_map[slot3] = float(candidate[slot3].data[1])
+                        published_diag = diag
                     published = (
                         stamp,
-                        tracker.last,
+                        tracker.output_pose,
                         angles is not None,
                         1.0 if angles is not None else 3.0,
                         tuple(tracker.used_slots),
@@ -278,6 +296,8 @@ def _generate_online(take: Path, out_folder: Path, *, hardware_aware: bool) -> N
                         pose_source=pose_source,
                         used_slots=used_slots,
                         frame_map=frame_map,
+                        partial=published_diag,
+                        compute_ms=(perf_counter()-cycle_started)*1000.,
                     ),
                 ))
             else:
@@ -289,6 +309,7 @@ def _generate_online(take: Path, out_folder: Path, *, hardware_aware: bool) -> N
                         pose_source=np.nan,
                         used_slots=(),
                         frame_map={1: _nearest_frame(ts[1], now_ns)},
+                        compute_ms=(perf_counter()-cycle_started)*1000.,
                     ),
                 ))
     finally:
@@ -325,7 +346,19 @@ def _generate_online(take: Path, out_folder: Path, *, hardware_aware: bool) -> N
             used_slots=payload["used_slots"],
             pose_source=payload["pose_source"],
         )
+        diag = payload.get("partial")
+        row[OUTPUT_FIELDS.index("partial_camera_mask")] = 1 << diag.third_cam_idx if diag else 0
+        if diag is not None:
+            row[OUTPUT_FIELDS.index("partial_samples")] = diag.retained_samples
+        row[OUTPUT_FIELDS.index("compute_ms")] = payload["compute_ms"]
         rows.append(row)
+
+    if partial_mode is not None:
+        out_folder.mkdir(parents=True, exist_ok=True)
+        with (out_folder / "partial_observations.jsonl").open("w", encoding="utf-8") as dest:
+            for attempt in partial_attempts:
+                clean = {k: None if isinstance(v, float) and not np.isfinite(v) else v for k, v in attempt.items()}
+                dest.write(json.dumps(clean, allow_nan=False) + "\n")
 
     _save_variant_outputs(
         out_folder,
@@ -471,7 +504,7 @@ def _generate_vision_or_cad(take: Path, out_folder: Path, variant: str) -> None:
                 table_heading(tracker.origin.rotation, pose.rotation),
                 *(pose.translation * 1000),
             ]
-            rows[i, -6:] = [*camera_quaternion(pose.rotation), sum(1 << (s - 1) for s in tracker.used_slots), 1]
+            rows[i, OUTPUT_FIELDS.index(QUAT_FIELDS[0]):len(BASE_OUTPUT_FIELDS)] = [*camera_quaternion(pose.rotation), sum(1 << (s - 1) for s in tracker.used_slots), 1]
 
     if tracker is None or tracker.origin is None:
         raise ValueError("촬영 영상에서 유효한 물체 자세를 확인하지 못했습니다.")
@@ -496,8 +529,8 @@ def generate_variant(take: Path, out_folder: Path, variant: str) -> None:
     if not can_compute_variants(take):
         raise ValueError("3카메라 보정 및 녹화가 완료된 촬영에서만 알고리즘을 실행할 수 있습니다.")
 
-    if variant == "online_hw":
-        _generate_online(take, out_folder, hardware_aware=True)
+    if variant == "online_hw" or variant in PARTIAL_VARIANTS:
+        _generate_online(take, out_folder, hardware_aware=True, partial_mode=PARTIAL_VARIANTS.get(variant))
     elif variant == "online_stock":
         _generate_online(take, out_folder, hardware_aware=False)
     elif variant == "offline_mocap":

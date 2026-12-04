@@ -807,6 +807,24 @@ class MotionVariantTests(unittest.TestCase):
             time.sleep(0.05)
         self.assertEqual(st_hw['status'], 'ready', st_hw)
 
+        from studio.algorithm_variants import PARTIAL_VARIANTS
+        for mode in PARTIAL_VARIANTS:
+            status = api.dispatch('motion.variant_status', {'id': orig_id, 'variant': mode})
+            self.assertEqual(status['status'], 'idle')
+            started = api.dispatch('motion.generate_variant', {'id': orig_id, 'variant': mode})
+            self.assertEqual(started['status'], 'running')
+            deadline = time.monotonic() + 15.0
+            while time.monotonic() < deadline:
+                status = api.dispatch('motion.variant_status', {'id': orig_id, 'variant': mode})
+                if status['status'] in ('ready', 'error'):
+                    break
+                time.sleep(0.02)
+            self.assertEqual(status['status'], 'ready', status)
+            folder = api.motion.variants_root / take.name / mode
+            self.assertTrue((folder / 'partial_observations.jsonl').is_file())
+            rows = api.dispatch('motion.samples', {'id': status['id']})['rows']
+            self.assertTrue(any(row['quaternion'] is not None for row in rows))
+
         # recordings/ must never be mutated when generating variants.
         self.assertEqual(sorted(p.name for p in take.iterdir()), before_entries)
 
