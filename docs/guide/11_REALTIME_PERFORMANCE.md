@@ -16,7 +16,7 @@
 | CPU 합성 검출 192프레임 × 3 | 전체 공동 적합 p50/p95 6.53/10.46 ms, 전체 진단+재적합 35.04/52.68 ms | 이미 검출된 점·선 입력, 동기·분할 제외 |
 | Phase IV CPU 실험 | [대응·가설·검증·재적합 시간과 메모리](../research/v0.3/2026-11-26_phase4_ablation_study_KO.md) | 방법별 실제 계측 경계·비측정 단계와 프레임 수를 표와 함께 확인 |
 
-[GPU 계측 원본](../../evaluation/profiling/results/profile.json) · [CPU 백엔드 원본](../../evaluation/timing/backend_cpu.json)
+[GPU 계측 원본](https://github.com/miro-han/quadpose/blob/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb/evaluation/profiling/results/profile.json) · [CPU 백엔드 원본](https://github.com/miro-han/quadpose/blob/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb/evaluation/timing/backend_cpu.json)
 
 CPU 전처리 시간을 GPU 전파 중앙값에 단순히 더하면 재현 가능한 종단 측정이 되지 않는다. 병렬 카메라의 큐 대기와 오래된 프레임 폐기, 저장 옵션도 영향을 준다. 실제 실험에서는 같은 세션에서 캡처·동기 그룹 완성·관측 완료·자세 발행 시각을 남기고 드롭 프레임과 지연 분위수를 함께 낸다.
 

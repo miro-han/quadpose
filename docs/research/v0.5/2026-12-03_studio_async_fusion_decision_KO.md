@@ -80,10 +80,12 @@
 
 아래는 `225432` 자연 조건 예다. `$take`에는 원본 녹화 폴더의 절대 경로를, `$csv`에는 새 출력 파일의 절대 경로를 준다. 첫 명령은 비동기 브랜치 `52a1a6d`에서, 두 번째 명령과 테스트는 이 문서가 있는 브랜치에서 실행한다. 다른 자연 구간은 표의 시작·종료 시각을 그대로 쓴다.
 
+아래 연구 명령은 [v0.9.1 Git 스냅샷](https://github.com/miro-han/quadpose/tree/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb)에서 실행한다.
+
 ```powershell
 python -m experiments.async_pose.replay $take --start 0 --end 25 --baseline --csv $csv
 python -m tools.evaluate_fusion_fallback $csv --take $take
 python -m unittest tools.test_evaluate_fusion_fallback
 ```
 
-자연 조건에서 영상 창만 늘린 대조군은 첫 명령에 `--raw-window-ms 80`을 추가한다. 스트레스 시험은 `--warmup 0.5 --stride 4 --phase 0 0 2 --hz 7.5 --window-ms 175`와 `--drop 1:169:176.5` 또는 `--drop 1:1:12.78`을 사용한다. 기존 영상 창에는 각각 `--raw-window-ms 40`과 `--raw-window-ms 175`를 쓴다. 해당 CSV의 인계 평가에서는 `--max-age-ms 175`를 사용한다. [인계와 미사용 영상 평가 코드](../../../tools/evaluate_fusion_fallback.py) · [이전 −Y·+X 실험](2026-12-03_studio_rotation_recovery_KO.md)
+자연 조건에서 영상 창만 늘린 대조군은 첫 명령에 `--raw-window-ms 80`을 추가한다. 스트레스 시험은 `--warmup 0.5 --stride 4 --phase 0 0 2 --hz 7.5 --window-ms 175`와 `--drop 1:169:176.5` 또는 `--drop 1:1:12.78`을 사용한다. 기존 영상 창에는 각각 `--raw-window-ms 40`과 `--raw-window-ms 175`를 쓴다. 해당 CSV의 인계 평가에서는 `--max-age-ms 175`를 사용한다. [인계와 미사용 영상 평가 코드](https://github.com/miro-han/quadpose/blob/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb/tools/evaluate_fusion_fallback.py) · [이전 −Y·+X 실험](2026-12-03_studio_rotation_recovery_KO.md)

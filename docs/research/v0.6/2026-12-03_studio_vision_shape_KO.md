@@ -39,6 +39,8 @@ Studio의 **영상에서 자동 복원**을 선택하고 측정할 물체 하나
 
 ## 재현
 
+아래 연구 명령은 [v0.9.1 Git 스냅샷](https://github.com/miro-han/quadpose/tree/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb)에서 실행한다.
+
 ```powershell
 .\.venv\Scripts\python.exe -B -m tools.replay_vision recordings/20261203_142509_9228b6
 .\.venv\Scripts\python.exe -B -m tools.grade_vision_shape recordings/20261203_142509_9228b6/vision/scene_shape.json "C:\Users\khbc1\Downloads\컴비물체.STEP" outputs/diagnostics/20261203_142509_9228b6/vision-step-grade.json

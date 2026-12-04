@@ -9,6 +9,8 @@
 
 프로젝트 루트에서 실행한다. 각 실행에는 새 출력 디렉터리를 사용한다.
 
+아래 연구 명령은 [v0.9.1 Git 스냅샷](https://github.com/miro-han/quadpose/tree/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb)에서 실행한다.
+
 ```powershell
 .\.venv\Scripts\python.exe perception/observations/adapter.py --video data/sample_videos/WIN_20261124_20_05_34_Pro.mp4 --session outputs/segmentation/20261124_215508_e1cb28 --lsd outputs/edges/lsd_baseline --frame 11 --camera-id camera_1 --output perception/observations/replay11
 .\.venv\Scripts\python.exe perception/observations/demo_single.py --output perception/observations/replay_illustrative

@@ -12,10 +12,10 @@
 
 ## 문서
 
-- [노션용 요약](docs/NOTION_SUMMARY.txt): 목표, 작업 내용, 설계 변경, 향후 계획과 출처.
-- [현재 상태 및 인계](docs/PROJECT_CONTEXT.txt): 검증 근거, 다음 작업의 완료 기준, 미확정 사항.
-- [파일 정리 내역](docs/FILE_ORGANIZATION.txt): 보존 및 전달 정책.
-- 기능별 사용법: [촬영](camera/README.txt), [물체 지정](segmentation/README.txt).
+- [노션용 요약](https://github.com/miro-han/quadpose/blob/1f8d65d4abe5f528d4320c46fdf8aa24a52e1357/docs/NOTION_SUMMARY.txt): 목표, 작업 내용, 설계 변경, 향후 계획과 출처.
+- [현재 상태 및 인계](https://github.com/miro-han/quadpose/blob/1f8d65d4abe5f528d4320c46fdf8aa24a52e1357/docs/PROJECT_CONTEXT.txt): 검증 근거, 다음 작업의 완료 기준, 미확정 사항.
+- [파일 정리 내역](https://github.com/miro-han/quadpose/blob/1f8d65d4abe5f528d4320c46fdf8aa24a52e1357/docs/FILE_ORGANIZATION.txt): 보존 및 전달 정책.
+- 기능별 사용법: 촬영(`camera/README.txt`), 물체 지정(`segmentation/README.txt`). 두 경로는 이 문서가 기록한 당시 경로다.
 
 | 폴더 | 내용 |
 |---|---|

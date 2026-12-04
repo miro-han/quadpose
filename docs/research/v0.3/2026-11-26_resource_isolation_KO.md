@@ -17,4 +17,4 @@ python -m evaluation.resource_limits --threads 1 --memory-gib 3 evaluation.layou
 
 DirectML은 별도 Python 환경을 사용한다. ORT에서 어댑터 ID는 DXGI 어댑터 열거 순서를 따른다. 실행 제공자 이름만 보고 처리 위치를 판정하면 일부 노드의 CPU fallback을 놓칠 수 있으므로 노드별 프로파일과 CPU 비교가 필요하다. PyTorch DirectML의 공식 버전 제한도 CUDA 환경과 분리해야 하는 이유다. [Microsoft PyTorch DirectML 안내](https://learn.microsoft.com/en-us/windows/ai/directml/pytorch-windows) · [ONNX Runtime DirectML 실행 제공자](https://onnxruntime.ai/docs/execution-providers/DirectML-ExecutionProvider.html)
 
-실험 시작 때 읽은 **시스템 전체** RTX 메모리는 2,763 MiB, 사용률은 39%였다. 이 숫자는 우리 PID의 메모리와 다르다. [OpenCL 본 측정](../../../experiments/amd/opencl/measured.json)에서는 AMD 연산 엔진만 양의 활동을 보였고 우리 PID의 RTX 메모리는 관측한 모든 지점에서 0이었다. 작업 중 다른 프로세스의 RTX 총량이 바뀌더라도 여기서 그 원인이나 외부 학습 속도를 추정하지 않는다. 사용자 요청에 따라 외부 학습 처리량 비교는 조사 범위에서 제외했다.
+실험 시작 때 읽은 **시스템 전체** RTX 메모리는 2,763 MiB, 사용률은 39%였다. 이 숫자는 우리 PID의 메모리와 다르다. [OpenCL 본 측정](https://github.com/miro-han/quadpose/blob/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb/experiments/amd/opencl/measured.json)에서는 AMD 연산 엔진만 양의 활동을 보였고 우리 PID의 RTX 메모리는 관측한 모든 지점에서 0이었다. 작업 중 다른 프로세스의 RTX 총량이 바뀌더라도 여기서 그 원인이나 외부 학습 속도를 추정하지 않는다. 사용자 요청에 따라 외부 학습 처리량 비교는 조사 범위에서 제외했다.

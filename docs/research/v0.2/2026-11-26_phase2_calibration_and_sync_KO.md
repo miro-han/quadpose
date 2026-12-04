@@ -9,6 +9,8 @@
 
 프로젝트 루트에서 기존 Python 환경으로 실행한다. 이미지·AVI/CSV와 JSON 설정은 입력 폴더에 보존하고 매 실행에 새 출력 파일명을 사용한다. 설정 안 상대 경로는 해당 JSON의 위치 기준이다. 예제는 경로와 좌표를 채우는 형식을 보이며 실제 보정 결과를 포함하지 않는다.
 
+아래 연구 명령은 [v0.9.1 Git 스냅샷](https://github.com/miro-han/quadpose/tree/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb)에서 실행한다.
+
 ```powershell
 .\.venv\Scripts\python.exe -m rig.extract_frame --session-dir <calibration-recording> --slot 1 --frame 42 --output outputs\calibration\front_0042.png
 .\.venv\Scripts\python.exe -m rig.calibrate --config outputs\calibration\rig_input.json --output outputs\calibration\rig.json

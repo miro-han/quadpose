@@ -15,7 +15,7 @@ from capture.calibration_video import STATIC_BOARD_SKEW_NS, VideoSampler
 from capture.edge_preview import EdgePreview
 from capture.live_board import calibration_views, inspect_views, synchronized_views, tracking_view_sets
 from capture.motion_take import MotionTake
-from experiments.async_pose.fusion import Result
+from rig.async_pose.fusion import Result
 from rig.box_motion import TrackingGap
 from rig.box_pair import MIN_PAIRS, PLAIN_BOARD, pair_info, solve_pair
 from rig.cad_keypoint_assist import create_cad_tracker, default_checkpoint as cad_kp_checkpoint
@@ -25,6 +25,7 @@ from rig.live_cuboid import CuboidMotion, table_heading
 from rig.face_recognition import front_faces
 from rig.frame_flow import CameraFlowStream
 from rig.frame_motion import FrameMotion
+from rig.tracking_core import measure_candidates, view_stamps
 from rig.vision_motion import AppearanceMotion, VisionMotion
 from rig.rotation_angles import RotationReadout, camera1_motion_rpy, camera1_rotation_vector
 from rig.rotation_history import RotationHistory
@@ -629,7 +630,7 @@ class StereoSession:
                                 self.counter.interrupt()
                                 self.message = '측정 보류 · 동기화된 카메라 두 대 이상을 기다립니다.'
                     continue
-                stamps = {i: v.data[2] for i, v in views.items()}
+                stamps = view_stamps(views)
                 with self.lock:
                     if self.epoch != epoch or self.closed.is_set():
                         continue
@@ -641,24 +642,14 @@ class StereoSession:
                     with self.measure_gate:
                         frames = [v.data[0] for v in views.values()]
                         if isinstance(tracker, (FrameMotion,AppearanceMotion)):
-                            for index, candidate in enumerate(choices):
-                                frames = [candidate[s].data[0] if s in candidate else None for s in self.workers]
-                                stamps = {s:v.data[2] for s,v in candidate.items()}
-                                try:
-                                    if isinstance(tracker, AppearanceMotion):
-                                        result = tracker.measure(frames, stamps)
-                                    else:
-                                        history = {s:self.workers[s].recent_frames() for s in self.workers}
-                                        result = tracker.measure(frames, stamps, history=history)
-                                except TrackingGap:
-                                    if index+1 == len(choices):
-                                        raise
-                                    continue
-                                views = {s: candidate[s] for s in tracker.used_slots}
-                                with self.lock:
-                                    if self.epoch == epoch:
-                                        self.consumed.update(stamps)
-                                break
+                            primary = measure_candidates(
+                                tracker, self.workers, choices,
+                                history_slots=False if isinstance(tracker, AppearanceMotion) else self.workers,
+                            )
+                            result, views = primary.result, primary.views
+                            with self.lock:
+                                if self.epoch == epoch:
+                                    self.consumed.update(primary.consumed)
                         else:
                             result = tracker.measure_views(frames, edges_only=tracker.segmenter is None)
                         with self.lock:

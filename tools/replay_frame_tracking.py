@@ -13,7 +13,7 @@ from rig.box_motion import TrackingGap
 from rig.common import load_json
 from rig.frame_motion import FrameMotion
 from rig.live_cuboid import table_heading
-from tools.motion_results import timestamps
+from capture.replay import timestamps
 
 
 def replay(folder, start_s, end_s, every):

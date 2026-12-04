@@ -29,7 +29,7 @@ QuadPose는 보정된 세 웹캠으로 공칭 100 × 100 × 50 mm 직육면체�
 
 기존 자세 갱신을 사용한다. 카메라 좌표가 X = R_c(Rp + t − C_c)일 때 R′ = exp([δω]×)R, t′ = t + δt다. δω는 세계축 rad, δt는 세계축 m다. 기준 시각은 정상 두 입력의 빠른 수신 시각이다. 시각 차 Δt_i의 자세는 R_i = Q_i R, t_i = t + vΔt_i이고 Q_i = exp([ωΔt_i]×)다. 제3시점은 |Δt_i| > 45 ms이면 거부한다. Studio 후보 묶음에는 기존 40 ms 선택 제약도 적용된다. 재생 CSV는 비교 결과 전반에서 기존과 같이 가장 번호가 작은 참여 슬롯의 수신 시각으로 행을 표기한다.
 
-법선 n과 왜곡 투영 미분 Dπ에 대해 A = nᵀDπR_c다. 카메라 i에서 각도 열은 (R_i p) × Aᵀ이고 기준 시각으로 변환할 때 오른쪽에 Q_i를 곱한다. 병진 열은 A다. 잔차는 고정 영상 대응에서 투영을 뺀 값이므로 투영 Jacobian J로 Jδ ≈ r을 푼다. 음의 시차, 비항등 외부 회전, 왜곡을 함께 넣어 중앙 finite difference와 비교했다. [자세 갱신과 Jacobian](../../../rig/silhouette_pose.py) · [회귀 테스트](../../../rig/test_partial_observation.py)
+법선 n과 왜곡 투영 미분 Dπ에 대해 A = nᵀDπR_c다. 카메라 i에서 각도 열은 (R_i p) × Aᵀ이고 기준 시각으로 변환할 때 오른쪽에 Q_i를 곱한다. 병진 열은 A다. 잔차는 고정 영상 대응에서 투영을 뺀 값이므로 투영 Jacobian J로 Jδ ≈ r을 푼다. 음의 시차, 비항등 외부 회전, 왜곡을 함께 넣어 중앙 finite difference와 비교했다. [자세 갱신과 Jacobian](../../../rig/silhouette_pose.py) · [회귀 테스트](https://github.com/miro-han/quadpose/blob/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb/rig/test_partial_observation.py)
 
 Huber IRLS와 damping을 적용한 가중 최소제곱으로 한 번의 Gauss–Newton 증분을 구한다. 조건수를 검사할 때는 rad와 m를 같은 척도에서 비교하도록 물체 대각 길이로 회전 열을 정규화한다. 비유한 입력과 퇴화한 시스템은 기존 자세를 반환한다. 병진 3 mm와 회전 2° 한도를 같은 비율로 적용하고, 필요하면 스텝을 줄여 평가한다.
 
@@ -132,6 +132,8 @@ A 가림에서 두 시점 국소 적합에 추가된 경과 시간 p50 / p95는 
 
 기준 체크포인트는 `b310729`이며 실행 코드 커밋은 `78f192f`이다. Python 3.12, OpenCV 및 NumPy 버전은 설정 JSON에 기록했다. 평가 명령은 OpenCV 스레드를 1개로 제한한다. 테스트 174개 중 173개가 통과했고 로컬 영상·중간 산출물이 없는 기존 테스트 1개를 건너뛰었다. 프런트엔드 빌드와 Studio의 변형 실행·조회 RPC 테스트가 통과했다. 실제 브라우저에서 6.277초의 하드웨어 인지 기준과 Geometric을 왕복하며 재생 시각, 그래프 커서, 3D 장면 및 CAM 02 부분 관측 7점 표시를 확인했다.
 
+아래 연구 명령은 [v0.9.1 Git 스냅샷](https://github.com/miro-han/quadpose/tree/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb)에서 실행한다.
+
 ```powershell
 .\.venv\Scripts\python.exe -B -m tools.evaluate_partial_observation --output docs/data/partial_observation
 .\.venv\Scripts\python.exe -B -m tools.summarize_partial_observation --run
@@ -142,4 +144,4 @@ npm --prefix studio/frontend run build
 
 실물 재생 명령은 계산된 변형을 재사용한다. 새로 측정하려면 두 요약 명령에 같은 새 경로를 지정한다. 예를 들어 `--replays outputs/partial_observation/reproduction`을 사용하면 기존 Studio 결과를 보존한다.
 
-합성 원자료는 [원시 CSV](../../data/partial_observation/synthetic.csv), [요약 CSV](../../data/partial_observation/synthetic_summary.csv), [설정 JSON](../../data/partial_observation/synthetic_config.json)에 있다. 실물 원시 결과와 진단은 `outputs/studio/variants/<take>/<variant>/motion_pose.csv`와 `partial_observations.jsonl`에 있다. `used_camera_mask`는 기본 추정 기여, `partial_camera_mask`는 보정에 사용한 별도 시점이다. 진단에는 시각 차이, 기각 사유, 대응·KLT 후보 수, RMS 검증, Schur 고유값과 Trust Region이 들어 있다. [실물 재생 CSV·보정 JSON·진단 JSONL 아카이브](../../data/partial_observation/recording_replays.zip) · [실물 요약 CSV](../../data/partial_observation/recordings_summary.csv) · [입출력 SHA-256과 구간 기록](../../data/partial_observation/recording_provenance.json) · [GT 실행 코드](../../../tools/evaluate_partial_observation.py) · [실물 실행과 요약 코드](../../../tools/summarize_partial_observation.py)
+합성 원자료는 [원시 CSV](../../data/partial_observation/synthetic.csv), [요약 CSV](../../data/partial_observation/synthetic_summary.csv), [설정 JSON](../../data/partial_observation/synthetic_config.json)에 있다. 실물 원시 결과와 진단은 `outputs/studio/variants/<take>/<variant>/motion_pose.csv`와 `partial_observations.jsonl`에 있다. `used_camera_mask`는 기본 추정 기여, `partial_camera_mask`는 보정에 사용한 별도 시점이다. 진단에는 시각 차이, 기각 사유, 대응·KLT 후보 수, RMS 검증, Schur 고유값과 Trust Region이 들어 있다. [실물 재생 CSV·보정 JSON·진단 JSONL 아카이브](../../data/partial_observation/recording_replays.zip) · [실물 요약 CSV](../../data/partial_observation/recordings_summary.csv) · [입출력 SHA-256과 구간 기록](../../data/partial_observation/recording_provenance.json) · [GT 실행 코드](../../../tools/evaluate_partial_observation.py) · [실물 실행과 요약 코드](https://github.com/miro-han/quadpose/blob/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb/tools/summarize_partial_observation.py)

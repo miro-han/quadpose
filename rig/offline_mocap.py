@@ -13,15 +13,15 @@ import numpy as np
 
 from concurrent.futures import ThreadPoolExecutor
 from capture.live_board import tracking_view_sets
-from pose.fusion import Pose, visible
+from pose.fusion import Pose
 from rig.box_motion import TrackingGap
 from rig.common import load_json
-from rig.frame_detector import SCALE, protrudes_into_background
+from rig.frame_detector import SCALE, edge_fit_bundles, protrudes_into_background, verified_edge_errors
 from rig.frame_flow import CameraFlow
 from rig.frame_motion import FrameMotion, SYMMETRIES
-from rig.silhouette_pose import fit_edges, observed_edges, shift_pose
-from tools.motion_results import timestamps
-from tools.rehearse_pose_handover import ReplayCamera
+from rig.silhouette_pose import fit_edges, shift_pose
+from rig.tracking_core import measure_candidates, view_stamps
+from capture.replay import ReplayCamera, timestamps
 
 
 @dataclass
@@ -62,25 +62,14 @@ def _verify_offline_seed(tracker: FrameMotion, prepared: dict, stamps: dict, see
     if len(available) < 2:
         return None
     ref_stamp = min(stamps[i] for i in available)
-    grads = {i: (cv2.Sobel(prepared[i][1], cv2.CV_32F, 1, 0),
-                 cv2.Sobel(prepared[i][1], cv2.CV_32F, 0, 1), prepared[i][2]) for i in available}
-    subsets = [available] if len(available) == 3 else []
-    if len(available) >= 2:
-        from itertools import combinations
-        subsets.extend(combinations(available, 2))
-
     probes = [seed]
     for axis in np.eye(3):
         for deg in (-10.0, 10.0):
             probes.append(Pose(_so3_exp(axis * np.deg2rad(deg)) @ seed.rotation, seed.translation))
 
-    for sub_ids in subsets:
-        sub_det = tracker.detector if len(sub_ids) == 3 else tracker.pairs.get(sub_ids)
-        if sub_det is None:
-            continue
-        sub_ref = min(stamps[i] for i in sub_ids)
-        sub_dt = [(stamps[i] - sub_ref) * 1e-9 for i in sub_ids]
-        sub_grads = [grads[i] for i in sub_ids]
+    for sub_ids, sub_det, sub_ref, sub_dt, sub_grads in edge_fit_bundles(
+        tracker.detector, tracker.pairs, prepared, stamps, available
+    ):
         best = None
         for probe in probes:
             probe_sub = shift_pose(probe, (sub_ref - ref_stamp) * 1e-9, lin_vel, ang_vel)
@@ -93,22 +82,11 @@ def _verify_offline_seed(tracker: FrameMotion, prepared: dict, stamps: dict, see
                 continue
             if _geodesic_angle_deg(probe.rotation, pose_fit.rotation) > 26.0:
                 continue
-            ok_views = True
-            meds = []
-            for k, (i, dt_i) in enumerate(zip(sub_ids, sub_dt)):
-                p_i = shift_pose(pose_fit, dt_i, lin_vel, ang_vel)
-                uv_i = tracker.detector.geometry.pixels(p_i, i)
-                if (protrudes_into_background(prepared[i][1], uv_i) or
-                        not tracker._solid_dark_support(prepared[i][1], uv_i)):
-                    ok_views = False
-                    break
-                err_k, _, (_, sup_k), ver_k = observed_edges(sub_det, p_i, k, sub_grads[k], SCALE)
-                vis_ids = visible(sub_det.geometry.box, p_i, sub_det.cameras[k])[2]
-                if not ver_k or sup_k.sum() < max(4, int(np.ceil(0.55 * len(vis_ids)))) or np.median(np.abs(err_k)) > 2.8:
-                    ok_views = False
-                    break
-                meds.append(float(np.median(np.abs(err_k))))
-            if not ok_views:
+            meds = verified_edge_errors(
+                tracker.detector.geometry, sub_det, pose_fit, prepared, sub_ids, sub_dt,
+                sub_grads, lin_vel, ang_vel,
+            )
+            if meds is None:
                 continue
             # Also check unused 3rd view if present in prepared
             vetoed = False
@@ -168,14 +146,14 @@ def reconstruct_take(take_folder: Path, *, interpolate_gaps: bool = True, max_in
                 ok, im_cur = caps[slot].read()
                 if not ok:
                     continue
-            workers[slot].frames.append((now_ns, idx, 0, im_cur))
+            workers[slot].append(now_ns, idx, 0, im_cur)
             flows[slot - 1].observe(now_ns, im_cur)
             if not all(workers[s].frames for s in workers):
                 continue
             choices = tracking_view_sets(workers, consumed, now_ns, last_primary_stamp)
             if not choices:
                 continue
-            consumed.update({i: v.data[2] for i, v in choices[0].items()})
+            consumed.update(view_stamps(choices[0]))
             snap_stamps = {}
             snap_frames = {}
             for s in (1, 2, 3):
@@ -184,29 +162,23 @@ def reconstruct_take(take_folder: Path, *, interpolate_gaps: bool = True, max_in
                     snap_frames[s - 1] = workers[s].frames[-1][3]
 
             measured_sample = None
-            for candidate in choices:
-                c_frames = [candidate[s].data[0] if s in candidate else None for s in (1, 2, 3)]
-                c_stamps = {s: v.data[2] for s, v in candidate.items()}
-                hist = {s: workers[s].recent_frames() for s in (1, 2, 3)}
-                try:
-                    _, _, angles = tracker.measure(c_frames, c_stamps, history=hist)
-                    consumed.update(c_stamps)
-                    used_views = {s: candidate[s] for s in tracker.used_slots}
-                    stamp = used_views[min(used_views)].data[2]
-                    last_primary_stamp = stamp
-                    if angles is not None:
-                        prov = "measured_3cam" if len(tracker.used_slots) == 3 else "measured_2cam"
-                        measured_sample = OfflineSample(
-                            stamp_ns=stamp,
-                            time_s=(stamp - origin_ns) / 1e9,
-                            pose=Pose(tracker.last.rotation.copy(), tracker.last.translation.copy()),
-                            provenance=prov,
-                            used_slots=tracker.used_slots,
-                            stamps_by_slot={s: candidate[s].data[2] for s in tracker.used_slots},
-                        )
-                    break
-                except TrackingGap:
-                    continue
+            try:
+                primary = measure_candidates(tracker, workers, choices, history_slots=workers)
+            except TrackingGap:
+                primary = None
+            if primary is not None:
+                consumed.update(primary.consumed)
+                stamp = last_primary_stamp = primary.stamp
+                if primary.has_rotation:
+                    prov = "measured_3cam" if len(tracker.used_slots) == 3 else "measured_2cam"
+                    measured_sample = OfflineSample(
+                        stamp_ns=stamp,
+                        time_s=(stamp - origin_ns) / 1e9,
+                        pose=Pose(tracker.last.rotation.copy(), tracker.last.translation.copy()),
+                        provenance=prov,
+                        used_slots=tracker.used_slots,
+                        stamps_by_slot=view_stamps(primary.views),
+                    )
 
             gap_prepared = None
             if measured_sample is None and len(snap_frames) >= 2:

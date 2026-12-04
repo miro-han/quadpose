@@ -34,7 +34,7 @@
 - 바닥을 Z=−0.65 m, 렌즈 여유를 80 mm로 가정하면 실제 하단 꼭짓점은 설치할 수 없다. (+0.56,−0.56) m 기둥(반지름 22 mm)을 추가했을 때 A의 공유 모서리 가시율은 83.92%에서 75.40%로 떨어졌다. 이 치수는 실제 프레임 실측값이 아니다. 가시성 스윕에서 바닥/기둥을 모델링했고, 자세 표의 RMSE/P95는 광학적으로 시야가 확보된 조건의 결과다.
 - 보정 담당자는 (−,+,+)에서 단면 체커보드를 모두 동시에 보려 할 때 특히 기울어진 시점이 생긴다는 점을 고려해야 한다. 최종 선택 전에 두 상단 후보에서 **같은 손실 모서리 목록, 실제 ID 정답률, 보류 보드 오차**를 나란히 측정한다. [보드 입사각 계산과 현장 시험](2026-11-26_diagonal_mount_validation_KO.md)
 
-원본 생성·측정 코드는 [기하 실험](../../../evaluation/layout_geometry)과 [자세 실험](../../../evaluation/layout_pose)에 있다. 시험한 궤적·색/무늬 없는 모델·손 구·오류 분포가 제한적이다. 작은 수치 차이를 모든 상자나 실제 손에 대한 배치 순위로 해석하지 않는다.
+원본 생성·측정 코드는 [기하 실험](https://github.com/miro-han/quadpose/tree/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb/evaluation/layout_geometry)과 [자세 실험](../../../evaluation/layout_pose)에 있다. 시험한 궤적·색/무늬 없는 모델·손 구·오류 분포가 제한적이다. 작은 수치 차이를 모든 상자나 실제 손에 대한 배치 순위로 해석하지 않는다.
 
 ### 어떤 대응을 같은 물리 모서리라고 보고할 것인가
 
@@ -66,7 +66,7 @@
 AMD 추가 실행은 2026-11-26 사용자 요청으로 중단했다. 아래는 중단 전에 기록된 결과다.
 
 - [OpenCV 연산별 CPU/680M 비교](2026-11-26_radeon_opencl_KO.md)와 [실영상 30프레임 전체 관측 경로](2026-11-26_radeon_opencl_KO.md). 후자에서 선분 채택과 코너 134개가 일치했다.
-- [작은 모델의 명시적 AMD ONNX 추론](../../../experiments/amd/results/fusion_inference.json), [CPU 학습 및 DirectML 경로 상태](../../../experiments/amd/results/fusion_train.json), [별도 AMD OpenCL 학습 로그](../../../experiments/amd/opencl_learning/measured.json). OpenCL 구현과 PyTorch DirectML은 서로 다른 실행 경로다. PyTorch DirectML의 장치 확인 단계가 보호 조건에 걸려 학습 성공으로 집계하지 않았다.
+- [작은 모델의 명시적 AMD ONNX 추론](https://github.com/miro-han/quadpose/blob/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb/experiments/amd/results/fusion_inference.json), [CPU 학습 및 DirectML 경로 상태](https://github.com/miro-han/quadpose/blob/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb/experiments/amd/results/fusion_train.json), [별도 AMD OpenCL 학습 로그](https://github.com/miro-han/quadpose/blob/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb/experiments/amd/opencl_learning/measured.json). OpenCL 구현과 PyTorch DirectML은 서로 다른 실행 경로다. PyTorch DirectML의 장치 확인 단계가 보호 조건에 걸려 학습 성공으로 집계하지 않았다.
 - SAM 2 전체 AMD 이식이나 부분 모듈 최종 측정은 확인된 결과 파일이 없어 미검증으로 남겼다. 기존 RTX 측정은 [Phase II 프로파일](../v0.2/2026-11-26_sam_lk_profiling_KO.md)에 있다. [프로세스 장치 선택과 자원 제한](2026-11-26_resource_isolation_KO.md)
 
 기하 6개, 자세 6개, 동일 ID 후검사 4개 테스트를 각 실험 README의 명령으로 재현할 수 있다. 여덟 위치의 실물 촬영과 설치 여부는 아직 검증되지 않았다.

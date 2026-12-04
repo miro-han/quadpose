@@ -309,8 +309,14 @@ def main():
     layouts, regimes, seeds, methods, use_tracker = configurations(settings, args.suite)
     if args.smoke:
         layouts, regimes, seeds = list(layouts)[:1], list(regimes)[:1], seeds[:1]
-    modules = ('benchmark.py', 'benchmark_data.py', 'benchmark_config.json', 'hypotheses.py', 'refinement.py', 'recovery.py')
-    source_hashes = {file: hashlib.sha256(Path(__file__).with_name(file).read_bytes()).hexdigest() for file in modules}
+    benchmark_dir = Path(__file__).resolve().parent
+    pose_dir = benchmark_dir.parents[1] / 'pose'
+    sources = {path.name: path for path in (
+        Path(__file__), CONFIG_PATH, benchmark_dir / 'benchmark_data.py',
+        *(pose_dir / name for name in ('hypotheses.py', 'refinement.py', 'recovery.py')),
+    )}
+    sources['layout_pose/benchmark.py'] = Path(reference.__file__)
+    source_hashes = {name: hashlib.sha256(path.read_bytes()).hexdigest() for name, path in sources.items()}
     rows, recovery_rows = [], []
     for test, (layout, regime, seed) in enumerate(product(layouts, regimes, seeds)):
         cameras, initial, frames = trial(seed, regime, settings['layouts'][layout], settings)
@@ -339,7 +345,7 @@ def main():
     reference.write_csv(args.output / 'summary.csv', summary(rows))
     if recovery_rows:
         reference.write_csv(args.output / 'recovery.csv', recovery_rows)
-    seen_hashes = {file: hashlib.sha256(Path(__file__).with_name(file).read_bytes()).hexdigest() for file in modules}
+    seen_hashes = {name: hashlib.sha256(path.read_bytes()).hexdigest() for name, path in sources.items()}
     if source_hashes != seen_hashes:
         raise RuntimeError('A benchmark source file changed during this run')
     manifest = dict(config_file=CONFIG_PATH.name, config=settings, suite=args.suite, smoke=args.smoke,

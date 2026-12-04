@@ -72,6 +72,8 @@ Studio의 실시간 수치, 3D 축과 촬영 그래프는 기체 좌표계 FRD(F
 
 **재현 방법.** 첫 두 명령은 비동기 브랜치 `52a1a6d`에서, 마지막 두 명령은 이 문서의 브랜치에서 실행한다. `$take`는 원본 녹화 폴더의 절대 경로, `$long`과 `$short`는 각각 새로 쓸 CSV의 절대 경로다. 두 재생 모두 같은 보정과 카메라 영상을 사용한다.
 
+아래 연구 명령은 [v0.9.1 Git 스냅샷](https://github.com/miro-han/quadpose/tree/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb)에서 실행한다.
+
 ```powershell
 python -m experiments.async_pose.replay $take --start 0 --end 70 --baseline --csv $long
 python -m experiments.async_pose.replay $take --start 50 --end 70 --baseline --csv $short
@@ -147,6 +149,8 @@ Studio의 롤·피치·요 표시는 직전 유효 표시와 가까운 오일러
 ### 이전 수평 회전 녹화
 
 프로젝트 루트에서 실행한다. 다음 명령은 원본 AVI와 각 카메라의 수신 타임스탬프를 읽는다. 카메라별 프레임을 재사용하지 않고 시차 40 ms 이내로 묶는다. `--every 3`은 세 묶음마다 한 번 3차원 자세를 계산하고, 카메라별 최근 다섯 원본 프레임을 픽셀 추적에 제공한다. 실시간 Studio의 세 카메라 버퍼에는 슬롯당 최대 여섯 프레임이 들어간다. 출력에는 위치·회전 측정 수, 처리시간 중앙값과 95백분위수, 마지막으로 확인한 테이블 회전각이 포함된다.
+
+아래 연구 명령은 [v0.9.1 Git 스냅샷](https://github.com/miro-han/quadpose/tree/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb)에서 실행한다.
 
 ```powershell
 .\.venv\Scripts\python.exe -B -m tools.replay_frame_tracking recordings/20261202_231256_0352a3 --start 518.85 --end 526.1

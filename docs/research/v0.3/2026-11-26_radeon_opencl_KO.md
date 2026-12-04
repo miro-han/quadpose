@@ -19,9 +19,11 @@ Windows 기본 Python 3.12와 OpenCV 5.0.0에서 동봉된 1920×1080 영상의 
 
 연산마다 AMD 단독 라이브러리의 플랫폼 이름·GPU 종류·장치 이름을 지정했다. OPENCV_OPENCL_RUNTIME은 Windows DriverStore의 amdocl64.dll 절대경로, OPENCV_OPENCL_DEVICE는 AMD:GPU:gfx1035이다. 장치가 없거나 AMD 검사에 실패하면 실행을 종료한다. 각 입력을 UMat으로 만들고 GPU 연산 뒤 finish를 호출해 큐 제출 시간만 재는 오류를 피했다. 상주 실험에서는 마지막 결과 읽기를 타이머 밖에, 왕복 실험에서는 입력 생성과 결과 읽기를 타이머 안에 뒀다. OpenCV의 투명 API는 지원되지 않는 분기를 CPU로 돌릴 수 있다. 이 입력에서는 각 연산 구간의 **해당 PID와 AMD LUID에 compute 엔진 활동**이 관측됐다(상주 기준 35~70%). 혼합된 CPU 제어 코드는 남을 수 있다. [OpenCV OpenCL 동작 및 환경변수](https://github.com/opencv/opencv/wiki/OpenCL-optimizations)
 
-AMD LUID는 0x00000000_0x0001386d, PCI 식별자는 1002:1681이며 드라이버는 3570.0 (PAL,LC)이다. 별도 그래픽 장치를 만들지 않고 DXGI QueryVideoMemoryInfo로 해당 PID의 local/nonlocal 사용량을 측정했다. 시작과 각 연산 구간 직후 RTX 3060은 두 메모리 값이 모두 0바이트였고, 이 PID에서 NVIDIA 엔진 활동이 관측되지 않았다. AMD local은 최대 139.74 MiB였다. 이 값은 표본 간 찰나의 할당을 포착하는 연속 추적이나 다른 프로젝트의 메모리 총량 측정이 아니다. [실행 결과·P95·실제 사용 엔진](../../../experiments/amd/opencl/measured.json)
+AMD LUID는 0x00000000_0x0001386d, PCI 식별자는 1002:1681이며 드라이버는 3570.0 (PAL,LC)이다. 별도 그래픽 장치를 만들지 않고 DXGI QueryVideoMemoryInfo로 해당 PID의 local/nonlocal 사용량을 측정했다. 시작과 각 연산 구간 직후 RTX 3060은 두 메모리 값이 모두 0바이트였고, 이 PID에서 NVIDIA 엔진 활동이 관측되지 않았다. AMD local은 최대 139.74 MiB였다. 이 값은 표본 간 찰나의 할당을 포착하는 연속 추적이나 다른 프로젝트의 메모리 총량 측정이 아니다. [실행 결과·P95·실제 사용 엔진](https://github.com/miro-han/quadpose/blob/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb/experiments/amd/opencl/measured.json)
 
 재현은 프로젝트 루트에서 수행한다. 기본 프로세스 메모리 상한 4 GiB는 Windows Job Object의 commit 상한이다. 이 실행의 최대 working set은 270.75 MiB였다. CPU-only 합성 및 융합에는 프로젝트 루트에서 별도 모듈 런처를 사용해 OpenCL 런타임도 비활성화할 수 있다.
+
+아래 연구 명령은 [v0.9.1 Git 스냅샷](https://github.com/miro-han/quadpose/tree/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb)에서 실행한다.
 
 ```powershell
 python -m experiments.amd.opencl.measure --threads 1 --memory-gib 4 --output experiments/amd/opencl/replay.json
@@ -40,13 +42,15 @@ python -m evaluation.resource_limits --help
 | 호스트 메모리에 입력을 읽어 둔 상태 | 2568.24 / 2593.80 ms | 2368.51 / 2408.51 ms |
 | 선택 Canny 단계, 호스트 메모리에 입력을 읽어 둔 상태 | 546.02 / 551.64 ms | 324.82 / 337.82 ms |
 
-선택 에지 단계의 중앙값은 40.5%, 전체 클립 중앙값은 6.4% 감소했다. 필터와 교차점 추출이 양쪽에서 약 2.0초를 차지했다. 같은 장면에서 두 경로의 에지 전경 IoU는 99.9692%였으며, CPU 에지는 보관된 에지 PNG 30개와 전부 일치했다. 수용한 선분 ID 및 거절 이유는 모두 같았다. 양쪽이 생성한 교차점 후보 134개의 좌표도 모두 같았다. 이는 출력 일치도이며 정답 물리 모서리·꼭짓점 정확도는 측정하지 않았다. [측정 JSON](../../../experiments/amd/opencl/observations/measurement.json)
+선택 에지 단계의 중앙값은 40.5%, 전체 클립 중앙값은 6.4% 감소했다. 필터와 교차점 추출이 양쪽에서 약 2.0초를 차지했다. 같은 장면에서 두 경로의 에지 전경 IoU는 99.9692%였으며, CPU 에지는 보관된 에지 PNG 30개와 전부 일치했다. 수용한 선분 ID 및 거절 이유는 모두 같았다. 양쪽이 생성한 교차점 후보 134개의 좌표도 모두 같았다. 이는 출력 일치도이며 정답 물리 모서리·꼭짓점 정확도는 측정하지 않았다. [측정 JSON](https://github.com/miro-han/quadpose/blob/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb/experiments/amd/opencl/observations/measurement.json)
 
 OpenCV 5.0.0에서 CPU 1스레드와 3 GiB 프로세스 커밋 상한을 적용했다. 각 경로를 한 클립으로 워밍업한 뒤 동일 클립을 다섯 번 반복했고, 반복마다 실행 순서를 바꿨다. 운영체제 파일 캐시와 공유 호스트 부하는 통제하지 않았다. AMD DriverStore 런타임을 직접 지정하고 `AMD:GPU:gfx1035`를 확인했다. UMat은 일부 연산을 CPU로 처리할 수 있으며 이 모듈은 커널별 엔진 사용률을 수집하지 않는다. 물리 카메라 여러 대의 캡처·정렬·융합 지연은 이 실험에 포함되지 않는다.
+
+아래 연구 명령은 [v0.9.1 Git 스냅샷](https://github.com/miro-han/quadpose/tree/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb)에서 실행한다.
 
 ```powershell
 python -B -m experiments.amd.opencl.observations.benchmark --output experiments/amd/opencl/observations/replay.json
 python -B -m experiments.amd.opencl.observations.benchmark --cpu-only --repeats 3 --output experiments/amd/opencl/observations/cpu_replay.json
 ```
 
-AMD 선택이 가능하지 않으면 CPU만 측정하고 `mode: "cpu_only"`와 장치 상태 이유를 기록한다. 강제로 CPU만 사용한 별도 3회 실행에서 독립 CPU 재실행의 결과가 일치했다. [CPU 경로 검증 JSON](../../../experiments/amd/opencl/observations/cpu_fallback.json)
+AMD 선택이 가능하지 않으면 CPU만 측정하고 `mode: "cpu_only"`와 장치 상태 이유를 기록한다. 강제로 CPU만 사용한 별도 3회 실행에서 독립 CPU 재실행의 결과가 일치했다. [CPU 경로 검증 JSON](https://github.com/miro-han/quadpose/blob/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb/experiments/amd/opencl/observations/cpu_fallback.json)

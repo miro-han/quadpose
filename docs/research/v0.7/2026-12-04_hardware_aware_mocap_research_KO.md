@@ -204,6 +204,8 @@ $\rightarrow$ 이상적 하드웨어와의 격차 중 **약 `77%`를 소프트�
 10. **미확정 및 후속 실물 검증 과제**: 다중 독립 녹화 일반화 및 패키지 유닛 테스트(`116/116 통과`)는 완료되었으며, 외부 광학 모션캡처/정밀 지그 대비 절대 정확도(Accuracy), 점멸 광원을 통한 실제 노출 오프셋·행 판독 시간 직접 계측, 수동 노출 고정 시 720p vs 1080p 및 30 FPS 회복 효과 등 물리적 실측 검증만이 후속 과제로 남음.
 
 ### 7.3 재현 및 후속 검증 명령
+아래 연구 명령은 [v0.9.1 Git 스냅샷](https://github.com/miro-han/quadpose/tree/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb)에서 실행한다.
+
 ```powershell
 # 하드웨어 인지형 평가 스크립트 실행
 .\.venv\Scripts\python.exe -B -m tools.evaluate_hardware_aware recordings/20261203_153653_de0375

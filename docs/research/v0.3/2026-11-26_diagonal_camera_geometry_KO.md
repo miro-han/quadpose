@@ -47,4 +47,4 @@ python -B -m evaluation.resource_limits --threads 1 --memory-gib 3 evaluation.la
 python -B -m evaluation.resource_limits --threads 1 --memory-gib 3 evaluation.layout_geometry.test_sweep
 ```
 
-CPU 한 스레드와 프로세스 3 GiB 커밋 상한에서 실행했다. 6개 테스트가 축 정렬 가시성, 같은 물리점 기준, 원기둥·바닥, 차분 Jacobian, 제외 조합을 검증했다. [모든 768개 배치·손 조건 및 고유값](../../../evaluation/layout_geometry/results/layout_hands.csv) · [3,072개 개별 카메라 제외 조건](../../../evaluation/layout_geometry/results/camera_drops.csv) · [수치 설정](../../../evaluation/layout_geometry/results/scenario.json)
+CPU 한 스레드와 프로세스 3 GiB 커밋 상한에서 실행했다. 6개 테스트가 축 정렬 가시성, 같은 물리점 기준, 원기둥·바닥, 차분 Jacobian, 제외 조합을 검증했다. [모든 768개 배치·손 조건 및 고유값](https://github.com/miro-han/quadpose/blob/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb/evaluation/layout_geometry/results/layout_hands.csv) · [3,072개 개별 카메라 제외 조건](https://github.com/miro-han/quadpose/blob/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb/evaluation/layout_geometry/results/camera_drops.csv) · [수치 설정](https://github.com/miro-han/quadpose/blob/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb/evaluation/layout_geometry/results/scenario.json)

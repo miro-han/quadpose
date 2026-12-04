@@ -6,12 +6,12 @@ import cv2
 import numpy as np
 
 from pose.fusion import EDGE_AXES, EDGES, Pose, SIGNS, visible
-from rig.frame_detector import FrameDetector, SCALE, protrudes_into_background
+from rig.frame_detector import FrameDetector, SCALE, edge_fit_bundles, protrudes_into_background, verified_edge_errors
 from rig.frame_flow import CornerTracks, MAX_UNVERIFIED_FLOW_NS, tracking_gray
 from rig.box_motion import TrackingGap
 from rig.rotation_angles import camera1_motion_rpy
 from rig.partial_observation import PartialFusionConfig, fuse_partial_third_view, seed_partial_face_tracks
-from rig.silhouette_pose import fit_edges, observed_edges, shift_pose
+from rig.silhouette_pose import fit_edges, shift_pose
 from rig.surface_pose import surface_fit
 
 
@@ -370,19 +370,6 @@ class FrameMotion:
                 return fit
         return pose_ref, overlays, fit[2], fit[3]
 
-    def _solid_dark_support(self, gray, pixels):
-        hull = cv2.convexHull(np.int32(np.rint((pixels + .5)*SCALE - .5)))
-        x, y, w, h = cv2.boundingRect(hull)
-        x0, y0 = max(0, x), max(0, y)
-        crop = gray[y0:min(gray.shape[0], y+h), x0:min(gray.shape[1], x+w)]
-        if min(crop.shape, default=0) < 12:
-            return False
-        mask = np.zeros_like(crop)
-        cv2.fillConvexPoly(mask, hull - np.int32([x0, y0]), 1)
-        mask = cv2.erode(mask, np.ones((5, 5), np.uint8))
-        inside = mask > 0
-        return int(inside.sum()) >= 80 and float(np.mean(crop[inside] < 105)) >= .55
-
     def _prior_edge_fit(self, prepared, stamps):
         if (not self.hardware_aware or stamps is None or self.last is None or
                 self.last_pose_stamp is None or len(prepared) < 2):
@@ -400,17 +387,9 @@ class FrameMotion:
                 for deg in (-9., 9.):
                     seeds.append(Pose(cv2.Rodrigues(axis * np.deg2rad(deg))[0] @ pred.rotation,
                                       pred.translation))
-        grads = {i: (cv2.Sobel(prepared[i][1], cv2.CV_32F, 1, 0),
-                     cv2.Sobel(prepared[i][1], cv2.CV_32F, 0, 1), prepared[i][2]) for i in available}
-        subsets = [available] if len(available) == len(self.detector.cameras) else []
-        subsets.extend(combinations(available, 2))
-        for sub_ids in subsets:
-            sub_det = self.detector if len(sub_ids) == len(self.detector.cameras) else self.pairs.get(sub_ids)
-            if sub_det is None:
-                continue
-            sub_ref = min(stamps[i] for i in sub_ids)
-            sub_dt = [(stamps[i] - sub_ref) * 1e-9 for i in sub_ids]
-            sub_grads = [grads[i] for i in sub_ids]
+        for sub_ids, sub_det, sub_ref, sub_dt, sub_grads in edge_fit_bundles(
+            self.detector, self.pairs, prepared, stamps, available
+        ):
             best = None
             for seed in seeds:
                 seed_sub = shift_pose(seed, (sub_ref - ref_stamp) * 1e-9, self.lin_vel, self.ang_vel)
@@ -429,24 +408,11 @@ class FrameMotion:
                     rays /= np.linalg.norm(rays, axis=1, keepdims=True)
                     if np.linalg.norm(np.cross(*rays)) < np.sin(np.deg2rad(5)):
                         continue
-                # Strict per-view verification: tight edge median, dark body interior, no bg protrusion.
-                ok_views = True
-                med_errs = []
-                for k, (i, dt_i) in enumerate(zip(sub_ids, sub_dt)):
-                    p_i = shift_pose(pose_fit, dt_i, self.lin_vel, self.ang_vel)
-                    uv_i = self.detector.geometry.pixels(p_i, i)
-                    if (protrudes_into_background(prepared[i][1], uv_i) or
-                            not self._solid_dark_support(prepared[i][1], uv_i)):
-                        ok_views = False
-                        break
-                    err_k, _, (_, sup_k), ver_k = observed_edges(sub_det, p_i, k, sub_grads[k], SCALE)
-                    vis_ids = visible(sub_det.geometry.box, p_i, sub_det.cameras[k])[2]
-                    if (not ver_k or sup_k.sum() < max(4, int(np.ceil(.55 * len(vis_ids))))
-                            or np.median(np.abs(err_k)) > 2.8):
-                        ok_views = False
-                        break
-                    med_errs.append(float(np.median(np.abs(err_k))))
-                if not ok_views or self._vetoed_by_other_views(pose_fit, sub_ids, stamps):
+                med_errs = verified_edge_errors(
+                    self.detector.geometry, sub_det, pose_fit, prepared, sub_ids, sub_dt,
+                    sub_grads, self.lin_vel, self.ang_vel,
+                )
+                if med_errs is None or self._vetoed_by_other_views(pose_fit, sub_ids, stamps):
                     continue
                 fc = self.flow_costs(pose_fit, sub_ids, stamps)
                 if sum(c.min() > 12 for c in fc) >= (1 if len(sub_ids) == 2 else 2):

@@ -8,7 +8,7 @@
 - **first_committed_at** · 2026-12-03T19:35:02+09:00
 
 > 브랜치: `research/cad-tracking-cv` (기준 커밋: `dev/stereo-motion-tracking` `a060ed2`)  
-> 관련 구현: [keypoints.py](../../../learning/track_b/keypoints.py) · [pose_solver.py](../../../learning/track_b/pose_solver.py) · [synth_data.py](../../../learning/track_b/synth_data.py) · [detector.py](../../../learning/track_b/detector.py) · [train.py](../../../learning/track_b/train.py) · [cad_keypoint_assist.py](../../../rig/cad_keypoint_assist.py)
+> 관련 구현: [keypoints.py](../../../learning/track_b/keypoints.py) · [pose_solver.py](../../../learning/track_b/pose_solver.py) · [synth_data.py](https://github.com/miro-han/quadpose/blob/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb/learning/track_b/synth_data.py) · [detector.py](../../../learning/track_b/detector.py) · [train.py](https://github.com/miro-han/quadpose/blob/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb/learning/track_b/train.py) · [cad_keypoint_assist.py](../../../rig/cad_keypoint_assist.py)
 
 ---
 
@@ -16,7 +16,7 @@
 
 기존 STEP 기반 추적기([cad_motion.py](../../../rig/cad_motion.py))는 정지 상태의 계단형 시편(`20261203_140908_2a3baa` 120/120, `20261203_142150_f24590` 초기화 후 54/54)에서는 100% 안정적으로 동작하지만, 복합 회전이 포함된 실물 녹화(`20261203_142509_9228b6`, 299프레임)에서는 **263/299 (88.0%)**, 이동 구간(5~16.5초) **136/169 (80.5%)**로 떨어지며 **12.60~14.26초 구간에 1.657초의 연속 추적 공백**이 발생한다.
 
-[diagnose_cad_gaps.py](../../../tools/diagnose_cad_gaps.py)로 미측정 36프레임의 탈락 단계를 전수 분해한 결과는 다음과 같다.
+[diagnose_cad_gaps.py](https://github.com/miro-han/quadpose/blob/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb/tools/diagnose_cad_gaps.py)로 미측정 36프레임의 탈락 단계를 전수 분해한 결과는 다음과 같다.
 
 | 탈락 원인 | 프레임 수 | 실제 원인 |
 |---|---:|---|
@@ -58,7 +58,7 @@
 
 ### (1) 단안(1대) · 이안(2대) · 삼안(3대) 비교 및 Hybrid 기하 검증 효과 (합성 GT, 완전 폐쇄 루프)
 
-보지 않은 Test 배경·궤적 8개(각 25프레임, **궤적·카메라별 고정 배경**으로 KLT 시간 연속성 보장, 손 가림 45% + 12번 프레임 **45° 급회전 점프** 포함)에서 **동일한 `solve_multiview_keypoints()` 추정기**로 비교했다([evaluate_all.py](../../../experiments/track_b/evaluate_all.py), [hybrid_eval_and_figures.py](../../../experiments/track_b/hybrid_eval_and_figures.py)). 모든 추정기는 GT 오차나 점프 여부를 참조하지 않고 **자신이 승인한 자세를 그대로 다음 프레임 상태(`last_pose`)에 반영하는 완전 폐쇄 루프**로 평가했으며, GT는 최종 지표 산출에만 사용했다.
+보지 않은 Test 배경·궤적 8개(각 25프레임, **궤적·카메라별 고정 배경**으로 KLT 시간 연속성 보장, 손 가림 45% + 12번 프레임 **45° 급회전 점프** 포함)에서 **동일한 `solve_multiview_keypoints()` 추정기**로 비교했다([evaluate_all.py](https://github.com/miro-han/quadpose/blob/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb/experiments/track_b/evaluate_all.py), [hybrid_eval_and_figures.py](https://github.com/miro-han/quadpose/blob/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb/experiments/track_b/hybrid_eval_and_figures.py)). 모든 추정기는 GT 오차나 점프 여부를 참조하지 않고 **자신이 승인한 자세를 그대로 다음 프레임 상태(`last_pose`)에 반영하는 완전 폐쇄 루프**로 평가했으며, GT는 최종 지표 산출에만 사용했다.
 
 또한 실루엣 검증 계층은 **실제 제품 추정기 방식(`Hybrid_Est_Mask`, 0번 프레임에서 학습한 LAB 전경 마스크 사용)**과 **GT 실루엣 마스크 상한(`Hybrid_GT_Mask`, 합성 GT 전경 마스크 사용)**을 명확히 구분해 측정했다.
 
@@ -131,6 +131,8 @@
 ## 6. 한계 및 재현 명령
 
 - **한계**: 동적 실물 STEP 시편 녹화가 1개 세션(`20261203_142509_9228b6`)뿐이고 독립적인 6-DoF Ground Truth가 없으므로, 실물 평가에서는 절대 각도 오차를 주장하지 않고 **추적 연속성(측정률·최장 공백)과 제외 시점(CAM 3) 독립 마스크 IoU**로 범위를 한정한다. 또한 합성 단독 학습 모델의 실물 Domain Gap이 존재하므로 향후 실물 영상 Fine-tuning 또는 추가 동적 세션 확보 시 추가 개선 여지가 있다.
+
+아래 연구 명령은 [v0.9.1 Git 스냅샷](https://github.com/miro-han/quadpose/tree/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb)에서 실행한다.
 
 ```powershell
 # 1. Step 0 실녹화 탈락 원인 진단

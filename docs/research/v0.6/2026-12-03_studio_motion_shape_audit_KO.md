@@ -73,6 +73,8 @@ CAM 01 영상을 고정하고 CAM 02를 이전·원래·다음 저장 프레임�
 
 프로젝트 루트에서 실행한다. 첫 명령은 원본 AVI와 기준 재생의 `vision` 폴더를 읽어 진단 디렉터리에만 쓴다. STEP 채점 환경에는 `gmsh`가 필요하다.
 
+아래 연구 명령은 [v0.9.1 Git 스냅샷](https://github.com/miro-han/quadpose/tree/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb)에서 실행한다.
+
 ```powershell
 $take = 'recordings/20261203_142509_9228b6'
 $out = 'outputs/diagnostics/20261203_142509_9228b6/motion-shape-audit'

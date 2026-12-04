@@ -7,7 +7,6 @@ import cv2
 import numpy as np
 
 from rig.box_motion import TrackingGap
-from rig.line_map import rays_for
 from rig.live_cuboid import calibrated_views
 
 
@@ -20,6 +19,12 @@ class Region:
     channel: int
     level: float
     below: bool
+
+
+def rays_for(camera, segments):
+    homogeneous = np.concatenate((segments, np.ones((*segments.shape[:-1], 1))), axis=-1)
+    rays = homogeneous @ np.linalg.inv(camera.intrinsic).T @ camera.rotation
+    return rays / np.maximum(np.linalg.norm(rays, axis=-1, keepdims=True), 1e-15)
 
 
 def components(channel, level, below, minimum):

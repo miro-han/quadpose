@@ -38,7 +38,7 @@ Phase II Best Triple은 가설에 사용한 관측의 RMS와 조건수로 후보
 .\.venv\Scripts\python.exe -m evaluation.resource_limits --threads 1 --memory-gib 3 evaluation.pose_benchmark.bench_recovery
 ```
 
-다섯 테스트에서 기존 All과 Best의 자세 일치, 홀드아웃 변경 전후 적합 해 동일성, 유효 선분 원본 인덱스, 예측 만료와 대응 제거, 정확한 평행 에지 퇴화, 한두 시점 측정 및 포즈 시드 없이 시작한 PnP를 확인했습니다. 실험에서는 한 번만 초기 자세를 제공하며 각 기법이 자기 측정 이력을 유지합니다. 작은 합성 진단은 원인과 코드 경로를 확인하기 위한 것입니다. 표의 경과 시간은 CPU 측정이며 동시 실행 중인 배치의 영향을 받을 수 있습니다. [테스트](../../../pose/test_hypotheses_recovery.py), [실험 생성기](../../../evaluation/pose_benchmark/bench_recovery.py), [프레임별 CSV](../../../evaluation/pose_benchmark/results/recovery_diagnostic/recovery_frames.csv), [가설 행렬과 요약 JSON](../../../evaluation/pose_benchmark/results/recovery_diagnostic/summary.json)
+다섯 테스트에서 기존 All과 Best의 자세 일치, 홀드아웃 변경 전후 적합 해 동일성, 유효 선분 원본 인덱스, 예측 만료와 대응 제거, 정확한 평행 에지 퇴화, 한두 시점 측정 및 포즈 시드 없이 시작한 PnP를 확인했습니다. 실험에서는 한 번만 초기 자세를 제공하며 각 기법이 자기 측정 이력을 유지합니다. 작은 합성 진단은 원인과 코드 경로를 확인하기 위한 것입니다. 표의 경과 시간은 CPU 측정이며 동시 실행 중인 배치의 영향을 받을 수 있습니다. [테스트](https://github.com/miro-han/quadpose/blob/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb/pose/test_hypotheses_recovery.py), [실험 생성기](../../../evaluation/pose_benchmark/bench_recovery.py), [프레임별 CSV](../../../evaluation/pose_benchmark/results/recovery_diagnostic/recovery_frames.csv), [가설 행렬과 요약 JSON](../../../evaluation/pose_benchmark/results/recovery_diagnostic/summary.json)
 
 ### 고장 난 홀드아웃
 

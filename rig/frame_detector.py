@@ -4,7 +4,7 @@ from itertools import combinations
 import cv2
 import numpy as np
 
-from pose.fusion import EDGES, EDGE_AXES, SIGNS, Pose, skew
+from pose.fusion import EDGES, EDGE_AXES, SIGNS, Pose, skew, visible
 from rig.box_motion import TrackingGap
 from rig.face_recognition import front_faces
 from rig.live_cuboid import CuboidMotion
@@ -36,6 +36,53 @@ def protrudes_into_background(gray, pixels):
     _, labels = cv2.connectedComponents(bright.astype(np.uint8))
     exterior = np.unique(labels[bright & ~inside])
     return np.mean(np.isin(labels[inside], exterior)) >= .12
+
+
+def solid_dark_support(gray, pixels):
+    hull = cv2.convexHull(np.int32(np.rint((pixels + .5)*SCALE - .5)))
+    x, y, w, h = cv2.boundingRect(hull)
+    x0, y0 = max(0, x), max(0, y)
+    crop = gray[y0:min(gray.shape[0], y+h), x0:min(gray.shape[1], x+w)]
+    if min(crop.shape, default=0) < 12:
+        return False
+    mask = np.zeros_like(crop)
+    cv2.fillConvexPoly(mask, hull - np.int32([x0, y0]), 1)
+    mask = cv2.erode(mask, np.ones((5, 5), np.uint8))
+    inside = mask > 0
+    return int(inside.sum()) >= 80 and float(np.mean(crop[inside] < 105)) >= .55
+
+def edge_fit_bundles(detector, pairs, prepared, stamps, available):
+    """Prepare the full-view trial followed by pair trials in input order."""
+    gradients = {i: (cv2.Sobel(prepared[i][1], cv2.CV_32F, 1, 0),
+                     cv2.Sobel(prepared[i][1], cv2.CV_32F, 0, 1), prepared[i][2]) for i in available}
+    full_count = len(detector.cameras)
+    subsets = [available] if len(available) == full_count else []
+    subsets.extend(combinations(available, 2))
+    for ids in subsets:
+        subset_detector = detector if len(ids) == full_count else pairs.get(ids)
+        if subset_detector is not None:
+            stamp = min(stamps[i] for i in ids)
+            yield ids, subset_detector, stamp, [(stamps[i] - stamp) * 1e-9 for i in ids], [gradients[i] for i in ids]
+
+
+def verified_edge_errors(geometry, detector, pose, prepared, ids, view_dt, gradients, lin_vel, ang_vel):
+    """Return per-view edge medians after independent image support checks."""
+    medians = []
+    for k, (i, dt) in enumerate(zip(ids, view_dt)):
+        shifted = silhouette_pose.shift_pose(pose, dt, lin_vel, ang_vel)
+        gray = prepared[i][1]
+        pixels = geometry.pixels(shifted, i)
+        if protrudes_into_background(gray, pixels) or not solid_dark_support(gray, pixels):
+            return None
+        errors, _, (_, support), verified = silhouette_pose.observed_edges(detector, shifted, k, gradients[k], SCALE)
+        visible_edges = visible(detector.geometry.box, shifted, detector.cameras[k])[2]
+        if not verified or support.sum() < max(4, int(np.ceil(.55 * len(visible_edges)))):
+            return None
+        median = np.median(np.abs(errors))
+        if median > 2.8:
+            return None
+        medians.append(float(median))
+    return medians
 
 
 class FrameDetector:

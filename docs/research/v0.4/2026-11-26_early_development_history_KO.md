@@ -24,7 +24,7 @@
 
 | 커밋 | 기존 코드에 더한 기능 |
 |---|---|
-| `3cc8487` | 동기 그룹과 카메라별 관측을 읽는 코드를 재사용하도록 분리하고, 일부 시점이 빠져 진단값이 무한대가 되면 JSON에 `null`로 저장한다. 오프라인 3D 재생에서 자세를 측정으로 채택하려면 3개 이상의 시점이 지지해야 한다. [관측 입력·저장](../../../perception/observations/fuse_group.py) · [재생기](../../../tools/replay_pose_3d.py) |
-| `b024f06` | 같은 관측으로 카메라 조합을 비교하는 도구와 L자 강체 예제 메시를 추가했다. L자 물체의 가시성 계산과 실물 추적은 후속 실험으로 남았다. [비교 도구](../../../tools/compare_camera_views.py) · [확장 계획](2026-11-28_next_multicamera_KO.md) |
+| `3cc8487` | 동기 그룹과 카메라별 관측을 읽는 코드를 재사용하도록 분리하고, 일부 시점이 빠져 진단값이 무한대가 되면 JSON에 `null`로 저장한다. 오프라인 3D 재생에서 자세를 측정으로 채택하려면 3개 이상의 시점이 지지해야 한다. [관측 입력·저장](../../../perception/observations/fuse_group.py) · [재생기](https://github.com/miro-han/quadpose/blob/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb/tools/replay_pose_3d.py) |
+| `b024f06` | 같은 관측으로 카메라 조합을 비교하는 도구와 L자 강체 예제 메시를 추가했다. L자 물체의 가시성 계산과 실물 추적은 후속 실험으로 남았다. [비교 도구](https://github.com/miro-han/quadpose/blob/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb/tools/compare_camera_views.py) · [확장 계획](2026-11-28_next_multicamera_KO.md) |
 | `0c26610`, `a38fff5` | 기존 녹화기에 카메라별 Canny·LSD·SAM 2 미리보기, ChArUco 두 카메라 보정, 녹색 상자 선택 영역 전달을 추가했다. [미리보기](../../../capture/edge_preview.py) · [카메라 쌍 보정](../../../rig/box_pair.py) |
 | `79d2942` | 기본 실행기를 두 카메라 통합 UI에 연결했다. 체커보드 영상 보정, 상자 실시간 추적, 이동·회전 기록, 결과 그래프와 동기화 MP4를 한 실험에서 사용할 수 있다. [실행 순서](../../guide/13_IMPLEMENTATION_GUIDE.md) · [실물 검토 항목](../../guide/15_PHYSICAL_VALIDATION.md) |

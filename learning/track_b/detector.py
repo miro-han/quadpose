@@ -10,7 +10,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 from torchvision.models import resnet18, ResNet18_Weights
 
-from learning.track_b.synth_data import ROI_SIZE, HEATMAP_SIZE
+from learning.track_b.roi import ROI_SIZE, HEATMAP_SIZE
 
 
 class ResNetKeypointDetector(nn.Module):
@@ -70,50 +70,6 @@ class ResNetKeypointDetector(nn.Module):
         coords = torch.stack([pred_x, pred_y], dim=-1)  # (B, K, 2)
         vis_logits = self.vis_head(f4)                  # (B, K)
         return coords, vis_logits, hm_logits
-
-
-def make_target_heatmaps(uv_roi, vis_roi, sigma=1.6):
-    """Create normalized 2D Gaussian spatial distributions (B, K, 48*48) for KL/CE heatmap supervision."""
-    device = uv_roi.device
-    b, k, _ = uv_roi.shape
-    scale = (HEATMAP_SIZE - 1) / float(ROI_SIZE - 1)
-    cx = (uv_roi[..., 0] * scale).reshape(b, k, 1, 1)
-    cy = (uv_roi[..., 1] * scale).reshape(b, k, 1, 1)
-    ys = torch.arange(HEATMAP_SIZE, device=device, dtype=torch.float32).reshape(1, 1, HEATMAP_SIZE, 1)
-    xs = torch.arange(HEATMAP_SIZE, device=device, dtype=torch.float32).reshape(1, 1, 1, HEATMAP_SIZE)
-    dist2 = (xs - cx) ** 2 + (ys - cy) ** 2
-    hm = torch.exp(-dist2 / (2.0 * sigma * sigma)).reshape(b, k, -1)
-    hm = hm / (hm.sum(dim=-1, keepdim=True) + 1e-8)
-    return hm
-
-
-def keypoint_loss(coords, vis_logits, hm_logits, target_uv, target_vis):
-    """Aligned Multi-task loss:
-    - Spatial Cross-Entropy on softmax(hm_logits) for visible keypoints (aligned with soft-argmax!)
-    - Smooth-L1 coordinate localization loss on visible keypoints
-    - Binary Cross-Entropy for keypoint visibility classification
-    """
-    vis_mask = target_vis > 0.5
-    b, k, _, _ = hm_logits.shape
-    if vis_mask.any():
-        loc_loss = F.smooth_l1_loss(coords[vis_mask] / ROI_SIZE, target_uv[vis_mask] / ROI_SIZE, beta=0.02)
-        target_dist = make_target_heatmaps(target_uv, target_vis)
-        log_prob = F.log_softmax(hm_logits.reshape(b, k, -1), dim=-1)
-        hm_ce = -(target_dist * log_prob).sum(dim=-1)
-        hm_loss = hm_ce[vis_mask].mean()
-    else:
-        loc_loss = coords.sum() * 0.0
-        hm_loss = hm_logits.sum() * 0.0
-    vis_loss = F.binary_cross_entropy_with_logits(vis_logits, target_vis)
-    return 10.0 * loc_loss + 0.5 * hm_loss + 1.0 * vis_loss, {
-        'loc': float(loc_loss.detach()),
-        'hm': float(hm_loss.detach()),
-        'vis': float(vis_loss.detach()),
-    }
-
-
-IMAGENET_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32).reshape(1, 3, 1, 1)
-IMAGENET_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32).reshape(1, 3, 1, 1)
 
 
 def preprocess_bgr_batch(crops_bgr):

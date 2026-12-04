@@ -13,6 +13,8 @@
 
 프로젝트 루트의 PowerShell에서 실행합니다.
 
+`evaluation\profiling\profile_pipeline` 명령은 [v0.9.1 Git 스냅샷](https://github.com/miro-han/quadpose/tree/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb)에서 실행합니다.
+
 ```powershell
 .\.venv\Scripts\python.exe .\evaluation\profiling\profile_pipeline.py --repeats 3 --kernel-trace
 .\.venv\Scripts\python.exe .\evaluation\profiling\profile_pipeline.py --e2e-only fp32 --output .\evaluation\profiling\results\e2e_fp32.json
@@ -45,14 +47,14 @@ LK 구현은 현재 마스크에서 Shi–Tomasi 특징을 찾고, 양방향 피
 
 | 조건 | 30프레임 전체 | 해당 실행의 SAM 전파 |
 | --- | ---: | ---: |
-| [FP32](../../../evaluation/profiling/results/e2e_fp32.json) | 25.919초 | 16.272초 |
-| [FP16 AMP](../../../evaluation/profiling/results/e2e_fp16.json) | 18.890초 | 7.196초 |
+| [FP32](https://github.com/miro-han/quadpose/blob/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb/evaluation/profiling/results/e2e_fp32.json) | 25.919초 | 16.272초 |
+| [FP16 AMP](https://github.com/miro-han/quadpose/blob/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb/evaluation/profiling/results/e2e_fp16.json) | 18.890초 | 7.196초 |
 
 별도 프로세스에서 각각 한 번 계측했습니다. Phase I의 18.922초는 당시 별도 실행에서 모델·입력·프롬프트·추적 단계 시간을 합한 기록입니다. Phase II 표의 두 수치는 원본 영상부터 결과 저장까지를 각각 한 타이머로 실측한 값입니다. [Phase I 실측](../v0.1/2026-11-25_environment_report_KO.md)
 
 ### GPU 전파와 정밀도
 
-RTX 3060 Laptop GPU, PyTorch `2.8.0+cu126`, CUDA 런타임 12.6에서 OpenCV·PyTorch CPU 스레드를 각각 2개로 지정했습니다. 표는 조건마다 3회 실행한 호스트 시간 중앙값과 범위입니다. IoU는 프레임별 이진 마스크를 FP32 GPU 상주 마스크와 비교한 값입니다. [계측 원본](../../../evaluation/profiling/results/profile.json)
+RTX 3060 Laptop GPU, PyTorch `2.8.0+cu126`, CUDA 런타임 12.6에서 OpenCV·PyTorch CPU 스레드를 각각 2개로 지정했습니다. 표는 조건마다 3회 실행한 호스트 시간 중앙값과 범위입니다. IoU는 프레임별 이진 마스크를 FP32 GPU 상주 마스크와 비교한 값입니다. [계측 원본](https://github.com/miro-han/quadpose/blob/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb/evaluation/profiling/results/profile.json)
 
 | 조건 | 전파 중앙값 | 전파 범위 | 전파 FPS | IoU 평균 / 최저 | PyTorch 최대 할당 |
 | --- | ---: | ---: | ---: | ---: | ---: |

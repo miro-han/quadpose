@@ -109,7 +109,7 @@ class KeypointCadMotion(CadMotion):
         # 2. Verified Track B keypoint bridging / >32-deg re-acquisition
         from learning.track_b.detector import predict_roi_keypoints
         from learning.track_b.pose_solver import solve_multiview_keypoints
-        from learning.track_b.synth_data import extract_roi_sample
+        from learning.track_b.roi import extract_roi_sample
 
         stamp = max(stamps.values())
         if self.last is None or (self.last_stamp is not None and stamp <= self.last_stamp):
@@ -124,7 +124,7 @@ class KeypointCadMotion(CadMotion):
             bbox = self._roi_bbox_from_prior(frames[s - 1], self.last, s)
             if bbox is None:
                 continue
-            crop, meta, _, _ = extract_roi_sample(frames[s - 1], bbox, rng=None, pad_scale=1.45)
+            crop, meta = extract_roi_sample(frames[s - 1], bbox, pad_scale=1.45)
             uv_p, mask_p, conf_p = predict_roi_keypoints(
                 self._kp_model, crop, meta, self._kp_device, vis_thresh=0.40,
             )

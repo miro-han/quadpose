@@ -46,6 +46,8 @@
 
 실험 브랜치 루트에서 아래 명령을 실행한다. 별도 작업 트리를 쓸 때는 Python과 녹화 폴더 경로를 원래 저장소의 경로로 지정한다. 선택 인자 `--csv 새파일.csv`는 각 출력 요청 시각, 실제 측정 대상 시각, 참여 슬롯, CAM 01 기준 중심(mm)과 Rodrigues 회전벡터(도 단위)를 저장한다. 회전벡터 성분은 Studio의 roll·pitch·yaw와 표현 방식이 다르다.
 
+아래 연구 명령은 [v0.9.1 Git 스냅샷](https://github.com/miro-han/quadpose/tree/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb)에서 실행한다.
+
 ```powershell
 python -m experiments.async_pose.replay recordings/20261203_001347_c2c0f2 --start 168 --end 176.5 --baseline
 python -m experiments.async_pose.replay recordings/20261203_001347_c2c0f2 --start 179 --end 187.5 --baseline
@@ -55,4 +57,4 @@ python -m experiments.async_pose.replay recordings/20261203_001347_c2c0f2 --star
 python -m unittest experiments.async_pose.test_async_pose
 ```
 
-[실험 진입점](../../../experiments/async_pose/replay.py) · [카메라별 단안 추정](../../../experiments/async_pose/tracker.py) · [시간 보간과 퓨전](../../../experiments/async_pose/fusion.py) · [기존 Studio 회전 추적](2026-12-03_studio_rotation_recovery_KO.md)
+[실험 진입점](https://github.com/miro-han/quadpose/blob/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb/experiments/async_pose/replay.py) · [카메라별 단안 추정](https://github.com/miro-han/quadpose/blob/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb/experiments/async_pose/tracker.py) · [시간 보간과 퓨전](https://github.com/miro-han/quadpose/blob/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb/experiments/async_pose/fusion.py) · [기존 Studio 회전 추적](2026-12-03_studio_rotation_recovery_KO.md)

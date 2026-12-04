@@ -29,13 +29,15 @@
 
 프로젝트 폴더의 PowerShell에서 실행한다. 출력은 새 파일명을 지정한다.
 
+아래 연구 명령은 [v0.9.1 Git 스냅샷](https://github.com/miro-han/quadpose/tree/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb)에서 실행한다.
+
 ```powershell
 .\.venv\Scripts\python.exe -m tools.compare_camera_views --demo --output outputs\camera_comparison\repeat.json
 .\.venv\Scripts\python.exe -m tools.compare_camera_views --session sequence.json --output outputs\camera_comparison\run01.json
 .\.venv\Scripts\python.exe -m tools.compare_camera_views --session sequence.json --reference jig.json --output outputs\camera_comparison\run01_jig.json
 ```
 
-`sequence.json`은 [기존 3D 재생 입력](2026-11-28_four_slot_multiview_replay_KO.md)과 같다. 첫 슬롯을 단안 기준으로 촬영 전에 정한다. 도구는 ① 고정 단안, ② 고정 세 대의 네 조합, ③ 가용한 모든 시점으로 적합하는 방법, ④ 세 대로 적합하고 남은 대로 검증하는 방법을 비교한다. ①~③은 같은 점·선 적합기를 사용해 시점의 효과를 본다. 단안 조건은 알려진 초기 자세에서 시작하는 모델 추적이다. 모든 조건이 각자 이전 측정으로 속도를 예측한다. 다중 조건은 최소 세 시점을 요구한다. 이 비교에서는 복구 방식 차이의 영향을 줄이기 위해 PnP 재초기화를 끈다. 기존 3D 재생기에는 재초기화가 있다. [비교 코드](../../../tools/compare_camera_views.py) · [가설 선택](../../../pose/hypotheses.py)
+`sequence.json`은 [기존 3D 재생 입력](2026-11-28_four_slot_multiview_replay_KO.md)과 같다. 첫 슬롯을 단안 기준으로 촬영 전에 정한다. 도구는 ① 고정 단안, ② 고정 세 대의 네 조합, ③ 가용한 모든 시점으로 적합하는 방법, ④ 세 대로 적합하고 남은 대로 검증하는 방법을 비교한다. ①~③은 같은 점·선 적합기를 사용해 시점의 효과를 본다. 단안 조건은 알려진 초기 자세에서 시작하는 모델 추적이다. 모든 조건이 각자 이전 측정으로 속도를 예측한다. 다중 조건은 최소 세 시점을 요구한다. 이 비교에서는 복구 방식 차이의 영향을 줄이기 위해 PnP 재초기화를 끈다. 기존 3D 재생기에는 재초기화가 있다. [비교 코드](https://github.com/miro-han/quadpose/blob/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb/tools/compare_camera_views.py) · [가설 선택](../../../pose/hypotheses.py)
 
 `jig.json`의 `session_key`와 `calibration_id`는 해당 세션 값을 복사한다. `poses`에는 독립적으로 기준을 아는 그룹만 넣는다. 예를 들어 그룹 42에서 물체 축이 세계 축과 일치하고 물체 원점이 세계 (0.1, 0, 0) m에 있었다면 다음과 같다.
 
@@ -52,13 +54,13 @@
 계획 작성 당시 확인한 PC는 RTX 4070 SUPER, VRAM 12,282 MiB, 드라이버 621.40이었다. 당시 환경 점검에서는 가상환경에 PyTorch가 없었고 DirectShow가 열거한 카메라는 0대였다. 이후 `79d2942`에서 두 카메라 실시간 경로가 추가됐다. 아래 실험은 네 카메라에서 CUDA 가용 여부, 모델 로딩, 동시 VRAM 사용량과 실제 측정 빈도를 확인하기 위한 계획이다. [두 카메라 실행 절차](../../guide/13_IMPLEMENTATION_GUIDE.md)
 
 1. **입력부터 측정한다.** 기존 CameraWorker가 주는 프레임·순번·호스트 수신 시각을 카메라별 짧은 버퍼에 둔다. 점멸로 추정한 오프셋을 적용한 뒤 제한 시간 안에 도착한 서로 다른 3~4개 시점으로만 그룹을 만든다. 같은 프레임 재사용과 모호한 매칭을 제외한다. 오래된 프레임을 버린 횟수도 센다. 호스트 수신 시각과 센서 노출 사이 차이는 화면에 찍히는 LED로 확인한다. 현행 align은 녹화 전체를 사용하므로 라이브 경로에는 시작 점멸 초기화, 주기적 드리프트 검사, 동기 이탈 상태가 필요하다. [캡처 워커](../../../capture/camera_core.py) · [오프라인 기준 동기화](../../../rig/synchronize.py)
-2. **파일 왕복을 제거한다.** 현재 SAM 세션은 영상을 JPEG로 풀고 폴더로 predictor 상태를 초기화한다. 라이브 첫 버전은 GPU 모델 가중치를 공유하고 카메라마다 프롬프트·마스크 상태를 분리한다. 먼저 첫 프레임·재검출 프레임에 SAM 이미지 예측을 적용하고, 사이 프레임은 판의 LK 추적과 Canny/LSD로 갱신한다. 인라이어 비율 저하·마스크 점프·큰 재투영 오차에서 SAM을 다시 호출한다. 마스크를 잃은 시점은 관측에서 제외한다. 네 카메라 매 프레임 SAM 방식과 동일 입력에서 비교한다. [기존 SAM 세션](../../../perception/segmentation/sam_session.py) · [팀 LK 구현](../../../evaluation/profiling/lk_mask.py) · [Meta 공식 구현](https://github.com/facebookresearch/sam2)
+2. **파일 왕복을 제거한다.** 현재 SAM 세션은 영상을 JPEG로 풀고 폴더로 predictor 상태를 초기화한다. 라이브 첫 버전은 GPU 모델 가중치를 공유하고 카메라마다 프롬프트·마스크 상태를 분리한다. 먼저 첫 프레임·재검출 프레임에 SAM 이미지 예측을 적용하고, 사이 프레임은 판의 LK 추적과 Canny/LSD로 갱신한다. 인라이어 비율 저하·마스크 점프·큰 재투영 오차에서 SAM을 다시 호출한다. 마스크를 잃은 시점은 관측에서 제외한다. 네 카메라 매 프레임 SAM 방식과 동일 입력에서 비교한다. [기존 SAM 세션](../../../perception/segmentation/sam_session.py) · [팀 LK 구현](https://github.com/miro-han/quadpose/blob/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb/evaluation/profiling/lk_mask.py) · [Meta 공식 구현](https://github.com/facebookresearch/sam2)
 3. **자세 추정기는 유지한다.** 메모리의 픽셀 관측을 기존 Detections 형태로 변환하고 그룹 시각으로 RecoveryTracker.step을 한 번 호출한다. GPU는 우선 분할을 맡고, Canny/LSD와 작은 자세 최적화는 현재 CPU 경로로 시작한다. 화면에는 최근 측정 시각과 measured/predicted/lost를 표시한다. 녹화·파일 쓰기는 추정 루프와 분리한다. 녹화 영상을 원래 타임스탬프로 재생해 라이브 입력과 오프라인 결과를 먼저 대조한다. [기존 자세 추정기](../../../pose/recovery.py)
 4. **통과 기준을 촬영 전에 정한다.** 제안하는 첫 목표는 네 대 입력에서 60초 동안 측정 자세 10 Hz 이상, 프레임 수신부터 자세 표시까지 p95 150 ms 이하이다. 단기 예측은 측정 Hz에서 제외한다. 입력 FPS·그룹 성립률·드롭률·SAM 호출 간격·VRAM 피크·단계별 p50/p95를 함께 남긴다. 카메라가 보는 LED와 출력 화면을 외부 고속 영상으로 함께 찍으면 노출부터 화면까지의 전체 지연도 확인할 수 있다. 수치는 팀이 바꿀 수 있는 목표다. [팀 GPU 측정 절차와 단안 LK 실패 사례](../v0.2/2026-11-26_sam_lk_profiling_KO.md)
 
 ## 2. 보다 복잡한 강체 추적
 
-**첫 물체는 두 팔 길이가 다른 L자 블록을 권한다.** 직선 특징을 그대로 사용할 수 있고, 안쪽 오목 모서리에서 어떤 변이 가려지는지 실제로 시험할 수 있다. [예제 OBJ](../../../models/l_prism_example.obj)는 외곽 120 × 80 × 20 mm, 팔 폭 30·40 mm, 단위 m로 만든 가상 메시다. 원점은 바깥쪽 아래 모서리다. 실물과 좌표 원점·치수가 일치하는지부터 측정한다.
+**첫 물체는 두 팔 길이가 다른 L자 블록을 권한다.** 직선 특징을 그대로 사용할 수 있고, 안쪽 오목 모서리에서 어떤 변이 가려지는지 실제로 시험할 수 있다. [예제 OBJ](https://github.com/miro-han/quadpose/blob/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb/models/l_prism_example.obj)는 외곽 120 × 80 × 20 mm, 팔 폭 30·40 mm, 단위 m로 만든 가상 메시다. 원점은 바깥쪽 아래 모서리다. 실물과 좌표 원점·치수가 일치하는지부터 측정한다.
 
 | 작업 | 기존 코드에서 바꿀 부분 | 검증 |
 |---|---|---|

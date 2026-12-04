@@ -135,6 +135,12 @@ def outline_seeds(detector, contours):
     return sorted(proposals, key=lambda p: p[0])
 
 
+def camera_points(points, pose, camera):
+    """Return rotated body offsets and the corresponding optical-frame points."""
+    offsets = points @ pose.rotation.T
+    return offsets, (offsets + pose.translation - camera.center) @ camera.rotation.T
+
+
 def image_jacobian(jacobian, camera, normals, offsets):
     # projectPoints gives d(pixel)/d(camera translation). Chain through
     # camera extrinsics and the infinitesimal rotation about the box center.
@@ -163,28 +169,29 @@ def fit_outlines(detector, pose, references):
     return fit_outline_seeds(detector, [pose], references)[0]
 
 
+def outline_residuals(detector, references, rotations, centers):
+    """Evaluate projected support and its Jacobian for a batch of poses."""
+    offsets = detector.vertices @ rotations.transpose(0, 2, 1)
+    batch = np.arange(len(centers))[:, None]
+    errors, jacobians = [], []
+    for i, reference in references:
+        cam = detector.cameras[i]
+        xyz = (offsets + centers[:, None] - cam.center) @ cam.rotation.T
+        uv, jac = cv2.projectPoints(xyz.reshape(-1, 3), np.zeros(3), np.zeros(3),
+                                    cam.intrinsic, detector.geometry.dist[i])
+        projected = uv.reshape(-1, 8, 2) @ DIRECTIONS
+        vertices = projected.argmax(axis=1)
+        errors.append(reference - projected.max(axis=1))
+        jacobians.append(image_jacobian(jac[:, 3:6].reshape(-1, 8, 2, 3)[batch, vertices],
+                                        cam, DIRECTIONS.T, offsets[batch, vertices]))
+    return np.concatenate(errors, axis=1), np.concatenate(jacobians, axis=1)
+
 def fit_outline_seeds(detector, seeds, references):
     """Fit independent seeds together; each keeps its own robust step and stopping decision."""
-    def evaluate(rotations, centers):
-        offsets = detector.vertices @ rotations.transpose(0, 2, 1)
-        batch = np.arange(len(centers))[:, None]
-        errors, jacobians = [], []
-        for i, reference in references:
-            cam = detector.cameras[i]
-            xyz = (offsets + centers[:, None] - cam.center) @ cam.rotation.T
-            uv, jac = cv2.projectPoints(xyz.reshape(-1, 3), np.zeros(3), np.zeros(3),
-                                        cam.intrinsic, detector.geometry.dist[i])
-            projected = uv.reshape(-1, 8, 2) @ DIRECTIONS
-            vertices = projected.argmax(axis=1)
-            errors.append(reference - projected.max(axis=1))
-            jacobians.append(image_jacobian(jac[:, 3:6].reshape(-1, 8, 2, 3)[batch, vertices],
-                                            cam, DIRECTIONS.T, offsets[batch, vertices]))
-        return np.concatenate(errors, axis=1), np.concatenate(jacobians, axis=1)
-
     rotations = np.stack([p.rotation for p in seeds])
     centers = np.stack([p.translation for p in seeds])
     active = np.arange(len(seeds))
-    residual, jacobian = evaluate(rotations, centers)
+    residual, jacobian = outline_residuals(detector, references, rotations, centers)
     for _ in range(10):
         steps = np.stack([solve_step(j, r) for j, r in zip(jacobian, residual)])
         steps *= np.minimum(1., .2 / np.maximum(1e-8, np.linalg.norm(steps[:, :3], axis=1)))[:, None]
@@ -194,7 +201,7 @@ def fit_outline_seeds(detector, seeds, references):
         active, steps = active[moving], steps[moving]
         trial_rotations = np.stack([cv2.Rodrigues(step[:3])[0] for step in steps]) @ rotations[active]
         trial_centers = centers[active] + steps[:, 3:]
-        errors, derivatives = evaluate(trial_rotations, trial_centers)
+        errors, derivatives = outline_residuals(detector, references, trial_rotations, trial_centers)
         improved = np.sqrt(9 + errors**2).sum(axis=1) < np.sqrt(9 + residual[moving]**2).sum(axis=1)
         if not improved.any():
             break

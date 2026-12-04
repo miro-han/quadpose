@@ -13,6 +13,8 @@ The benchmark compares four-view projection fitting with three-of-four fusion on
 
 From `Team7_Plate_Tracking`, using Python 3.10+ and NumPy:
 
+아래 연구 명령은 [v0.9.1 Git 스냅샷](https://github.com/miro-han/quadpose/tree/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb)에서 실행한다.
+
 ```powershell
 python -B -m pose.synthetic_benchmark
 python -B -m pose.synthetic_benchmark --autonomous

@@ -12,8 +12,8 @@ import numpy as np
 import rig.silhouette_pose as sp
 import rig.surface_pose as sfp
 from capture.live_board import tracking_view_sets
-from experiments.async_pose.fusion import Result, angle
-from experiments.async_pose.pipeline import AsyncPose
+from rig.async_pose.fusion import Result, angle
+from rig.async_pose.pipeline import AsyncPose
 from rig.box_motion import TrackingGap
 from rig.common import load_json
 from rig.frame_flow import CameraFlow
@@ -21,8 +21,7 @@ from rig.frame_motion import FrameMotion
 from rig.offline_mocap import reconstruct_take
 from rig.pose_handover import PoseHandover
 from rig.take_coordinates import camera_quaternion, frd_attitude, frd_vector, relative_angles
-from tools.motion_results import timestamps
-from tools.rehearse_pose_handover import ReplayCamera
+from capture.replay import ReplayCamera, timestamps
 
 
 def evaluate_online_stream(take_path: Path, *, hardware_aware: bool, use_assist: bool = True, max_seconds: float | None = None):
@@ -65,7 +64,7 @@ def evaluate_online_stream(take_path: Path, *, hardware_aware: bool, use_assist:
             ok, frame_im = caps[slot].read()
             if not ok:
                 continue
-            workers[slot].frames.append((now_ns, idx, 0, frame_im))
+            workers[slot].append(now_ns, idx, 0, frame_im)
             flows[slot - 1].observe(now_ns, frame_im)
             if not all(workers[s].frames for s in slots):
                 continue
@@ -180,7 +179,7 @@ def main():
     orig_sup = sfp.supported
     with patch("rig.silhouette_pose.observed_edges",
                lambda det, pose, i, g, s, **kw: orig_obs(det, pose, i, g, s, subpixel=False)), \
-         patch("experiments.async_pose.tracker.supported",
+         patch("rig.async_pose.tracker.supported",
                lambda tr, res, rad, **kw: orig_sup(tr, res, rad, allow_wireframe=False)):
         stock = evaluate_online_stream(args.take, hardware_aware=False, use_assist=True, max_seconds=args.max_seconds)
 

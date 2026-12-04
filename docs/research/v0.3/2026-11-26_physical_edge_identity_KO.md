@@ -39,4 +39,4 @@ python -B -m evaluation.resource_limits --threads 1 --memory-gib 3 evaluation.ed
 python -B -m evaluation.resource_limits --threads 1 --memory-gib 3 evaluation.edge_identity.test_check
 ```
 
-CPU 한 스레드와 3 GiB 커밋 상한에서 실행했다. 4개 테스트를 통과했다. CSV에는 물리 에지 ID 단위의 2대 이상 재현율, 전체 지정 카메라 복구 수, 오답 분류도 있다. [요약](../../../evaluation/edge_identity/results/summary.csv) · [프레임별 집계](../../../evaluation/edge_identity/results/validation_frames.csv) · [검사 설정](../../../evaluation/edge_identity/results/protocol.json)
+CPU 한 스레드와 3 GiB 커밋 상한에서 실행했다. 4개 테스트를 통과했다. CSV에는 물리 에지 ID 단위의 2대 이상 재현율, 전체 지정 카메라 복구 수, 오답 분류도 있다. [요약](https://github.com/miro-han/quadpose/blob/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb/evaluation/edge_identity/results/summary.csv) · [프레임별 집계](https://github.com/miro-han/quadpose/blob/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb/evaluation/edge_identity/results/validation_frames.csv) · [검사 설정](https://github.com/miro-han/quadpose/blob/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb/evaluation/edge_identity/results/protocol.json)
