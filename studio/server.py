@@ -1372,9 +1372,10 @@ def main() -> None:
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--no-browser", action="store_true")
+    parser.add_argument("--opencv-threads", type=int, default=2, help="OpenCV thread budget in the main process")
     args = parser.parse_args()
 
-    cv2.setNumThreads(2)
+    cv2.setNumThreads(args.opencv_threads)
     try:
         server = StudioHTTPServer((args.host, args.port), StudioHandler)
     except OSError as exc:

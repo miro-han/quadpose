@@ -38,6 +38,8 @@ Remove-Item Env:QUADPOSE_BUILD_NATIVE
 
 `QUADPOSE_NATIVE=auto`가 기본값입니다. 확장을 찾으면 C++ 모서리 커널을 사용합니다. `QUADPOSE_NATIVE=0`은 Python 구현을 선택하고, `QUADPOSE_NATIVE=1`은 네이티브 모듈을 요구합니다. 실제 백엔드는 설치 환경에서 `python -c "from rig.native import backend; print(backend)"`로 확인할 수 있습니다. 저장소 루트에서 직접 실행하는 Studio에도 적용하려면 빌드 환경에 pybind11을 설치한 뒤 `QUADPOSE_BUILD_NATIVE=1`로 `python setup.py build_ext --inplace`를 실행합니다. [빌드 및 재생 검증](docs/development/v0.9/2026-12-05_v0.9.3_native_performance_KO.md)
 
+Studio의 주 프로세스는 기본적으로 OpenCV 2스레드를 사용합니다. `QuadPose_Studio.cmd --opencv-threads 1`로 시작하면 주 프로세스에서 1스레드를 사용합니다. [스레드별 실측](docs/development/v0.9/2026-12-05_v0.9.3_native_performance_KO.md#후속-검증--cpu-병렬성)
+
 ## 카메라 연결부터 녹화까지
 
 1. **실시간 추적**에서 슬롯별 장치, 해상도, 요청 FPS를 선택하고 연결합니다.

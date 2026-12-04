@@ -1,0 +1,2086 @@
+{
+  "baseline_commit": "4e5c9cecb7eac9f0c57b9ec960117626039ee575",
+  "env": {
+    "cpu": "AMD Ryzen 7 6800H",
+    "physical_cores": 8,
+    "logical_cpus": 16,
+    "openblas_threads": 1,
+    "opencv_version": "5.0.0",
+    "opencv_parallel_framework": "Concurrency",
+    "assist_opencv_threads": 1
+  },
+  "replay": {
+    "normal": {
+      "take": "20261203_153653_de0375",
+      "start": 1,
+      "duration_s": 3.0,
+      "exact_row_count": 48,
+      "exact_6dof_rows": 48,
+      "opencv_threads": {
+        "1": [
+          {
+            "backend": "native",
+            "dur_s": 3.0,
+            "bundles": 48,
+            "full_6dof": 48,
+            "full_pct": 100.0,
+            "pos_only": 0,
+            "three_cam_pct": 77.08,
+            "max_rot_gap_s": 0.139,
+            "jumps_gt25_deg": 0,
+            "assist_published": 0,
+            "assist_agree": 0,
+            "lat_p50_ms": 93.28,
+            "lat_p95_ms": 115.22,
+            "lat_p99_ms": 132.37,
+            "lat_max_ms": 136.91,
+            "estimate_hz": 11.186843451754438,
+            "replay_hz": 5.979681416275985,
+            "decoded": {
+              "1": 46,
+              "3": 45,
+              "2": 45
+            },
+            "stage_s": {
+              "decode": 0.6003801000042586,
+              "feed": 2.996982399999979,
+              "estimate": 4.290754599991487,
+              "output": 0.021031999989645556
+            },
+            "wall_s": 8.027183500002138,
+            "cpu_s": 9.953125,
+            "sources": {
+              "silhouette": 37,
+              "surface": 11
+            },
+            "start": 1,
+            "ram_bytes": 33492262912,
+            "peak_working_set_bytes": 228028416,
+            "opencv_threads": 1,
+            "blas_threads": "1",
+            "cpu_one_core_pct": 123.99274290910814,
+            "take": "20261203_153653_de0375"
+          },
+          {
+            "backend": "native",
+            "dur_s": 3.0,
+            "bundles": 48,
+            "full_6dof": 48,
+            "full_pct": 100.0,
+            "pos_only": 0,
+            "three_cam_pct": 77.08,
+            "max_rot_gap_s": 0.139,
+            "jumps_gt25_deg": 0,
+            "assist_published": 0,
+            "assist_agree": 0,
+            "lat_p50_ms": 94.56,
+            "lat_p95_ms": 119.59,
+            "lat_p99_ms": 128.63,
+            "lat_max_ms": 134.64,
+            "estimate_hz": 10.867017522034319,
+            "replay_hz": 5.80677105555342,
+            "decoded": {
+              "1": 46,
+              "3": 45,
+              "2": 45
+            },
+            "stage_s": {
+              "decode": 0.6049327999862726,
+              "feed": 3.0954759000378544,
+              "estimate": 4.41703529994993,
+              "output": 0.02239620000909781
+            },
+            "wall_s": 8.266211900001508,
+            "cpu_s": 9.78125,
+            "sources": {
+              "silhouette": 37,
+              "surface": 11
+            },
+            "start": 1,
+            "ram_bytes": 33492262912,
+            "peak_working_set_bytes": 226750464,
+            "opencv_threads": 1,
+            "blas_threads": "1",
+            "cpu_one_core_pct": 118.32808205652478,
+            "take": "20261203_153653_de0375"
+          }
+        ],
+        "2": [
+          {
+            "backend": "native",
+            "dur_s": 3.0,
+            "bundles": 48,
+            "full_6dof": 48,
+            "full_pct": 100.0,
+            "pos_only": 0,
+            "three_cam_pct": 77.08,
+            "max_rot_gap_s": 0.139,
+            "jumps_gt25_deg": 0,
+            "assist_published": 0,
+            "assist_agree": 0,
+            "lat_p50_ms": 110.62,
+            "lat_p95_ms": 128.21,
+            "lat_p99_ms": 137.96,
+            "lat_max_ms": 144.36,
+            "estimate_hz": 9.809130465306028,
+            "replay_hz": 5.404072400880055,
+            "decoded": {
+              "1": 46,
+              "3": 45,
+              "2": 45
+            },
+            "stage_s": {
+              "decode": 0.642072200003895,
+              "feed": 3.192713000025833,
+              "estimate": 4.8934001000161516,
+              "output": 0.029823899996699765
+            },
+            "wall_s": 8.882190399999672,
+            "cpu_s": 12.671875,
+            "sources": {
+              "silhouette": 37,
+              "surface": 11
+            },
+            "start": 1,
+            "ram_bytes": 33492262912,
+            "peak_working_set_bytes": 229187584,
+            "opencv_threads": 2,
+            "blas_threads": "1",
+            "cpu_one_core_pct": 142.6661040727124,
+            "take": "20261203_153653_de0375"
+          },
+          {
+            "backend": "native",
+            "dur_s": 3.0,
+            "bundles": 48,
+            "full_6dof": 48,
+            "full_pct": 100.0,
+            "pos_only": 0,
+            "three_cam_pct": 77.08,
+            "max_rot_gap_s": 0.139,
+            "jumps_gt25_deg": 0,
+            "assist_published": 0,
+            "assist_agree": 0,
+            "lat_p50_ms": 90.9,
+            "lat_p95_ms": 115.38,
+            "lat_p99_ms": 119.31,
+            "lat_max_ms": 119.43,
+            "estimate_hz": 11.555851149945799,
+            "replay_hz": 6.302232542244311,
+            "decoded": {
+              "1": 46,
+              "3": 45,
+              "2": 45
+            },
+            "stage_s": {
+              "decode": 0.575239200006763,
+              "feed": 2.7636619999611867,
+              "estimate": 4.153739900000801,
+              "output": 0.019451199979812372
+            },
+            "wall_s": 7.616348600000492,
+            "cpu_s": 11.5625,
+            "sources": {
+              "silhouette": 37,
+              "surface": 11
+            },
+            "start": 1,
+            "ram_bytes": 33492262912,
+            "peak_working_set_bytes": 230629376,
+            "opencv_threads": 2,
+            "blas_threads": "1",
+            "cpu_one_core_pct": 151.81159118687467,
+            "take": "20261203_153653_de0375"
+          }
+        ],
+        "4": [
+          {
+            "backend": "native",
+            "dur_s": 3.0,
+            "bundles": 48,
+            "full_6dof": 48,
+            "full_pct": 100.0,
+            "pos_only": 0,
+            "three_cam_pct": 77.08,
+            "max_rot_gap_s": 0.139,
+            "jumps_gt25_deg": 0,
+            "assist_published": 0,
+            "assist_agree": 0,
+            "lat_p50_ms": 103.04,
+            "lat_p95_ms": 127.84,
+            "lat_p99_ms": 147.06,
+            "lat_max_ms": 161.46,
+            "estimate_hz": 10.18998159215102,
+            "replay_hz": 5.9288100358243225,
+            "decoded": {
+              "1": 46,
+              "3": 45,
+              "2": 45
+            },
+            "stage_s": {
+              "decode": 0.6307636000128696,
+              "feed": 2.5963114999685786,
+              "estimate": 4.710509000033198,
+              "output": 0.022594599940930493
+            },
+            "wall_s": 8.096059700001206,
+            "cpu_s": 14.9375,
+            "sources": {
+              "silhouette": 37,
+              "surface": 11
+            },
+            "start": 1,
+            "ram_bytes": 33492262912,
+            "peak_working_set_bytes": 231342080,
+            "opencv_threads": 4,
+            "blas_threads": "1",
+            "cpu_one_core_pct": 184.50333314609546,
+            "take": "20261203_153653_de0375"
+          }
+        ],
+        "8": [
+          {
+            "backend": "native",
+            "dur_s": 3.0,
+            "bundles": 48,
+            "full_6dof": 48,
+            "full_pct": 100.0,
+            "pos_only": 0,
+            "three_cam_pct": 77.08,
+            "max_rot_gap_s": 0.139,
+            "jumps_gt25_deg": 0,
+            "assist_published": 0,
+            "assist_agree": 0,
+            "lat_p50_ms": 84.98,
+            "lat_p95_ms": 107.23,
+            "lat_p99_ms": 133.2,
+            "lat_max_ms": 151.56,
+            "estimate_hz": 12.543863669993469,
+            "replay_hz": 7.111329297227229,
+            "decoded": {
+              "1": 46,
+              "3": 45,
+              "2": 45
+            },
+            "stage_s": {
+              "decode": 0.5659716999944067,
+              "feed": 2.2015596999845,
+              "estimate": 3.826572199985094,
+              "output": 0.018072799990477506
+            },
+            "wall_s": 6.749792900001921,
+            "cpu_s": 16.875,
+            "sources": {
+              "silhouette": 37,
+              "surface": 11
+            },
+            "start": 1,
+            "ram_bytes": 33492262912,
+            "peak_working_set_bytes": 232185856,
+            "opencv_threads": 8,
+            "blas_threads": "1",
+            "cpu_one_core_pct": 250.00767060564476,
+            "take": "20261203_153653_de0375"
+          }
+        ]
+      }
+    },
+    "compound": {
+      "take": "20261203_153653_de0375",
+      "start": 45,
+      "duration_s": 5.0,
+      "exact_row_count": 80,
+      "exact_6dof_rows": 71,
+      "opencv_threads": {
+        "1": [
+          {
+            "backend": "native",
+            "dur_s": 5.0,
+            "bundles": 80,
+            "full_6dof": 71,
+            "full_pct": 88.75,
+            "pos_only": 0,
+            "three_cam_pct": 42.25,
+            "max_rot_gap_s": 0.217,
+            "jumps_gt25_deg": 0,
+            "assist_published": 0,
+            "assist_agree": 0,
+            "lat_p50_ms": 90.07,
+            "lat_p95_ms": 589.76,
+            "lat_p99_ms": 858.46,
+            "lat_max_ms": 908.51,
+            "estimate_hz": 5.856709467954639,
+            "replay_hz": 4.039269291338656,
+            "decoded": {
+              "3": 74,
+              "2": 75,
+              "1": 75
+            },
+            "stage_s": {
+              "decode": 1.0116832000057912,
+              "feed": 4.965637199988123,
+              "estimate": 13.659547300019767,
+              "output": 0.02997379998123506
+            },
+            "wall_s": 19.805562399997143,
+            "cpu_s": 21.546875,
+            "sources": {
+              "silhouette": 24,
+              "prior_edge": 9,
+              "surface": 38,
+              "gap": 9
+            },
+            "start": 45,
+            "ram_bytes": 33492262912,
+            "peak_working_set_bytes": 275234816,
+            "opencv_threads": 1,
+            "blas_threads": "1",
+            "cpu_one_core_pct": 108.79203813976576,
+            "take": "20261203_153653_de0375"
+          },
+          {
+            "backend": "native",
+            "dur_s": 5.0,
+            "bundles": 80,
+            "full_6dof": 71,
+            "full_pct": 88.75,
+            "pos_only": 0,
+            "three_cam_pct": 42.25,
+            "max_rot_gap_s": 0.217,
+            "jumps_gt25_deg": 0,
+            "assist_published": 0,
+            "assist_agree": 0,
+            "lat_p50_ms": 88.99,
+            "lat_p95_ms": 514.43,
+            "lat_p99_ms": 849.49,
+            "lat_max_ms": 861.9,
+            "estimate_hz": 6.076959111538398,
+            "replay_hz": 4.217099908930838,
+            "decoded": {
+              "3": 74,
+              "2": 75,
+              "1": 75
+            },
+            "stage_s": {
+              "decode": 0.955329200012784,
+              "feed": 4.698949900019215,
+              "estimate": 13.164478899998358,
+              "output": 0.02735049999319017
+            },
+            "wall_s": 18.97038290000637,
+            "cpu_s": 20.78125,
+            "sources": {
+              "silhouette": 24,
+              "prior_edge": 9,
+              "surface": 38,
+              "gap": 9
+            },
+            "start": 45,
+            "ram_bytes": 33492262912,
+            "peak_working_set_bytes": 273883136,
+            "opencv_threads": 1,
+            "blas_threads": "1",
+            "cpu_one_core_pct": 109.54575935308623,
+            "take": "20261203_153653_de0375"
+          }
+        ],
+        "2": [
+          {
+            "backend": "native",
+            "dur_s": 5.0,
+            "bundles": 80,
+            "full_6dof": 71,
+            "full_pct": 88.75,
+            "pos_only": 0,
+            "three_cam_pct": 42.25,
+            "max_rot_gap_s": 0.217,
+            "jumps_gt25_deg": 0,
+            "assist_published": 0,
+            "assist_agree": 0,
+            "lat_p50_ms": 97.66,
+            "lat_p95_ms": 795.55,
+            "lat_p99_ms": 893.16,
+            "lat_max_ms": 945.11,
+            "estimate_hz": 5.38965777223093,
+            "replay_hz": 3.8084882815593013,
+            "decoded": {
+              "3": 74,
+              "2": 75,
+              "1": 75
+            },
+            "stage_s": {
+              "decode": 1.0443976000169641,
+              "feed": 4.9463240999757545,
+              "estimate": 14.843242999988433,
+              "output": 0.03036489999794867
+            },
+            "wall_s": 21.00570990000415,
+            "cpu_s": 26.609375,
+            "sources": {
+              "silhouette": 24,
+              "prior_edge": 9,
+              "surface": 38,
+              "gap": 9
+            },
+            "start": 45,
+            "ram_bytes": 33492262912,
+            "peak_working_set_bytes": 276647936,
+            "opencv_threads": 2,
+            "blas_threads": "1",
+            "cpu_one_core_pct": 126.67686608389629,
+            "take": "20261203_153653_de0375"
+          },
+          {
+            "backend": "native",
+            "dur_s": 5.0,
+            "bundles": 80,
+            "full_6dof": 71,
+            "full_pct": 88.75,
+            "pos_only": 0,
+            "three_cam_pct": 42.25,
+            "max_rot_gap_s": 0.217,
+            "jumps_gt25_deg": 0,
+            "assist_published": 0,
+            "assist_agree": 0,
+            "lat_p50_ms": 88.04,
+            "lat_p95_ms": 547.71,
+            "lat_p99_ms": 944.21,
+            "lat_max_ms": 1250.72,
+            "estimate_hz": 5.843104934225068,
+            "replay_hz": 4.138542147314144,
+            "decoded": {
+              "3": 74,
+              "2": 75,
+              "1": 75
+            },
+            "stage_s": {
+              "decode": 0.9827763999419403,
+              "feed": 4.504829799996514,
+              "estimate": 13.691350900000543,
+              "output": 0.029842900003131945
+            },
+            "wall_s": 19.330478500000027,
+            "cpu_s": 24.5625,
+            "sources": {
+              "silhouette": 24,
+              "prior_edge": 9,
+              "surface": 38,
+              "gap": 9
+            },
+            "start": 45,
+            "ram_bytes": 33492262912,
+            "peak_working_set_bytes": 276774912,
+            "opencv_threads": 2,
+            "blas_threads": "1",
+            "cpu_one_core_pct": 127.06617686675457,
+            "take": "20261203_153653_de0375"
+          }
+        ],
+        "4": [
+          {
+            "backend": "native",
+            "dur_s": 5.0,
+            "bundles": 80,
+            "full_6dof": 71,
+            "full_pct": 88.75,
+            "pos_only": 0,
+            "three_cam_pct": 42.25,
+            "max_rot_gap_s": 0.217,
+            "jumps_gt25_deg": 0,
+            "assist_published": 0,
+            "assist_agree": 0,
+            "lat_p50_ms": 91.94,
+            "lat_p95_ms": 616.22,
+            "lat_p99_ms": 967.57,
+            "lat_max_ms": 969.79,
+            "estimate_hz": 5.5285881392259,
+            "replay_hz": 4.060685585749664,
+            "decoded": {
+              "3": 74,
+              "2": 75,
+              "1": 75
+            },
+            "stage_s": {
+              "decode": 1.018904099932115,
+              "feed": 4.048110199946677,
+              "estimate": 14.470240499991633,
+              "output": 0.02981740000541322
+            },
+            "wall_s": 19.70110669999849,
+            "cpu_s": 29.171875,
+            "sources": {
+              "silhouette": 24,
+              "prior_edge": 9,
+              "surface": 38,
+              "gap": 9
+            },
+            "start": 45,
+            "ram_bytes": 33492262912,
+            "peak_working_set_bytes": 278753280,
+            "opencv_threads": 4,
+            "blas_threads": "1",
+            "cpu_one_core_pct": 148.0722654022387,
+            "take": "20261203_153653_de0375"
+          }
+        ],
+        "8": [
+          {
+            "backend": "native",
+            "dur_s": 5.0,
+            "bundles": 80,
+            "full_6dof": 71,
+            "full_pct": 88.75,
+            "pos_only": 0,
+            "three_cam_pct": 42.25,
+            "max_rot_gap_s": 0.217,
+            "jumps_gt25_deg": 0,
+            "assist_published": 0,
+            "assist_agree": 0,
+            "lat_p50_ms": 110.39,
+            "lat_p95_ms": 613.0,
+            "lat_p99_ms": 1040.74,
+            "lat_max_ms": 1320.14,
+            "estimate_hz": 5.13974358898068,
+            "replay_hz": 3.8722407223360955,
+            "decoded": {
+              "3": 74,
+              "2": 75,
+              "1": 75
+            },
+            "stage_s": {
+              "decode": 1.1005362999858335,
+              "feed": 3.8364586000243435,
+              "estimate": 15.564978800015524,
+              "output": 0.03509110000595683
+            },
+            "wall_s": 20.65987260000111,
+            "cpu_s": 37.390625,
+            "sources": {
+              "silhouette": 24,
+              "prior_edge": 9,
+              "surface": 38,
+              "gap": 9
+            },
+            "start": 45,
+            "ram_bytes": 33492262912,
+            "peak_working_set_bytes": 287985664,
+            "opencv_threads": 8,
+            "blas_threads": "1",
+            "cpu_one_core_pct": 180.9818759482476,
+            "take": "20261203_153653_de0375"
+          }
+        ]
+      }
+    }
+  },
+  "parallel_trial": {
+    "base": {
+      "backend": "native",
+      "dur_s": 5.0,
+      "bundles": 80,
+      "full_6dof": 71,
+      "full_pct": 88.75,
+      "pos_only": 0,
+      "three_cam_pct": 42.25,
+      "max_rot_gap_s": 0.217,
+      "jumps_gt25_deg": 0,
+      "assist_published": 0,
+      "assist_agree": 0,
+      "lat_p50_ms": 100.71,
+      "lat_p95_ms": 633.88,
+      "lat_p99_ms": 996.15,
+      "lat_max_ms": 1007.05,
+      "estimate_hz": 5.3320106747730405,
+      "replay_hz": 3.7340385488315326,
+      "decoded": {
+        "3": 74,
+        "2": 75,
+        "1": 75
+      },
+      "stage_s": {
+        "decode": 1.0480659000531887,
+        "feed": 5.1934340000734664,
+        "estimate": 15.003720899978362,
+        "output": 0.031957999999576714
+      },
+      "wall_s": 21.424524400004884,
+      "cpu_s": 23.640625,
+      "sources": {
+        "silhouette": 24,
+        "prior_edge": 9,
+        "surface": 38,
+        "gap": 9
+      },
+      "calls": {
+        "costs": {
+          "count": 100,
+          "total_s": 0.7974293
+        },
+        "observed_edges": {
+          "count": 7799,
+          "total_s": 7.1769761
+        },
+        "fit_edges": {
+          "count": 589,
+          "total_s": 6.6851132
+        },
+        "_prior_edge_fit": {
+          "count": 19,
+          "total_s": 4.0375654
+        },
+        "fit_outline_seeds": {
+          "count": 48,
+          "total_s": 0.3407566
+        }
+      }
+    },
+    "prior-pool": {
+      "backend": "native",
+      "dur_s": 5.0,
+      "bundles": 80,
+      "full_6dof": 71,
+      "full_pct": 88.75,
+      "pos_only": 0,
+      "three_cam_pct": 42.25,
+      "max_rot_gap_s": 0.217,
+      "jumps_gt25_deg": 0,
+      "assist_published": 0,
+      "assist_agree": 0,
+      "lat_p50_ms": 90.38,
+      "lat_p95_ms": 753.17,
+      "lat_p99_ms": 1160.85,
+      "lat_max_ms": 1161.04,
+      "estimate_hz": 5.0977384291222165,
+      "replay_hz": 3.664823388771481,
+      "decoded": {
+        "3": 74,
+        "2": 75,
+        "1": 75
+      },
+      "stage_s": {
+        "decode": 0.9898962000006577,
+        "feed": 4.997461900005874,
+        "estimate": 15.693233600017265,
+        "output": 0.027832600004330743
+      },
+      "wall_s": 21.82915559999674,
+      "cpu_s": 24.6875,
+      "sources": {
+        "silhouette": 24,
+        "prior_edge": 9,
+        "surface": 38,
+        "gap": 9
+      },
+      "calls": {
+        "costs": {
+          "count": 100,
+          "total_s": 0.776792
+        },
+        "observed_edges": {
+          "count": 7799,
+          "total_s": 15.5171205
+        },
+        "fit_edges": {
+          "count": 589,
+          "total_s": 16.3184591
+        },
+        "_prior_edge_fit": {
+          "count": 19,
+          "total_s": 5.1189949
+        },
+        "fit_outline_seeds": {
+          "count": 48,
+          "total_s": 0.3177363
+        }
+      }
+    },
+    "camera-pool": {
+      "backend": "native",
+      "dur_s": 5.0,
+      "bundles": 80,
+      "full_6dof": 71,
+      "full_pct": 88.75,
+      "pos_only": 0,
+      "three_cam_pct": 42.25,
+      "max_rot_gap_s": 0.217,
+      "jumps_gt25_deg": 0,
+      "assist_published": 0,
+      "assist_agree": 0,
+      "lat_p50_ms": 103.8,
+      "lat_p95_ms": 636.47,
+      "lat_p99_ms": 1038.35,
+      "lat_max_ms": 1081.56,
+      "estimate_hz": 5.083213346212948,
+      "replay_hz": 3.640850206425886,
+      "decoded": {
+        "3": 74,
+        "2": 75,
+        "1": 75
+      },
+      "stage_s": {
+        "decode": 1.0068297000034363,
+        "feed": 5.0599848000274505,
+        "estimate": 15.738076399960846,
+        "output": 0.02926120003394317
+      },
+      "wall_s": 21.972889699994994,
+      "cpu_s": 25.640625,
+      "sources": {
+        "silhouette": 24,
+        "prior_edge": 9,
+        "surface": 38,
+        "gap": 9
+      },
+      "calls": {}
+    }
+  },
+  "native_compound_profile": {
+    "backend": "native",
+    "dur_s": 5.0,
+    "bundles": 80,
+    "full_6dof": 71,
+    "full_pct": 88.75,
+    "pos_only": 0,
+    "three_cam_pct": 42.25,
+    "max_rot_gap_s": 0.217,
+    "jumps_gt25_deg": 0,
+    "assist_published": 0,
+    "assist_agree": 0,
+    "lat_p50_ms": 109.11,
+    "lat_p95_ms": 691.29,
+    "lat_p99_ms": 1126.49,
+    "lat_max_ms": 1205.49,
+    "estimate_hz": 4.717262332090658,
+    "replay_hz": 3.413246828006108,
+    "decoded": {
+      "3": 74,
+      "2": 75,
+      "1": 75
+    },
+    "stage_s": {
+      "decode": 1.019875400030287,
+      "feed": 5.279197900046711,
+      "estimate": 16.95898899999156,
+      "output": 0.04275250000500819
+    },
+    "wall_s": 23.438093999997363,
+    "cpu_s": 25.453125,
+    "sources": {
+      "silhouette": 24,
+      "prior_edge": 9,
+      "surface": 38,
+      "gap": 9
+    },
+    "profile": [
+      {
+        "file": "~",
+        "line": 0,
+        "name": "<method 'acquire' of '_thread.lock' objects>",
+        "calls": 645,
+        "self_s": 0.0071173,
+        "cum_s": 46.5797764
+      },
+      {
+        "file": "threading.py",
+        "line": 1117,
+        "name": "join",
+        "calls": 3,
+        "self_s": 2.86e-05,
+        "cum_s": 46.5344604
+      },
+      {
+        "file": "threading.py",
+        "line": 1155,
+        "name": "_wait_for_tstate_lock",
+        "calls": 3,
+        "self_s": 4.2000000000000004e-05,
+        "cum_s": 46.5344289
+      },
+      {
+        "file": "evaluate_hardware_aware.py",
+        "line": 28,
+        "name": "evaluate_online_stream",
+        "calls": 1,
+        "self_s": 0.006913600000000001,
+        "cum_s": 23.4754398
+      },
+      {
+        "file": "thread.py",
+        "line": 220,
+        "name": "shutdown",
+        "calls": 1,
+        "self_s": 9.5e-06,
+        "cum_s": 23.2674309
+      },
+      {
+        "file": "threading.py",
+        "line": 1018,
+        "name": "_bootstrap",
+        "calls": 3,
+        "self_s": 0.09739060000000001,
+        "cum_s": 23.2673112
+      },
+      {
+        "file": "threading.py",
+        "line": 1058,
+        "name": "_bootstrap_inner",
+        "calls": 3,
+        "self_s": 4.9300000000000006e-05,
+        "cum_s": 23.267197900000003
+      },
+      {
+        "file": "frame_motion.py",
+        "line": 597,
+        "name": "measure",
+        "calls": 82,
+        "self_s": 0.009013100000000001,
+        "cum_s": 17.970442600000002
+      },
+      {
+        "file": "frame_motion.py",
+        "line": 428,
+        "name": "detect_views",
+        "calls": 82,
+        "self_s": 0.0366581,
+        "cum_s": 15.1611787
+      },
+      {
+        "file": "native_parallel_trial.py",
+        "line": 64,
+        "name": "wrapper",
+        "calls": 8555,
+        "self_s": 0.10334560000000001,
+        "cum_s": 11.5111684
+      },
+      {
+        "file": "silhouette_pose.py",
+        "line": 306,
+        "name": "fit_edges",
+        "calls": 722,
+        "self_s": 0.22947620000000002,
+        "cum_s": 9.945652800000001
+      },
+      {
+        "file": "silhouette_pose.py",
+        "line": 278,
+        "name": "observed_edges",
+        "calls": 8027,
+        "self_s": 1.7999843000000002,
+        "cum_s": 8.682206800000001
+      },
+      {
+        "file": "frame_motion.py",
+        "line": 437,
+        "name": "detect",
+        "calls": 132,
+        "self_s": 0.0173554,
+        "cum_s": 7.2827342
+      },
+      {
+        "file": "frame_detector.py",
+        "line": 269,
+        "name": "detect",
+        "calls": 132,
+        "self_s": 0.06810880000000001,
+        "cum_s": 6.465804800000001
+      },
+      {
+        "file": "silhouette_pose.py",
+        "line": 440,
+        "name": "locate",
+        "calls": 131,
+        "self_s": 0.0177427,
+        "cum_s": 5.7036465000000005
+      },
+      {
+        "file": "frame_motion.py",
+        "line": 373,
+        "name": "_prior_edge_fit",
+        "calls": 19,
+        "self_s": 0.0197816,
+        "cum_s": 4.7840499
+      },
+      {
+        "file": "silhouette_pose.py",
+        "line": 368,
+        "name": "single_outline",
+        "calls": 51,
+        "self_s": 0.0966086,
+        "cum_s": 3.8073256000000004
+      },
+      {
+        "file": "_base.py",
+        "line": 612,
+        "name": "result_iterator",
+        "calls": 320,
+        "self_s": 0.0012478,
+        "cum_s": 3.6001232
+      },
+      {
+        "file": "_base.py",
+        "line": 314,
+        "name": "_result_or_cancel",
+        "calls": 240,
+        "self_s": 0.0024735,
+        "cum_s": 3.59669
+      },
+      {
+        "file": "_base.py",
+        "line": 428,
+        "name": "result",
+        "calls": 240,
+        "self_s": 0.0078501,
+        "cum_s": 3.51451
+      },
+      {
+        "file": "pipeline.py",
+        "line": 84,
+        "name": "observe",
+        "calls": 222,
+        "self_s": 0.0049426,
+        "cum_s": 3.0764018
+      },
+      {
+        "file": "surface_pose.py",
+        "line": 70,
+        "name": "surface_fit",
+        "calls": 64,
+        "self_s": 0.0179957,
+        "cum_s": 3.0168614000000002
+      },
+      {
+        "file": "threading.py",
+        "line": 323,
+        "name": "wait",
+        "calls": 185,
+        "self_s": 0.018074700000000003,
+        "cum_s": 2.8113464
+      },
+      {
+        "file": "fusion.py",
+        "line": 126,
+        "name": "visible",
+        "calls": 8401,
+        "self_s": 0.9920945000000001,
+        "cum_s": 2.3109004
+      },
+      {
+        "file": "frame_motion.py",
+        "line": 278,
+        "name": "prepare_views",
+        "calls": 82,
+        "self_s": 0.0076097000000000005,
+        "cum_s": 2.1389146
+      },
+      {
+        "file": "frame_flow.py",
+        "line": 112,
+        "name": "observe",
+        "calls": 224,
+        "self_s": 0.006423900000000001,
+        "cum_s": 1.9450800000000001
+      },
+      {
+        "file": "tracker.py",
+        "line": 109,
+        "name": "update",
+        "calls": 147,
+        "self_s": 0.0067212,
+        "cum_s": 1.9231005
+      },
+      {
+        "file": "~",
+        "line": 0,
+        "name": "<resize>",
+        "calls": 840,
+        "self_s": 2.1120528000000003,
+        "cum_s": 1.7463317
+      },
+      {
+        "file": "silhouette_pose.py",
+        "line": 145,
+        "name": "image_jacobian",
+        "calls": 8968,
+        "self_s": 0.348798,
+        "cum_s": 1.6108145
+      },
+      {
+        "file": "numeric.py",
+        "line": 1563,
+        "name": "cross",
+        "calls": 10586,
+        "self_s": 0.44119060000000004,
+        "cum_s": 1.3426066
+      },
+      {
+        "file": "frame_flow.py",
+        "line": 18,
+        "name": "tracking_gray",
+        "calls": 243,
+        "self_s": 0.0018563000000000002,
+        "cum_s": 1.1682747
+      },
+      {
+        "file": "pipeline.py",
+        "line": 50,
+        "name": "initialize",
+        "calls": 75,
+        "self_s": 0.0012072,
+        "cum_s": 1.1473815
+      },
+      {
+        "file": "frame_flow.py",
+        "line": 32,
+        "name": "advance",
+        "calls": 274,
+        "self_s": 0.041393400000000004,
+        "cum_s": 1.050561
+      },
+      {
+        "file": "~",
+        "line": 0,
+        "name": "<projectPoints>",
+        "calls": 20465,
+        "self_s": 1.0265865,
+        "cum_s": 1.0265865
+      },
+      {
+        "file": "~",
+        "line": 0,
+        "name": "<method 'read' of 'cv2.VideoCapture' objects>",
+        "calls": 224,
+        "self_s": 1.0178505,
+        "cum_s": 1.0178505
+      },
+      {
+        "file": "~",
+        "line": 0,
+        "name": "<calcOpticalFlowPyrLK>",
+        "calls": 544,
+        "self_s": 0.9730174,
+        "cum_s": 0.9730174
+      },
+      {
+        "file": "frame_motion.py",
+        "line": 279,
+        "name": "observe",
+        "calls": 246,
+        "self_s": 0.1804138,
+        "cum_s": 0.9018887000000001
+      },
+      {
+        "file": "~",
+        "line": 0,
+        "name": "<method 'reduce' of 'numpy.ufunc' objects>",
+        "calls": 100364,
+        "self_s": 0.9097664000000001,
+        "cum_s": 0.8880072000000001
+      },
+      {
+        "file": "_function_base_impl.py",
+        "line": 3915,
+        "name": "median",
+        "calls": 7468,
+        "self_s": 0.023791800000000002,
+        "cum_s": 0.8805723000000001
+      },
+      {
+        "file": "frame_flow.py",
+        "line": 95,
+        "name": "_advance",
+        "calls": 224,
+        "self_s": 0.0048907,
+        "cum_s": 0.8633919000000001
+      },
+      {
+        "file": "_function_base_impl.py",
+        "line": 3828,
+        "name": "_ureduce",
+        "calls": 7472,
+        "self_s": 0.044499300000000006,
+        "cum_s": 0.860654
+      },
+      {
+        "file": "frame_detector.py",
+        "line": 256,
+        "name": "prepare",
+        "calls": 222,
+        "self_s": 0.0867304,
+        "cum_s": 0.8477587000000001
+      },
+      {
+        "file": "thread.py",
+        "line": 54,
+        "name": "run",
+        "calls": 240,
+        "self_s": 0.039674400000000005,
+        "cum_s": 0.8269187
+      },
+      {
+        "file": "frame_detector.py",
+        "line": 199,
+        "name": "costs",
+        "calls": 100,
+        "self_s": 0.3789922,
+        "cum_s": 0.8158765
+      },
+      {
+        "file": "~",
+        "line": 0,
+        "name": "<Sobel>",
+        "calls": 1402,
+        "self_s": 0.8008441000000001,
+        "cum_s": 0.8008441000000001
+      },
+      {
+        "file": "_function_base_impl.py",
+        "line": 4004,
+        "name": "_median",
+        "calls": 7468,
+        "self_s": 0.1315819,
+        "cum_s": 0.7936731
+      },
+      {
+        "file": "numeric.py",
+        "line": 1489,
+        "name": "moveaxis",
+        "calls": 32050,
+        "self_s": 0.22770620000000003,
+        "cum_s": 0.7900988000000001
+      },
+      {
+        "file": "live_cuboid.py",
+        "line": 64,
+        "name": "pixels",
+        "calls": 9217,
+        "self_s": 0.1911952,
+        "cum_s": 0.7589373
+      },
+      {
+        "file": "~",
+        "line": 0,
+        "name": "<built-in method rig.native._edge_kernels.edge_scan>",
+        "calls": 8018,
+        "self_s": 0.7318303,
+        "cum_s": 0.7323021000000001
+      },
+      {
+        "file": "tracker.py",
+        "line": 13,
+        "name": "small_gray",
+        "calls": 151,
+        "self_s": 0.0008992000000000001,
+        "cum_s": 0.728796
+      },
+      {
+        "file": "frame_motion.py",
+        "line": 349,
+        "name": "_refine_async_fit",
+        "calls": 40,
+        "self_s": 0.0020679,
+        "cum_s": 0.6967366
+      },
+      {
+        "file": "silhouette_pose.py",
+        "line": 164,
+        "name": "solve_step",
+        "calls": 4127,
+        "self_s": 0.1497687,
+        "cum_s": 0.6414523000000001
+      },
+      {
+        "file": "surface_pose.py",
+        "line": 40,
+        "name": "refine_points",
+        "calls": 103,
+        "self_s": 0.0487705,
+        "cum_s": 0.6251102000000001
+      },
+      {
+        "file": "_linalg.py",
+        "line": 2051,
+        "name": "matrix_rank",
+        "calls": 3699,
+        "self_s": 0.0855129,
+        "cum_s": 0.5746198
+      },
+      {
+        "file": "tracker.py",
+        "line": 57,
+        "name": "fit",
+        "calls": 147,
+        "self_s": 0.0044112000000000005,
+        "cum_s": 0.550644
+      },
+      {
+        "file": "_linalg.py",
+        "line": 2615,
+        "name": "norm",
+        "calls": 31283,
+        "self_s": 0.2902038,
+        "cum_s": 0.543008
+      },
+      {
+        "file": "frame_detector.py",
+        "line": 68,
+        "name": "verified_edge_errors",
+        "calls": 200,
+        "self_s": 0.0067044,
+        "cum_s": 0.4988773
+      },
+      {
+        "file": "_linalg.py",
+        "line": 2434,
+        "name": "lstsq",
+        "calls": 4127,
+        "self_s": 0.3492428,
+        "cum_s": 0.49011620000000006
+      },
+      {
+        "file": "frame_detector.py",
+        "line": 227,
+        "name": "verify",
+        "calls": 1,
+        "self_s": 0.00019240000000000001,
+        "cum_s": 0.47691500000000003
+      },
+      {
+        "file": "silhouette_pose.py",
+        "line": 43,
+        "name": "silhouettes",
+        "calls": 222,
+        "self_s": 0.11321,
+        "cum_s": 0.47521260000000004
+      },
+      {
+        "file": "live_cuboid.py",
+        "line": 254,
+        "name": "fit_image_seed",
+        "calls": 8,
+        "self_s": 0.000281,
+        "cum_s": 0.47455970000000003
+      },
+      {
+        "file": "numeric.py",
+        "line": 1427,
+        "name": "normalize_axis_tuple",
+        "calls": 64793,
+        "self_s": 0.3070877,
+        "cum_s": 0.46514150000000004
+      },
+      {
+        "file": "fromnumeric.py",
+        "line": 86,
+        "name": "_wrapreduction_any_all",
+        "calls": 35214,
+        "self_s": 0.1255872,
+        "cum_s": 0.45309970000000005
+      },
+      {
+        "file": "frame_detector.py",
+        "line": 19,
+        "name": "protrudes_into_background",
+        "calls": 619,
+        "self_s": 0.1181877,
+        "cum_s": 0.4519175
+      },
+      {
+        "file": "frame_motion.py",
+        "line": 127,
+        "name": "image_tracks",
+        "calls": 183,
+        "self_s": 0.0730162,
+        "cum_s": 0.4452087
+      },
+      {
+        "file": "frame_motion.py",
+        "line": 558,
+        "name": "seed_views",
+        "calls": 70,
+        "self_s": 0.0034206,
+        "cum_s": 0.4412997
+      },
+      {
+        "file": "silhouette_pose.py",
+        "line": 190,
+        "name": "fit_outline_seeds",
+        "calls": 48,
+        "self_s": 0.0618715,
+        "cum_s": 0.4400737
+      },
+      {
+        "file": "tracker.py",
+        "line": 18,
+        "name": "gradients",
+        "calls": 149,
+        "self_s": 0.0010833000000000001,
+        "cum_s": 0.42439140000000003
+      },
+      {
+        "file": "~",
+        "line": 0,
+        "name": "<max>",
+        "calls": 444,
+        "self_s": 0.0676125,
+        "cum_s": 0.4128773
+      },
+      {
+        "file": "~",
+        "line": 0,
+        "name": "<min>",
+        "calls": 444,
+        "self_s": 0.058983,
+        "cum_s": 0.40473440000000005
+      },
+      {
+        "file": "~",
+        "line": 0,
+        "name": "<method 'detect' of 'cv2.LineSegmentDetector' objects>",
+        "calls": 18,
+        "self_s": 0.3576453,
+        "cum_s": 0.3576453
+      },
+      {
+        "file": "surface_pose.py",
+        "line": 9,
+        "name": "point_residuals",
+        "calls": 1279,
+        "self_s": 0.1005872,
+        "cum_s": 0.35357950000000005
+      },
+      {
+        "file": "~",
+        "line": 0,
+        "name": "<split>",
+        "calls": 222,
+        "self_s": 0.1436403,
+        "cum_s": 0.33732
+      },
+      {
+        "file": "~",
+        "line": 0,
+        "name": "<distanceTransform>",
+        "calls": 116,
+        "self_s": 0.333575,
+        "cum_s": 0.333575
+      },
+      {
+        "file": "~",
+        "line": 0,
+        "name": "<Rodrigues>",
+        "calls": 21393,
+        "self_s": 0.3331721,
+        "cum_s": 0.3331721
+      }
+    ],
+    "calls": {
+      "costs": {
+        "count": 100,
+        "total_s": 0.8194378
+      },
+      "observed_edges": {
+        "count": 7799,
+        "total_s": 8.4917088
+      },
+      "fit_edges": {
+        "count": 589,
+        "total_s": 7.9861166
+      },
+      "_prior_edge_fit": {
+        "count": 19,
+        "total_s": 4.7926804
+      },
+      "fit_outline_seeds": {
+        "count": 48,
+        "total_s": 0.4406298
+      }
+    }
+  },
+  "studio_without_sampler": {
+    "1": [
+      {
+        "assist_enabled": true,
+        "duration_s": 6.501,
+        "primary": 47,
+        "assist": 0,
+        "position_only": 0,
+        "longest_rotation_gap_s": {
+          "primary": 0.507,
+          "published": 0.507
+        },
+        "age_p50_p95_ms": {
+          "primary": [
+            149.9,
+            202.6
+          ],
+          "assist": []
+        },
+        "input": "20261203_050140_e753f6",
+        "interval": [
+          5.0,
+          11.0
+        ],
+        "backend": "native",
+        "opencv_threads": 1,
+        "input_frames": {
+          "2": 180,
+          "1": 180,
+          "3": 180
+        },
+        "processed_bundles": 47,
+        "selected_frames": 141,
+        "unselected_frames": 399,
+        "completed_after_last_input": 2,
+        "drain_s": 0.5,
+        "predecoded": true,
+        "arrival_lag_p50_p95_ms": [
+          0.4,
+          0.97
+        ],
+        "compute_p50_p95_ms": [
+          128.05,
+          162.88
+        ],
+        "compute_p99_ms": 185.41,
+        "full_pose_hz": 7.23,
+        "forced_gap_ms": 0,
+        "assist_during_gap": 0,
+        "primary_after_gap": false
+      },
+      {
+        "assist_enabled": true,
+        "duration_s": 6.502,
+        "primary": 33,
+        "assist": 0,
+        "position_only": 0,
+        "longest_rotation_gap_s": {
+          "primary": 1.095,
+          "published": 1.095
+        },
+        "age_p50_p95_ms": {
+          "primary": [
+            173.3,
+            267.3
+          ],
+          "assist": []
+        },
+        "input": "20261203_050140_e753f6",
+        "interval": [
+          5.0,
+          11.0
+        ],
+        "backend": "native",
+        "opencv_threads": 1,
+        "input_frames": {
+          "2": 180,
+          "1": 180,
+          "3": 180
+        },
+        "processed_bundles": 35,
+        "selected_frames": 105,
+        "unselected_frames": 435,
+        "completed_after_last_input": 2,
+        "drain_s": 0.5,
+        "predecoded": true,
+        "arrival_lag_p50_p95_ms": [
+          0.58,
+          24.4
+        ],
+        "compute_p50_p95_ms": [
+          149.22,
+          343.78
+        ],
+        "compute_p99_ms": 408.69,
+        "full_pose_hz": 5.08,
+        "forced_gap_ms": 0,
+        "assist_during_gap": 0,
+        "primary_after_gap": false
+      },
+      {
+        "assist_enabled": true,
+        "duration_s": 6.502,
+        "primary": 48,
+        "assist": 0,
+        "position_only": 0,
+        "longest_rotation_gap_s": {
+          "primary": 0.508,
+          "published": 0.508
+        },
+        "age_p50_p95_ms": {
+          "primary": [
+            140.2,
+            180.6
+          ],
+          "assist": []
+        },
+        "input": "20261203_050140_e753f6",
+        "interval": [
+          5.0,
+          11.0
+        ],
+        "backend": "native",
+        "opencv_threads": 1,
+        "input_frames": {
+          "2": 180,
+          "1": 180,
+          "3": 180
+        },
+        "processed_bundles": 48,
+        "selected_frames": 144,
+        "unselected_frames": 396,
+        "completed_after_last_input": 2,
+        "drain_s": 0.5,
+        "predecoded": true,
+        "arrival_lag_p50_p95_ms": [
+          0.44,
+          1.24
+        ],
+        "compute_p50_p95_ms": [
+          121.46,
+          159.05
+        ],
+        "compute_p99_ms": 211.31,
+        "full_pose_hz": 7.38,
+        "forced_gap_ms": 0,
+        "assist_during_gap": 0,
+        "primary_after_gap": false
+      }
+    ],
+    "2": [
+      {
+        "assist_enabled": true,
+        "duration_s": 6.501,
+        "primary": 40,
+        "assist": 0,
+        "position_only": 0,
+        "longest_rotation_gap_s": {
+          "primary": 0.507,
+          "published": 0.507
+        },
+        "age_p50_p95_ms": {
+          "primary": [
+            171.2,
+            246.2
+          ],
+          "assist": []
+        },
+        "input": "20261203_050140_e753f6",
+        "interval": [
+          5.0,
+          11.0
+        ],
+        "backend": "native",
+        "opencv_threads": 2,
+        "input_frames": {
+          "2": 180,
+          "1": 180,
+          "3": 180
+        },
+        "processed_bundles": 40,
+        "selected_frames": 120,
+        "unselected_frames": 420,
+        "completed_after_last_input": 2,
+        "drain_s": 0.5,
+        "predecoded": true,
+        "arrival_lag_p50_p95_ms": [
+          0.44,
+          1.38
+        ],
+        "compute_p50_p95_ms": [
+          143.44,
+          198.59
+        ],
+        "compute_p99_ms": 250.62,
+        "full_pose_hz": 6.15,
+        "forced_gap_ms": 0,
+        "assist_during_gap": 0,
+        "primary_after_gap": false
+      },
+      {
+        "assist_enabled": true,
+        "duration_s": 6.502,
+        "primary": 45,
+        "assist": 0,
+        "position_only": 0,
+        "longest_rotation_gap_s": {
+          "primary": 0.508,
+          "published": 0.508
+        },
+        "age_p50_p95_ms": {
+          "primary": [
+            148.1,
+            216.1
+          ],
+          "assist": []
+        },
+        "input": "20261203_050140_e753f6",
+        "interval": [
+          5.0,
+          11.0
+        ],
+        "backend": "native",
+        "opencv_threads": 2,
+        "input_frames": {
+          "2": 180,
+          "1": 180,
+          "3": 180
+        },
+        "processed_bundles": 45,
+        "selected_frames": 135,
+        "unselected_frames": 405,
+        "completed_after_last_input": 2,
+        "drain_s": 0.5,
+        "predecoded": true,
+        "arrival_lag_p50_p95_ms": [
+          0.45,
+          1.24
+        ],
+        "compute_p50_p95_ms": [
+          133.97,
+          186.0
+        ],
+        "compute_p99_ms": 238.73,
+        "full_pose_hz": 6.92,
+        "forced_gap_ms": 0,
+        "assist_during_gap": 0,
+        "primary_after_gap": false
+      },
+      {
+        "assist_enabled": true,
+        "duration_s": 6.501,
+        "primary": 51,
+        "assist": 0,
+        "position_only": 0,
+        "longest_rotation_gap_s": {
+          "primary": 0.507,
+          "published": 0.507
+        },
+        "age_p50_p95_ms": {
+          "primary": [
+            132.0,
+            194.1
+          ],
+          "assist": []
+        },
+        "input": "20261203_050140_e753f6",
+        "interval": [
+          5.0,
+          11.0
+        ],
+        "backend": "native",
+        "opencv_threads": 2,
+        "input_frames": {
+          "2": 180,
+          "1": 180,
+          "3": 180
+        },
+        "processed_bundles": 51,
+        "selected_frames": 153,
+        "unselected_frames": 387,
+        "completed_after_last_input": 2,
+        "drain_s": 0.5,
+        "predecoded": true,
+        "arrival_lag_p50_p95_ms": [
+          0.43,
+          1.16
+        ],
+        "compute_p50_p95_ms": [
+          112.77,
+          156.7
+        ],
+        "compute_p99_ms": 183.63,
+        "full_pose_hz": 7.84,
+        "forced_gap_ms": 0,
+        "assist_during_gap": 0,
+        "primary_after_gap": false
+      }
+    ],
+    "8": [
+      {
+        "assist_enabled": true,
+        "duration_s": 6.501,
+        "primary": 42,
+        "assist": 0,
+        "position_only": 0,
+        "longest_rotation_gap_s": {
+          "primary": 0.507,
+          "published": 0.507
+        },
+        "age_p50_p95_ms": {
+          "primary": [
+            154.1,
+            248.8
+          ],
+          "assist": []
+        },
+        "input": "20261203_050140_e753f6",
+        "interval": [
+          5.0,
+          11.0
+        ],
+        "backend": "native",
+        "opencv_threads": 8,
+        "input_frames": {
+          "2": 180,
+          "1": 180,
+          "3": 180
+        },
+        "processed_bundles": 42,
+        "selected_frames": 126,
+        "unselected_frames": 414,
+        "completed_after_last_input": 2,
+        "drain_s": 0.5,
+        "predecoded": true,
+        "arrival_lag_p50_p95_ms": [
+          0.5,
+          8.75
+        ],
+        "compute_p50_p95_ms": [
+          135.25,
+          207.44
+        ],
+        "compute_p99_ms": 258.81,
+        "full_pose_hz": 6.46,
+        "forced_gap_ms": 0,
+        "assist_during_gap": 0,
+        "primary_after_gap": false
+      },
+      {
+        "assist_enabled": true,
+        "duration_s": 6.502,
+        "primary": 42,
+        "assist": 0,
+        "position_only": 0,
+        "longest_rotation_gap_s": {
+          "primary": 0.507,
+          "published": 0.507
+        },
+        "age_p50_p95_ms": {
+          "primary": [
+            160.3,
+            220.8
+          ],
+          "assist": []
+        },
+        "input": "20261203_050140_e753f6",
+        "interval": [
+          5.0,
+          11.0
+        ],
+        "backend": "native",
+        "opencv_threads": 8,
+        "input_frames": {
+          "2": 180,
+          "1": 180,
+          "3": 180
+        },
+        "processed_bundles": 42,
+        "selected_frames": 126,
+        "unselected_frames": 414,
+        "completed_after_last_input": 2,
+        "drain_s": 0.5,
+        "predecoded": true,
+        "arrival_lag_p50_p95_ms": [
+          0.48,
+          1.89
+        ],
+        "compute_p50_p95_ms": [
+          137.22,
+          193.59
+        ],
+        "compute_p99_ms": 264.01,
+        "full_pose_hz": 6.46,
+        "forced_gap_ms": 0,
+        "assist_during_gap": 0,
+        "primary_after_gap": false
+      }
+    ]
+  },
+  "studio_cpu_utilization": {
+    "1": {
+      "assist_enabled": true,
+      "duration_s": 6.501,
+      "primary": 46,
+      "assist": 0,
+      "position_only": 0,
+      "longest_rotation_gap_s": {
+        "primary": 0.508,
+        "published": 0.508
+      },
+      "age_p50_p95_ms": {
+        "primary": [
+          156.7,
+          206.6
+        ],
+        "assist": []
+      },
+      "input": "20261203_050140_e753f6",
+      "interval": [
+        5,
+        11
+      ],
+      "backend": "native",
+      "opencv_threads": 1,
+      "input_frames": {
+        "2": 180,
+        "1": 180,
+        "3": 180
+      },
+      "processed_bundles": 46,
+      "selected_frames": 138,
+      "unselected_frames": 402,
+      "completed_after_last_input": 2,
+      "drain_s": 0.5,
+      "predecoded": true,
+      "arrival_lag_p50_p95_ms": [
+        0.43,
+        1.05
+      ],
+      "compute_p50_p95_ms": [
+        123.64,
+        176.0
+      ],
+      "compute_p99_ms": 230.85,
+      "full_pose_hz": 7.08,
+      "forced_gap_ms": 0,
+      "assist_during_gap": 0,
+      "primary_after_gap": false,
+      "threads": 1,
+      "repeat": 1,
+      "active_sample_s": 6.229614700001548,
+      "studio_cpu_s": [
+        21.3125,
+        5.5625
+      ],
+      "combined_mean_core_pct": 431.4070980985922,
+      "combined_p95_core_pct": 500.2580034307917,
+      "combined_peak_core_pct": 535.3653653294833,
+      "thread_cpu_active_s": {
+        "MainThread": 0.07812,
+        "assist_child": 5.09375,
+        "assist_feeder": 0.03125,
+        "camera_flow": 6.70312,
+        "camera_pool": 2.82812,
+        "cpu-sampler": 1.89062,
+        "native_or_unidentified": 0.0,
+        "primary_solver": 3.14062,
+        "studio-save-motion": 0,
+        "video-writer": 4.35938
+      },
+      "thread_counts": {
+        "MainThread": 1,
+        "assist_child": 4,
+        "assist_feeder": 1,
+        "camera_flow": 3,
+        "camera_pool": 3,
+        "cpu-sampler": 1,
+        "native_or_unidentified": 48,
+        "primary_solver": 1,
+        "studio-save-motion": 0,
+        "video-writer": 1
+      },
+      "thread_counts_with_cpu": {
+        "MainThread": 1,
+        "assist_child": 1,
+        "assist_feeder": 1,
+        "camera_flow": 3,
+        "camera_pool": 3,
+        "cpu-sampler": 1,
+        "native_or_unidentified": 0,
+        "primary_solver": 1,
+        "studio-save-motion": 0,
+        "video-writer": 1
+      }
+    },
+    "2": {
+      "assist_enabled": true,
+      "duration_s": 6.502,
+      "primary": 38,
+      "assist": 0,
+      "position_only": 0,
+      "longest_rotation_gap_s": {
+        "primary": 0.508,
+        "published": 0.508
+      },
+      "age_p50_p95_ms": {
+        "primary": [
+          170.5,
+          242.0
+        ],
+        "assist": []
+      },
+      "input": "20261203_050140_e753f6",
+      "interval": [
+        5,
+        11
+      ],
+      "backend": "native",
+      "opencv_threads": 2,
+      "input_frames": {
+        "2": 180,
+        "1": 180,
+        "3": 180
+      },
+      "processed_bundles": 38,
+      "selected_frames": 114,
+      "unselected_frames": 426,
+      "completed_after_last_input": 1,
+      "drain_s": 0.5,
+      "predecoded": true,
+      "arrival_lag_p50_p95_ms": [
+        0.44,
+        1.08
+      ],
+      "compute_p50_p95_ms": [
+        155.99,
+        236.54
+      ],
+      "compute_p99_ms": 293.38,
+      "full_pose_hz": 5.84,
+      "forced_gap_ms": 0,
+      "assist_during_gap": 0,
+      "primary_after_gap": false,
+      "threads": 2,
+      "repeat": 1,
+      "active_sample_s": 6.324836600004346,
+      "studio_cpu_s": [
+        23.015625,
+        5.828125
+      ],
+      "combined_mean_core_pct": 456.03944930340464,
+      "combined_p95_core_pct": 603.6512354416475,
+      "combined_peak_core_pct": 612.066326807334,
+      "thread_cpu_active_s": {
+        "MainThread": 0.04688,
+        "assist_child": 5.07812,
+        "assist_feeder": 0.03125,
+        "camera_flow": 5.54688,
+        "camera_pool": 2.40625,
+        "cpu-sampler": 1.70312,
+        "native_or_unidentified": 2.60938,
+        "primary_solver": 3.3125,
+        "studio-save-motion": 0,
+        "video-writer": 4.5
+      },
+      "thread_counts": {
+        "MainThread": 1,
+        "assist_child": 4,
+        "assist_feeder": 1,
+        "camera_flow": 3,
+        "camera_pool": 3,
+        "cpu-sampler": 1,
+        "native_or_unidentified": 49,
+        "primary_solver": 1,
+        "studio-save-motion": 0,
+        "video-writer": 1
+      },
+      "thread_counts_with_cpu": {
+        "MainThread": 1,
+        "assist_child": 1,
+        "assist_feeder": 1,
+        "camera_flow": 3,
+        "camera_pool": 3,
+        "cpu-sampler": 1,
+        "native_or_unidentified": 1,
+        "primary_solver": 1,
+        "studio-save-motion": 0,
+        "video-writer": 1
+      }
+    },
+    "8": {
+      "assist_enabled": true,
+      "duration_s": 6.502,
+      "primary": 38,
+      "assist": 0,
+      "position_only": 0,
+      "longest_rotation_gap_s": {
+        "primary": 0.507,
+        "published": 0.507
+      },
+      "age_p50_p95_ms": {
+        "primary": [
+          180.9,
+          232.9
+        ],
+        "assist": []
+      },
+      "input": "20261203_050140_e753f6",
+      "interval": [
+        5,
+        11
+      ],
+      "backend": "native",
+      "opencv_threads": 8,
+      "input_frames": {
+        "2": 180,
+        "1": 180,
+        "3": 180
+      },
+      "processed_bundles": 38,
+      "selected_frames": 114,
+      "unselected_frames": 426,
+      "completed_after_last_input": 2,
+      "drain_s": 0.5,
+      "predecoded": true,
+      "arrival_lag_p50_p95_ms": [
+        0.44,
+        1.27
+      ],
+      "compute_p50_p95_ms": [
+        156.93,
+        209.18
+      ],
+      "compute_p99_ms": 213.24,
+      "full_pose_hz": 5.84,
+      "forced_gap_ms": 0,
+      "assist_during_gap": 0,
+      "primary_after_gap": false,
+      "threads": 8,
+      "repeat": 1,
+      "active_sample_s": 6.029470700006641,
+      "studio_cpu_s": [
+        31.859375,
+        5.53125
+      ],
+      "combined_mean_core_pct": 620.1311335663148,
+      "combined_p95_core_pct": 890.5585493892712,
+      "combined_peak_core_pct": 1009.4367263552493,
+      "thread_cpu_active_s": {
+        "MainThread": 0.07812,
+        "assist_child": 4.71875,
+        "assist_feeder": 0.01562,
+        "camera_flow": 3.6875,
+        "camera_pool": 2.09375,
+        "cpu-sampler": 1.71875,
+        "native_or_unidentified": 12.21875,
+        "primary_solver": 3.10938,
+        "studio-save-motion": 0,
+        "video-writer": 4.39062
+      },
+      "thread_counts": {
+        "MainThread": 1,
+        "assist_child": 4,
+        "assist_feeder": 1,
+        "camera_flow": 3,
+        "camera_pool": 3,
+        "cpu-sampler": 1,
+        "native_or_unidentified": 56,
+        "primary_solver": 1,
+        "studio-save-motion": 0,
+        "video-writer": 1
+      },
+      "thread_counts_with_cpu": {
+        "MainThread": 1,
+        "assist_child": 1,
+        "assist_feeder": 1,
+        "camera_flow": 3,
+        "camera_pool": 3,
+        "cpu-sampler": 1,
+        "native_or_unidentified": 8,
+        "primary_solver": 1,
+        "studio-save-motion": 0,
+        "video-writer": 1
+      }
+    }
+  }
+}

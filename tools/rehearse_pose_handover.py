@@ -110,14 +110,17 @@ def rehearse(folder, start, end, *, natural=False, drain_s=0., predecode=False):
             raise RuntimeError(f'Pose assistance unavailable during replay: {assist_status}')
         gap_s = (gap_start-rec.start_ns)/1e9
         latencies = [(stop-start)/1e6 for start, stop in completed]
+        compute_percentiles = np.percentile(latencies, [50,95,99]).round(2).tolist() if latencies else []
         report.update(input=folder.name, interval=[start,end],
-                      backend=backend, input_frames={s:sum(slot == s for _,slot,_ in arrivals) for s in cams},
+                      backend=backend, opencv_threads=cv2.getNumThreads(),
+                      input_frames={s:sum(slot == s for _,slot,_ in arrivals) for s in cams},
                       processed_bundles=len(completed), selected_frames=len(selected),
                       unselected_frames=len(arrivals)-len(selected),
                       completed_after_last_input=sum(stop > last_input_ns for _,stop in completed),
                       drain_s=drain_s, predecoded=predecode,
                       arrival_lag_p50_p95_ms=np.percentile(arrival_lag_ms, [50,95]).round(2).tolist(),
-                      compute_p50_p95_ms=np.percentile(latencies, [50,95]).round(2).tolist() if latencies else [],
+                      compute_p50_p95_ms=compute_percentiles[:2],
+                      compute_p99_ms=compute_percentiles[2] if compute_percentiles else None,
                       full_pose_hz=round((report['primary']+report['assist'])/report['duration_s'], 2),
                       forced_gap_ms=250 if gap_start else 0,
                       assist_during_gap=sum(r['source']=='assist' and gap_s <= r['t'] < gap_s+.25 for r in rows),
@@ -133,7 +136,8 @@ if __name__ == '__main__':
     parser.add_argument('--natural', action='store_true', help='Use original arrivals without injecting a primary gap')
     parser.add_argument('--drain-seconds', type=float, default=0., help='Keep processing after the last arrival')
     parser.add_argument('--predecode', action='store_true', help='Buffer a short interval in RAM before pacing')
+    parser.add_argument('--opencv-threads', type=int, default=2, help='OpenCV thread budget in the main process')
     args = parser.parse_args()
-    cv2.setNumThreads(2)
+    cv2.setNumThreads(args.opencv_threads)
     print(json.dumps(rehearse(args.folder, args.start, args.end, natural=args.natural,
                               drain_s=args.drain_seconds, predecode=args.predecode), ensure_ascii=False, indent=2))
