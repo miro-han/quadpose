@@ -282,7 +282,7 @@ class StudioStereoTests(unittest.TestCase):
         self.assertIsNone(scene['trail'][-1]['delta'])
 
     def test_assist_records_interpolation_frames_and_keeps_the_primary_reference(self):
-        from experiments.async_pose.fusion import Result
+        from rig.async_pose.fusion import Result
         from rig.rotation_angles import rpy_matrix
         from studio.pose_assist import AssistSample
         session = self.connect()
@@ -338,7 +338,7 @@ class StudioStereoTests(unittest.TestCase):
         self.assertEqual((report['primary'], report['assist']), (0,1))
 
     def test_tracking_loop_hands_over_on_primary_failure_and_returns_to_primary(self):
-        from experiments.async_pose.fusion import Result
+        from rig.async_pose.fusion import Result
         from rig.box_motion import TrackingGap
         from rig.frame_motion import FrameMotion
         from studio.pose_assist import AssistSample, LivePoseAssist

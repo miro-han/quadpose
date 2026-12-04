@@ -3,7 +3,7 @@ from collections import deque
 
 import numpy as np
 
-from experiments.async_pose.fusion import Result, angle
+from rig.async_pose.fusion import Result, angle
 from pose.fusion import Pose
 from rig.frame_motion import SYMMETRIES
 

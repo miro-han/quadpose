@@ -2,7 +2,7 @@ import unittest
 
 import numpy as np
 
-from experiments.async_pose.fusion import Result
+from rig.async_pose.fusion import Result
 from pose.fusion import Pose
 from rig.pose_handover import PoseHandover
 from rig.rotation_angles import rpy_matrix

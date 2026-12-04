@@ -9,8 +9,8 @@ import cv2
 import numpy as np
 
 from capture.live_board import BoardFrame
-from experiments.async_pose.pipeline import AsyncPose
-from experiments.async_pose.fusion import Result
+from rig.async_pose.pipeline import AsyncPose
+from rig.async_pose.fusion import Result
 from rig.pose_handover import PoseHandover
 
 # At 30 Hz this normally selects alternate frames (67 ms between measurements),

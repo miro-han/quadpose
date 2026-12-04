@@ -16,8 +16,8 @@ from rig.common import load_json
 from rig.frame_motion import FrameMotion
 from tools.motion_results import timestamps
 
-from .fusion import Result, angle
-from .pipeline import AsyncPose
+from rig.async_pose.fusion import Result, angle
+from rig.async_pose.pipeline import AsyncPose
 
 
 class History:

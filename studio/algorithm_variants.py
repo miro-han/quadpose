@@ -14,8 +14,8 @@ import cv2
 import numpy as np
 
 from capture.live_board import tracking_view_sets
-from experiments.async_pose.fusion import Result
-from experiments.async_pose.pipeline import AsyncPose
+from rig.async_pose.fusion import Result
+from rig.async_pose.pipeline import AsyncPose
 from rig.box_motion import TrackingGap
 from rig.common import load_json, write_json
 from rig.frame_flow import CameraFlow

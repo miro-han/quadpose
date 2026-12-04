@@ -2,8 +2,8 @@ import unittest
 import cv2
 import numpy as np
 
-from experiments.async_pose.fusion import Result, angle
-from experiments.async_pose.pipeline import AsyncPose
+from rig.async_pose.fusion import Result, angle
+from rig.async_pose.pipeline import AsyncPose
 from pose.fusion import EDGES, SIGNS, Pose, visible
 from rig.box_motion import TrackingGap
 from rig.frame_detector import SCALE

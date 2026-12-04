@@ -5,8 +5,8 @@ import numpy as np
 
 from pose.fusion import EDGES, Pose, visible
 
-from .fusion import Estimate, Fusion, angle
-from .pipeline import AsyncPose
+from rig.async_pose.fusion import Estimate, Fusion, angle
+from rig.async_pose.pipeline import AsyncPose
 
 
 class FusionTests(unittest.TestCase):

@@ -15,7 +15,7 @@ from capture.calibration_video import STATIC_BOARD_SKEW_NS, VideoSampler
 from capture.edge_preview import EdgePreview
 from capture.live_board import calibration_views, inspect_views, synchronized_views, tracking_view_sets
 from capture.motion_take import MotionTake
-from experiments.async_pose.fusion import Result
+from rig.async_pose.fusion import Result
 from rig.box_motion import TrackingGap
 from rig.box_pair import MIN_PAIRS, PLAIN_BOARD, pair_info, solve_pair
 from rig.cad_keypoint_assist import create_cad_tracker, default_checkpoint as cad_kp_checkpoint

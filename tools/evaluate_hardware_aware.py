@@ -12,8 +12,8 @@ import numpy as np
 import rig.silhouette_pose as sp
 import rig.surface_pose as sfp
 from capture.live_board import tracking_view_sets
-from experiments.async_pose.fusion import Result, angle
-from experiments.async_pose.pipeline import AsyncPose
+from rig.async_pose.fusion import Result, angle
+from rig.async_pose.pipeline import AsyncPose
 from rig.box_motion import TrackingGap
 from rig.common import load_json
 from rig.frame_flow import CameraFlow
@@ -180,7 +180,7 @@ def main():
     orig_sup = sfp.supported
     with patch("rig.silhouette_pose.observed_edges",
                lambda det, pose, i, g, s, **kw: orig_obs(det, pose, i, g, s, subpixel=False)), \
-         patch("experiments.async_pose.tracker.supported",
+         patch("rig.async_pose.tracker.supported",
                lambda tr, res, rad, **kw: orig_sup(tr, res, rad, allow_wireframe=False)):
         stock = evaluate_online_stream(args.take, hardware_aware=False, use_assist=True, max_seconds=args.max_seconds)
 
