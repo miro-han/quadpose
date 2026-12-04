@@ -24,7 +24,9 @@
 
 ```powershell
 .\tools\setup_cuda.ps1
-.\02_Object_Tracking.cmd
+.\Setup_Project.cmd
+.\.venv\Scripts\python.exe -m perception.segmentation.setup_sam2
+.\QuadPose_Studio.cmd
 ```
 
 설치 스크립트는 `.venv`에 [잠금 파일](../tools/requirements-win-py312.lock.txt)의 패키지와 지정된 CUDA 휠을 설치하고 `pip check`와 CUDA 텐서 연산을 실행합니다. 이 PC에서 의존성 검사, 카메라 패키지와 Tk 가져오기, MP4 쓰기·읽기, RTX 3060의 CUDA 텐서 연산을 확인했습니다. PyTorch 휠의 SHA-256은 공식 인덱스의 `f6c79eac0018f9d131479ee1b7a68edb030619a316bfbc69275043aa4f338e4c`와 일치했습니다. [PyTorch CUDA 12.6 휠 인덱스](https://download.pytorch.org/whl/cu126/torch/)
@@ -32,10 +34,10 @@
 SAM 2.1 소스와 체크포인트는 배포본의 `third_party/sam2`와 `models`를 사용합니다. 파일이 없으면 아래 명령으로 준비합니다.
 
 ```powershell
-.\.venv\Scripts\python.exe .\perception/segmentation\setup_sam2.py
+.\.venv\Scripts\python.exe -m perception.segmentation.setup_sam2
 ```
 
-기존 GUI의 처음 안내 문구에는 `CPU 모드`가 표시됩니다. 실제 장치는 모델을 불러올 때 PyTorch가 선택하며, 모델 준비 상태와 결과 `session.json`의 `device` 필드에서 확인할 수 있습니다.
+Studio에서 **고급 도구 → 녹화 영상 분할**을 엽니다. 실제 장치는 모델을 불러올 때 PyTorch가 선택하며, 모델 준비 상태와 결과 `session.json`의 `device` 필드에서 확인할 수 있습니다.
 
 ## 벤치마크 방법
 

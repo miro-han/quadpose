@@ -102,9 +102,13 @@ QuadPose는 고가의 상용 적외선 모션캡처 장비(OptiTrack 등)를 대
 
 **Studio에서는 보정 후 추적 방식을 선택합니다.** 기본값인 **계단형 물체 · STEP 모델**은 설계 솔리드를 CAM 01·02·03에 투영해 위치와 회전을 맞춥니다. 공통 시야에 시편을 잠시 정지시키고 **물체 인식 · 추적 시작**을 누릅니다.
 
+Windows에서 `Setup_Project.cmd`로 Python 3.10 이상 환경을 준비하고 [QuadPose_Studio.cmd](QuadPose_Studio.cmd)를 실행합니다. 설치기는 기존 `.venv`를 재사용하며 카메라 탐색과 CSV·PNG·MP4 처리 의존성을 설치합니다. 같은 서버를 터미널에서 실행하려면 `.\.venv\Scripts\python.exe -m studio.server`를 사용합니다.
+
+SAM 영상 분할이 필요하면 `Setup_Project.cmd --sam`을 실행합니다. CUDA 환경은 [검증된 Windows 구성](docs/ENVIRONMENT_REPORT.md)을 참고하세요. 배포본에는 `studio/frontend/dist/`가 포함됩니다. 프론트엔드 소스를 수정하거나 산출물이 없는 경우 `studio/frontend/`에서 `npm ci`와 `npm run build`를 실행합니다.
+
+**촬영 결과**에서는 `recordings/`와 `outputs/motion_takes/`의 완료된 측정 세션을 열 수 있습니다. 기본 알고리즘은 Hardware-aware Online이며 Proximity, Geometric, Photometric은 비교용입니다. 재계산 결과는 `outputs/studio/variants/`에 저장됩니다. 분석 MP4를 자동화에서 생성하려면 `python -m tools.motion_replay <세션 폴더 또는 motion_pose.csv>`를 실행합니다. 별도 폴더의 알고리즘 결과를 내보낼 때는 `--take <원본 세션 폴더>`를 지정합니다.
+
 ```powershell
-# 의존성 설치 (재생 도구 포함)
-.\.venv\Scripts\python.exe -m pip install -e ".[replay]"
 
 # 오프라인 시공간 SE(3) 궤적 복원 실행 예시
 .\.venv\Scripts\python.exe -B -m tools.reconstruct_offline_mocap recordings/20261203_153653_de0375 --output outputs/offline_mocap/153653_offline.csv
@@ -116,7 +120,7 @@ QuadPose는 고가의 상용 적외선 모션캡처 장비(OptiTrack 등)를 대
 .\.venv\Scripts\python.exe -B -m unittest discover -s . -p "test_*.py" -v
 ```
 
-[Studio 실행](03_Team7_Studio.cmd) · [STEP 모델 추적](docs/STUDIO_CAD_TRACKING_KO.md) · [오프라인 3D 재생](docs/MULTIVIEW_TRACKING_KO.md)
+[Studio 실행](QuadPose_Studio.cmd) · [STEP 모델 추적](docs/STUDIO_CAD_TRACKING_KO.md) · [오프라인 3D 재생](docs/MULTIVIEW_TRACKING_KO.md)
 
 ---
 
@@ -124,7 +128,8 @@ QuadPose는 고가의 상용 적외선 모션캡처 장비(OptiTrack 등)를 대
 
 | 폴더 | 역할 | 담당 / 비고 |
 | :--- | :--- | :--- |
-| [capture/](capture/) | 두 카메라 통합 UI, 4분할 녹화기, 프레임 수신과 AVI/CSV 기록 | 촬영·장치 검증 |
+| [studio/](studio/) | QuadPose Studio 프론트엔드, 백엔드, RPC, 촬영 결과 및 알고리즘 비교 | 통합 GUI |
+| [capture/](capture/) | 카메라 프레임 수신, 동기화, AVI·타임스탬프 CSV 기록, 측정 데이터 결합 | 촬영·장치 검증 |
 | [rig/](rig/) | 카메라 보정, 점멸 동기화, 자세 추적, 오프라인 궤적 복원(`offline_mocap.py`) | 기하 검증 및 복원 |
 | [learning/](learning/) | Track B 물리 꼭짓점 학습 및 객체 검출 모델(`learning/track_b/`) | 딥러닝 보조 추적 |
 | [perception/](perception/) | Canny/LSD 에지(`edges/`), SAM 2.1 분할(`segmentation/`), 관측 어댑터 | 영상 관측 파이프라인 |

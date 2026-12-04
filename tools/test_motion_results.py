@@ -9,7 +9,7 @@ from tools import motion_results
 
 
 class MotionResultTests(unittest.TestCase):
-    def test_open_rebuilds_only_the_chart_from_the_recorded_columns(self):
+    def test_rebuilds_only_the_chart_from_the_recorded_columns(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
             table = folder/'motion_pose.csv'
@@ -18,18 +18,15 @@ class MotionResultTests(unittest.TestCase):
                     table.write_text('time_s,delta_x_mm,delta_y_mm,delta_z_mm' + frame_field + '\n'
                                      + '0.5,12,13,14' + (',1' if frame_field else '') + '\n', encoding='utf8')
                     original = table.read_bytes()
-                    with patch('sys.argv', ['motion_results', '--open', tmp]), \
-                         patch.object(motion_results, 'measure', side_effect=AssertionError('remeasured')), \
-                         patch.object(motion_results, 'save_chart') as render, \
-                         patch.object(motion_results.os, 'startfile', create=True) as opened:
-                        motion_results.main()
+                    with patch.object(motion_results, 'measure', side_effect=AssertionError('remeasured')), \
+                         patch.object(motion_results, 'save_chart') as render:
+                        motion_results.chart_from_table(folder)
                     render.assert_called_once()
                     times, (position, quaternion) = render.call_args.args[1:3]
                     np.testing.assert_allclose(times, [.5])
                     np.testing.assert_allclose(position, [[0,0,0]])
                     self.assertEqual(quaternion.shape,(1,4))
                     self.assertTrue(np.isnan(quaternion).all())
-                    opened.assert_called_once_with(folder/'motion_result.png')
                     self.assertEqual(table.read_bytes(), original)
 
     def test_csv_write_failure_preserves_the_previous_table_and_skips_plotting(self):

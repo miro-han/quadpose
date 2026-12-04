@@ -1,4 +1,4 @@
-"""Replay a known synthetic motion through the same two-image LSD tracker as BoxStudio."""
+"""Replay a known synthetic motion through the two-image LSD tracker."""
 from pathlib import Path
 
 import cv2

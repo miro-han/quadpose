@@ -1,5 +1,4 @@
-"""Recording integrity checks. --hardware exercises UI buttons with live cameras."""
-import argparse
+"""Synthetic checks for raw recordings and their timestamp files."""
 import csv
 import json
 import time
@@ -8,7 +7,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from capture.camera_core import Recording, write_json
+from capture.camera_core import Recording
 
 BASE = Path(__file__).resolve().parent.parent
 QA = BASE / 'outputs' / 'camera' / 'recorder_checks'
@@ -73,73 +72,7 @@ def synthetic_check():
     return report
 
 
-def hardware_ui_check():
-    import tkinter as tk
-    from PIL import ImageGrab
-    from capture.camera_recorder import RecorderApp, configure_display
-    configure_display()
-    root = tk.Tk()
-    app = RecorderApp(root)
-    app.output.set(str(QA / 'hardware'))
-    app.note.set('UI verification: two external cameras, short recording')
-    state = dict(stage='discover', deadline=time.monotonic()+60, failures=[], session=None)
-
-    def poll():
-        try:
-            if time.monotonic() > state['deadline']:
-                raise TimeoutError(f"Timeout in {state['stage']}")
-            stage = state['stage']
-            if stage == 'discover' and app.devices and not app.busy:
-                choices = [k for k, d in app.devices.items() if d['name'] == 'Web Camera']
-                assert len(choices) >= 2, 'Two external Web Camera devices required'
-                for i, combo in enumerate(app.combos):
-                    combo.set(choices[i] if i < 2 else '사용 안 함')
-                app.connect_button.invoke()
-                state['stage'] = 'connecting'
-            elif stage == 'connecting' and app.group.ready():
-                assert len(app.group.workers) == 2
-                state['stage'] = 'warmup'
-                state['until'] = time.monotonic()+2
-            elif stage == 'warmup' and time.monotonic() >= state['until']:
-                app.record_button.invoke()
-                state['stage'] = 'starting'
-            elif stage == 'starting' and app.rec:
-                state['session'] = app.rec.folder
-                state['stage'] = 'recording'
-                state['until'] = time.monotonic()+4
-            elif stage == 'recording' and time.monotonic() >= state['until']:
-                root.update_idletasks()
-                root.lift()
-                x, y = root.winfo_rootx(), root.winfo_rooty()
-                ImageGrab.grab(bbox=(x, y, x+root.winfo_width(), y+root.winfo_height())).save(QA / 'ui_live_check.png')
-                app.record_button.invoke()
-                state['stage'] = 'saving'
-            elif stage == 'saving' and app.rec is None:
-                assert state['session'] is not None
-                report = verify_session(state['session'])
-                write_json(QA / 'hardware_report.json', dict(session=str(state['session']), cameras=report))
-                print(json.dumps(report, ensure_ascii=False, indent=2), flush=True)
-                print('HARDWARE UI PASS: connect, preview, record button, stop, decode + CSV', flush=True)
-                app.close()
-                return
-        except Exception as exc:
-            state['failures'].append(str(exc))
-            print('HARDWARE FAIL:', exc, flush=True)
-            app.close()
-            return
-        root.after(200, poll)
-
-    root.after(500, poll)
-    root.mainloop()
-    if state['failures']:
-        raise RuntimeError('; '.join(state['failures']))
-
 
 if __name__ == '__main__':
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--hardware', action='store_true')
-    args = parser.parse_args()
     QA.mkdir(parents=True, exist_ok=True)
     synthetic_check()
-    if args.hardware:
-        hardware_ui_check()

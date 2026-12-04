@@ -307,7 +307,10 @@ class MotionLibrary:
         result = folder / 'motion_replay.mp4'
         with (folder / 'motion_pose.csv').open(encoding='utf-8-sig', newline='') as src:
             slots = (1, 2, 3) if 'camera3_frame' in next(csv.reader(src), []) else (1, 2)
-        cal_inputs = chart_inputs(folder) if (folder / 'calibration.json').is_file() else chart_inputs(take)
+        cal_inputs = chart_inputs(folder)
+        if (folder != take and (take / 'calibration.json').is_file()
+                and (self._is_external_variant(folder) or not (folder / 'calibration.json').is_file())):
+            cal_inputs.append(take / 'calibration.json')
         inputs = [Path(__file__).resolve().parents[1]/'tools/motion_replay.py', *cal_inputs,
                   folder / 'motion_pose.csv', take / 'session.json',
                   *(take / f'camera_{i}{suffix}' for i in slots for suffix in ('.avi', '_timestamps.csv'))]
@@ -321,7 +324,7 @@ class MotionLibrary:
         return {'phase': 'ready' if fresh else 'missing'}
 
     def build_replay(self, key):
-        _, folder, _ = self.entry(key)
+        take, folder, _ = self.entry(key)
         with self.lock:
             state = self.replay_status(key)
             if state['phase'] in ('ready', 'building', 'unavailable'):
@@ -332,7 +335,7 @@ class MotionLibrary:
             try:
                 from tools.motion_replay import export
                 with self.export_lock:
-                    export(folder)
+                    export(folder, take=take)
                 with self.lock:
                     self.jobs.pop(key, None)
             except Exception as exc:

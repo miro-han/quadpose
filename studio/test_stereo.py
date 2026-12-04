@@ -756,6 +756,16 @@ class MotionVariantTests(unittest.TestCase):
         self.assertFalse((take / 'offline_mocap').exists())
         self.assertIn(b'frd_delta_x_mm', library.frd_csv(offline_item['id']))
 
+        def export_replay(folder, *, take):
+            (folder / 'motion_replay.mp4').touch()
+
+        with patch('studio.motion_library.threading.Thread') as thread, \
+             patch('tools.motion_replay.export', side_effect=export_replay) as export:
+            self.assertEqual(library.build_replay(offline_item['id']), {'phase': 'building'})
+            thread.call_args.kwargs['target']()
+            export.assert_called_once_with(ext_offline, take=take)
+        self.assertEqual(library.replay_status(offline_item['id']), {'phase': 'ready'})
+
     def test_generate_variant_offline_and_online_via_rpc_without_touching_recordings(self):
         from rig.offline_mocap import OfflineSample
         from studio.server import StudioState

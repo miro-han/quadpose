@@ -40,7 +40,7 @@
 
 ## Visual Studio에서 실행
 
-**파일 → 열기 → 폴더**에서 바탕화면의 `quadpose`를 선택한다. Python 환경은 폴더 안 `.venv\Scripts\python.exe`다. 여기에는 자세 계산과 재생용 패키지를 설치했다. SAM 2.1의 PyTorch 실행 환경과 외부 모델 파일을 새 PC에 준비할 때에는 원저장소의 `Setup_Project.cmd` 절차를 사용한다. [원저장소 안내](../README.md) · [Visual Studio 폴더 열기](https://learn.microsoft.com/en-us/visualstudio/python/quickstart-05-python-visual-studio-open-folder?view=vs-2022)
+**파일 → 열기 → 폴더**에서 바탕화면의 `quadpose`를 선택한다. Python 환경은 폴더 안 `.venv\Scripts\python.exe`다. 여기에는 자세 계산과 재생용 패키지를 설치했다. SAM 2.1의 PyTorch 실행 환경과 외부 모델 파일을 새 PC에 준비할 때에는 원저장소의 `Setup_Project.cmd --sam` 절차를 사용한다. [원저장소 안내](../README.md) · [Visual Studio 폴더 열기](https://learn.microsoft.com/en-us/visualstudio/python/quickstart-05-python-visual-studio-open-folder?view=vs-2022)
 
 다른 Python 환경에서는 프로젝트 폴더에서 `python -m pip install -e ".[replay]"`로 재생 의존성을 설치한다. 합성 예제를 다시 생성할 때에는 새 출력 폴더명을 사용한다.
 

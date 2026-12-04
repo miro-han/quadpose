@@ -68,7 +68,8 @@ P3 시스템 효과 입증
 실제 4대 USB 대역폭·촬영 속도, GPU 사용 여부. 확정된 사실처럼 보고하지 않는다.
 
 실행 및 문서
-루트 README.md → 01_Camera_Recorder.cmd 또는 02_Object_Tracking.cmd.
+당시 절차: 루트 README.md → 01_Camera_Recorder.cmd 또는 02_Object_Tracking.cmd.
+현재 실행기는 QuadPose_Studio.cmd입니다. 초기 실행기는 커밋 1c2e25f에서 확인할 수 있습니다.
 새 PC는 Setup_Project.cmd. 기능별 상세 README.txt 참조.
 NOTION_SUMMARY.txt는 공유용 글, docs/source는 원본 자료, docs/archive는 갱신 전 기록.
 현재 상태는 이 문서를 기준으로 읽고, 과거 기록의 '학습 모델 미실행' 문구는 적용하지 않는다.
