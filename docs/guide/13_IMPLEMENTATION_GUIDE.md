@@ -28,11 +28,11 @@ CAM 01 FRD는 X 전방, Y 오른쪽, Z 아래인 오른손 좌표계다. OpenCV 
 
 ## 분할과 오프라인 분석
 
-1. 저장소 README의 SAM 설치 절차를 따른다. 구간 추적을 실행하거나 취소할 수 있고, 결과 폴더의 `session.json`에서 상태를 확인한다. [검증된 CUDA 환경](../2026-11-25_environment_report_KO.md)
-2. **오프라인 분석·검증**에서 분석 단계를 실행하고 결과를 확인한다. 연구 CLI로 마스크와 LSD 산출물을 처리할 때는 원본 프레임 번호, 카메라 ID, 픽셀 좌표계와 보정 정보를 확인한다. [실영상 어댑터 예제](../../perception/observations/2026-11-26_recorded_frame_observations_KO.md)
-3. Phase IV는 작은 테스트, 개발 분할 비교, 독립 시험, 결과 재생성 순으로 확인한다. 원본 실험을 보존하려면 새 경로에 결과를 저장한다. [Phase IV 재현](../../evaluation/pose_benchmark/BENCHMARK_PROTOCOL.md) · [고정 설정](../../evaluation/pose_benchmark/benchmark_config.json)
+1. 저장소 README의 SAM 설치 절차를 따른다. 구간 추적을 실행하거나 취소할 수 있고, 결과 폴더의 `session.json`에서 상태를 확인한다. [검증된 CUDA 환경](../research/v0.1/2026-11-25_environment_report_KO.md)
+2. **오프라인 분석·검증**에서 분석 단계를 실행하고 결과를 확인한다. 연구 CLI로 마스크와 LSD 산출물을 처리할 때는 원본 프레임 번호, 카메라 ID, 픽셀 좌표계와 보정 정보를 확인한다. [실영상 어댑터 예제](../research/v0.2/2026-11-26_recorded_frame_observations_KO.md)
+3. Phase IV는 작은 테스트, 개발 분할 비교, 독립 시험, 결과 재생성 순으로 확인한다. 원본 실험을 보존하려면 새 경로에 결과를 저장한다. [Phase IV 재현](../research/v0.3/2026-11-26_phase4_benchmark_protocol_KO.md) · [고정 설정](../../evaluation/pose_benchmark/benchmark_config.json)
 
-기존 4슬롯 오프라인 데이터는 점멸 정렬과 실험 설정을 사용해 재현할 수 있다. `tools.replay_pose_3d`는 세계 좌표 궤적과 GIF를 생성하고 `tools.compare_camera_views`는 같은 관측을 카메라 구성별로 비교한다. 초기 4분할 독립 녹화기의 소스는 리팩토링 이전 커밋 `1c2e25f`에서 확인할 수 있다. [오프라인 3D 재생](../MULTIVIEW_TRACKING_KO.md) · [카메라 구성 비교](../2026-11-28_next_multicamera_KO.md)
+기존 4슬롯 오프라인 데이터는 점멸 정렬과 실험 설정을 사용해 재현할 수 있다. `tools.replay_pose_3d`는 세계 좌표 궤적과 GIF를 생성하고 `tools.compare_camera_views`는 같은 관측을 카메라 구성별로 비교한다. 초기 4분할 독립 녹화기의 소스는 리팩토링 이전 커밋 `1c2e25f`에서 확인할 수 있다. [오프라인 3D 재생](../research/v0.4/2026-11-28_four_slot_multiview_replay_KO.md) · [카메라 구성 비교](../research/v0.4/2026-11-28_next_multicamera_KO.md)
 
 카메라 없이 AVI·타임스탬프 저장을 검사하거나 저장된 직육면체 촬영을 재현하려면 루트에서 실행한다.
 

@@ -3,11 +3,13 @@
 QuadPose는 보정된 범용 RGB 카메라로 강체의 3차원 위치와 자세(6DoF)를 추정하는 연구 프로젝트입니다. **QuadPose Studio**에서 카메라 연결, 체커보드 보정, 실시간 추적, 원본 녹화와 촬영 후 분석을 수행합니다.
 
 - **Created** · 최초 작성 일시 미확인
-- **Updated** · 2026-12-04T20:34:08+09:00
+- **Updated** · 2026-12-04T20:52:05+09:00
 - **Type** · guide
 - **Status** · active
 - **Related commit** · `6dd9155813fe82b4975e237c3b694c2686343f55`
 - **first_committed_at** · 2026-11-26T12:52:58+09:00
+
+현재 작업 버전은 **v0.9.1 Studio Polish**입니다. [변경 이력](CHANGELOG.md) · [연구 및 개발 마일스톤](docs/INDEX.md)
 
 ## 지원 장비와 운용 범위
 
@@ -17,7 +19,7 @@ QuadPose는 보정된 범용 RGB 카메라로 강체의 3차원 위치와 자세
 
 ## 설치 및 실행
 
-1. Python 3.10 이상이 설치된 Windows에서 [Setup_Project.cmd](Setup_Project.cmd)를 실행합니다. 기존 `.venv`를 재사용하고 카메라 탐색, PNG와 MP4 생성에 필요한 패키지를 설치합니다. 최초 설치에는 인터넷이 필요합니다.
+1. ZIP으로 받았다면 쓰기 가능한 폴더에 압축을 풉니다. Python 3.10 이상이 설치된 Windows에서 [Setup_Project.cmd](Setup_Project.cmd)를 실행합니다. 기존 `.venv`를 재사용하고 카메라 탐색, PNG와 MP4 생성에 필요한 패키지를 설치합니다. 최초 설치에는 인터넷이 필요합니다.
 2. [QuadPose_Studio.cmd](QuadPose_Studio.cmd)를 엽니다. 터미널에서는 저장소 루트에서 `.\.venv\Scripts\python.exe -m studio.server`를 실행할 수 있습니다.
 3. SAM 2.1 영상 분할이 필요하면 `Setup_Project.cmd --sam`을 실행합니다. 설치 후 **고급 도구 → 녹화 영상 분할**에서 영상 구간과 포함·제외 프롬프트를 지정하고 마스크를 확인합니다. CPU에서는 짧은 구간으로 시작합니다.
 
