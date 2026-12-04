@@ -12,6 +12,7 @@ import numpy as np
 from rig.common import load_json, write_json
 from rig.rotation_angles import RotationReadout, camera1_rotation_vector, rpy_matrix
 from rig.take_coordinates import CHART_FIELDS, chart_inputs, pose_reference, read_table, recorded_quaternions, take_coordinates
+from studio.algorithm_variants import VARIANT_IDS, can_compute_variants, generate_variant
 from studio.scene_geometry import camera_layout
 
 
@@ -30,9 +31,11 @@ def vector(row, prefix):
 
 class MotionLibrary:
     def __init__(self, root):
-        self.defaults = {(root / 'outputs' / 'motion_takes').resolve(), (root / 'recordings').resolve()}
+        self.root = Path(root).resolve()
+        self.defaults = {(self.root / 'outputs' / 'motion_takes').resolve(), (self.root / 'recordings').resolve()}
         self.roots = self.defaults.copy()
-        self.root_index = root / 'outputs' / 'studio' / 'recording_roots.json'
+        self.variants_root = (self.root / 'outputs' / 'studio' / 'variants').resolve()
+        self.root_index = self.root / 'outputs' / 'studio' / 'recording_roots.json'
         try:
             saved = load_json(self.root_index)
             self.roots.update(Path(p) for p in saved if isinstance(p, str) and Path(p).is_absolute())
@@ -40,6 +43,7 @@ class MotionLibrary:
             pass
         self.entries = {}
         self.jobs = {}
+        self.variant_jobs = {}
         self.lock = threading.RLock()
         self.export_lock = threading.Lock()
 
@@ -69,14 +73,24 @@ class MotionLibrary:
                     duration = (meta['stop_monotonic_ns'] - meta['start_monotonic_ns']) / 1e9
                 except (OSError, ValueError, KeyError, TypeError):
                     continue
-                for table in (take / 'motion_pose.csv', *take.glob('*/motion_pose.csv')):
+                computable = can_compute_variants(take)
+                seen_variants = set()
+                candidates = [take / 'motion_pose.csv', *sorted(take.glob('*/motion_pose.csv'))]
+                variant_dir = self.variants_root / take.name
+                if variant_dir.is_dir():
+                    candidates.extend(sorted(variant_dir.glob('*/motion_pose.csv')))
+                for table in candidates:
                     if not table.is_file():
                         continue
                     folder = table.parent
+                    variant = '' if folder == take else folder.name
+                    if variant in seen_variants:
+                        continue
+                    seen_variants.add(variant)
                     key = hashlib.sha256(str(folder.resolve()).encode()).hexdigest()[:20]
                     entries[key] = (take, folder, dict(id=key, name=take.name,
-                        variant='' if folder == take else folder.name,
-                        created_at=meta.get('created_at', ''), duration=duration))
+                        variant=variant, created_at=meta.get('created_at', ''),
+                        duration=duration, can_compute_variants=computable))
         with self.lock:
             self.entries = entries
         return sorted((v[2] for v in entries.values()),
@@ -93,6 +107,104 @@ class MotionLibrary:
             raise ValueError('촬영 목록을 새로고침한 뒤 다시 선택하세요.')
         return entry
 
+    def _is_external_variant(self, folder):
+        try:
+            folder.resolve().relative_to(self.variants_root)
+            return True
+        except ValueError:
+            return False
+
+    def _calibration_path(self, take, folder):
+        local = folder / 'calibration.json'
+        if local.is_file() or not self._is_external_variant(folder):
+            return local
+        return take / 'calibration.json'
+
+    def _shape_path(self, take, folder):
+        local = folder / 'scene_shape.json'
+        if local.is_file() or not self._is_external_variant(folder):
+            return local
+        return take / 'scene_shape.json'
+
+    def _pose_reference(self, take, folder):
+        ref = pose_reference(folder)
+        if ref is not None or not self._is_external_variant(folder):
+            return ref
+        return pose_reference(take)
+
+    def _existing_variant_folder(self, take, variant):
+        in_take = take / variant
+        if (in_take / 'motion_pose.csv').is_file():
+            return in_take
+        computed = self.variants_root / take.name / variant
+        if (computed / 'motion_pose.csv').is_file():
+            return computed
+        return None
+
+    def variant_status(self, key, variant):
+        if variant not in VARIANT_IDS:
+            raise ValueError(f'지원하지 않는 알고리즘입니다: {variant}')
+        take, _, _ = self.entry(key)
+        job_key = (take.name, variant)
+        with self.lock:
+            job = self.variant_jobs.get(job_key)
+            if job and job['status'] in ('running', 'error'):
+                return dict(job)
+        existing = self._existing_variant_folder(take, variant)
+        if existing is not None:
+            v_key = hashlib.sha256(str(existing.resolve()).encode()).hexdigest()[:20]
+            with self.lock:
+                known = v_key in self.entries
+            if not known:
+                self.list()
+            return {'status': 'ready', 'id': v_key, 'message': '완료'}
+        with self.lock:
+            if job:
+                return dict(job)
+        return {'status': 'idle', 'id': None, 'message': ''}
+
+    def generate_variant(self, key, variant):
+        if variant not in VARIANT_IDS:
+            raise ValueError(f'지원하지 않는 알고리즘입니다: {variant}')
+        take, _, _ = self.entry(key)
+        if not can_compute_variants(take):
+            raise ValueError('3카메라 보정 및 녹화가 완료된 촬영에서만 알고리즘을 실행할 수 있습니다.')
+        existing = self._existing_variant_folder(take, variant)
+        if existing is not None:
+            v_key = hashlib.sha256(str(existing.resolve()).encode()).hexdigest()[:20]
+            with self.lock:
+                known = v_key in self.entries
+            if not known:
+                self.list()
+            return {'status': 'ready', 'id': v_key, 'message': '완료'}
+
+        job_key = (take.name, variant)
+        with self.lock:
+            job = self.variant_jobs.get(job_key)
+            if job and job['status'] == 'running':
+                return dict(job)
+            self.variant_jobs[job_key] = {'status': 'running', 'id': None, 'message': '알고리즘을 실행하는 중…'}
+
+        out_folder = self.variants_root / take.name / variant
+
+        def run():
+            try:
+                generate_variant(take, out_folder, variant)
+                self.list()
+                v_key = hashlib.sha256(str(out_folder.resolve()).encode()).hexdigest()[:20]
+                with self.lock:
+                    self.variant_jobs[job_key] = {'status': 'ready', 'id': v_key, 'message': '완료'}
+            except Exception as exc:
+                with self.lock:
+                    self.variant_jobs[job_key] = {
+                        'status': 'error',
+                        'id': None,
+                        'message': str(exc) or type(exc).__name__,
+                    }
+
+        threading.Thread(target=run, name=f'studio-variant-{variant}', daemon=True).start()
+        return {'status': 'running', 'id': None, 'message': '알고리즘을 실행하는 중…'}
+
     def samples(self, key, segment_start=None):
         take, folder, _ = self.entry(key)
         rows = []
@@ -101,7 +213,7 @@ class MotionLibrary:
         shape_id = None
         try:
             # Reprocessed variants can have a different zero from their parent take.
-            calibration = load_json(folder / 'calibration.json')
+            calibration = load_json(self._calibration_path(take, folder))
             shape_id = calibration.get('scene_shape_id')
             scene_reference = calibration.get('pose_reference')
             scene_cameras = camera_layout(calibration.get('rig'))
@@ -114,12 +226,12 @@ class MotionLibrary:
         shape = None
         if shape_id:
             try:
-                candidate = load_json(folder/'scene_shape.json')
+                candidate = load_json(self._shape_path(take, folder))
                 if candidate.get('id') == shape_id:
                     shape = candidate
             except (ValueError, OSError, AttributeError):
                 pass
-        camera_reference = pose_reference(folder)
+        camera_reference = self._pose_reference(take, folder)
         displacement, extrinsic, intrinsic = take_coordinates(table, camera_reference)
         relative_q, optical_q = recorded_quaternions(table, camera_reference)
         rotation_frame_slot = 1 if 'rotation_frame_slot' in table.dtype.names else None
@@ -178,9 +290,9 @@ class MotionLibrary:
                     replay=self.replay_status(key))
 
     def frd_csv(self, key):
-        _, folder, _ = self.entry(key)
+        take, folder, _ = self.entry(key)
         table = read_table(folder)
-        reference = pose_reference(folder)
+        reference = self._pose_reference(take, folder)
         series = (*take_coordinates(table, reference), recorded_quaternions(table,reference)[0])
         csv_data = io.StringIO()
         np.savetxt(csv_data, np.column_stack((table['time_s'], *series)), delimiter=',',
@@ -192,7 +304,8 @@ class MotionLibrary:
         result = folder / 'motion_replay.mp4'
         with (folder / 'motion_pose.csv').open(encoding='utf-8-sig', newline='') as src:
             slots = (1, 2, 3) if 'camera3_frame' in next(csv.reader(src), []) else (1, 2)
-        inputs = [Path(__file__).resolve().parents[1]/'tools/motion_replay.py', *chart_inputs(folder),
+        cal_inputs = chart_inputs(folder) if (folder / 'calibration.json').is_file() else chart_inputs(take)
+        inputs = [Path(__file__).resolve().parents[1]/'tools/motion_replay.py', *cal_inputs,
                   folder / 'motion_pose.csv', take / 'session.json',
                   *(take / f'camera_{i}{suffix}' for i in slots for suffix in ('.avi', '_timestamps.csv'))]
         with self.lock:

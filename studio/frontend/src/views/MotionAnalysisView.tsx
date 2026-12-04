@@ -6,7 +6,8 @@ import { MaterialSurface } from "../ui";
 import { axes, AxisLegend, ChartPoint, colors, frdVector, MotionChart, plots, segmentQuaternion, type Quaternion, timeLabel, XYZ } from "./MotionChart";
 import { noCameras, noSlots, PoseScene, recentSceneSample, recordedOrientation, quaternionMatrix, type SceneCamera, type SceneReference, type SceneShape } from "./PoseScene";
 
-type Take = { id: string; name: string; variant: string; created_at: string; duration: number };
+type Take = { id: string; name: string; variant: string; created_at: string; duration: number; can_compute_variants?: boolean };
+type VariantStatus = { status: "idle" | "running" | "ready" | "error"; message?: string };
 type Sample = ChartPoint & { frame1: number | null; frame2: number | null; frame3?: number | null; center: XYZ | null; used_slots?: number[] | null;
   optical_q?: Quaternion | null; measured_rpy?: XYZ | null; source?: "primary" | "assist" | "position_only" | null; output_age_ms?: number | null };
 type Replay = { phase: "ready" | "missing" | "building" | "error" | "unavailable"; message?: string };
@@ -18,8 +19,19 @@ const errorText = (err: unknown) => err instanceof Error ? err.message : String(
 const replayFps = 24;
 const readoutHz = 5;
 const defaultViewerWidth = 49;
-const takeLabel = (take: Take) => (take.created_at ? take.created_at.slice(0, 19).replace("T", " ") : take.name)
-  + (take.variant ? " · " + (take.variant === "cad" ? "계단형 STEP 모델" : take.variant === "vision" ? "영상 자동 복원" : take.variant === "specimen" ? "수동 모델 실험" : take.variant) : "");
+const computableVariants = ["online_stock", "online_hw", "offline_mocap", "cad", "vision"] as const;
+const variantLabels: Record<string, string> = {
+  "": "기본 기록 (촬영 원본)",
+  online_stock: "직육면체 온라인 (기존)",
+  online_hw: "직육면체 온라인 (하드웨어 인지)",
+  offline_mocap: "오프라인 SE(3) 궤적 복원",
+  partial_fusion: "부분 관측 픽셀 융합",
+  cad: "계단형 STEP 모델 (CAD)",
+  vision: "영상 자동 복원 (Vision)",
+  specimen: "수동 모델 실험",
+};
+const variantLabel = (variant: string) => variantLabels[variant] ?? variant;
+const sessionLabel = (take: Take) => take.created_at ? take.created_at.slice(0, 19).replace("T", " ") : take.name;
 
 function sampleIndex(rows: Sample[] | number[], t: number) {
   let lo = 0, hi = rows.length;
@@ -162,6 +174,7 @@ function MeasurementPlayer({ take, data, viewerWidth, onResize }: {
   const video = useRef<HTMLVideoElement>(null);
   const current = useRef(t);
   const playbackStart = useRef(t);
+  const loadedData = useRef(data);
   const end = Math.max(take.duration, rows.at(-1)?.t ?? 0);
   const url = API_BASE + "/api/motion/" + take.id;
   const index = sampleIndex(rows, t);
@@ -221,6 +234,26 @@ function MeasurementPlayer({ take, data, viewerWidth, onResize }: {
     video.current?.pause();
     setPlaying(false);
   }
+  useEffect(() => {
+    if (loadedData.current === data) return;
+    loadedData.current = data;
+    stop();
+    setRows(data.rows);
+    setReplay(data.replay);
+    setNotice("");
+    setError("");
+    const nextEnd = Math.max(take.duration, data.rows.at(-1)?.t ?? 0);
+    const clamped = Math.min(nextEnd, Math.max(0, current.current));
+    if (clamped !== current.current) update(clamped);
+    const nextHasScene = data.rows.some(r => r.delta || r.center) || !!data.scene_cameras?.length;
+    const nextHasCenter = data.rows.some(r => r.center !== null);
+    setBasis(prev => prev === "center" && !nextHasCenter ? "take_delta" : prev);
+    setMode(prev => {
+      if (prev === "replay" && data.replay.phase !== "ready") return nextHasScene ? "pose" : "raw";
+      if (prev === "pose" && !nextHasScene) return !data.cameras.some(Boolean) && data.replay.phase === "ready" ? "replay" : "raw";
+      return prev;
+    });
+  }, [take.id, take.duration, data]);
   function seek(value: number) {
     stop(); setNotice("");
     const next = Math.min(end, Math.max(0, value));
@@ -314,7 +347,7 @@ function MeasurementPlayer({ take, data, viewerWidth, onResize }: {
             cameras={data.scene_cameras ?? noCameras} usedSlots={row?.used_slots ?? (hasSlots ? noSlots : null)} archived
             heldPosition={!!position && !(row?.delta || row?.center)} heldRotation={!!pose && !row?.optical_q && !row?.measured_rpy}
             normalized={!!firstPose && !firstPose.optical_q && !data.scene_reference}
-            positionOnlyArchive={!firstPose} trail={data.rows} until={rows[index]?.t ?? -Infinity}/>
+            positionOnlyArchive={!firstPose} trail={rows} until={rows[index]?.t ?? -Infinity}/>
             : mode === "replay" ? <video ref={video} className="replay-screen" playsInline preload="auto"
             aria-label="카메라 영상과 자세 그래프를 합성한 분석 영상" src={url + "/motion_replay.mp4"}
             onLoadedMetadata={() => alignReplay(current.current)}
@@ -389,44 +422,181 @@ export function MotionAnalysisView({ initialFolder, onCapture }: { initialFolder
   const [viewerWidth, setViewerWidth] = useState(defaultViewerWidth);
   const [takes, setTakes] = useState<Take[]>([]);
   const [selected, setSelected] = useState("");
-  const [data, setData] = useState<Data | null>(null);
+  const [loaded, setLoaded] = useState<{ takeId: string; takeName: string; data: Data } | null>(null);
+  const [pendingVariant, setPendingVariant] = useState<string | null>(null);
+  const [variantStatus, setVariantStatus] = useState<VariantStatus>({ status: "idle" });
+  const autoSelectRef = useRef<{ name: string; variant: string } | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [revision, setRevision] = useState(0);
+
+  const sessions = React.useMemo(() => {
+    const groups = new Map<string, { name: string; label: string; canCompute: boolean; variants: Take[] }>();
+    for (const item of takes) {
+      let group = groups.get(item.name);
+      if (!group) {
+        group = { name: item.name, label: sessionLabel(item), canCompute: !!item.can_compute_variants, variants: [] };
+        groups.set(item.name, group);
+      } else if (item.can_compute_variants) {
+        group.canCompute = true;
+      }
+      group.variants.push(item);
+    }
+    return Array.from(groups.values());
+  }, [takes]);
+
   useEffect(() => {
     let active = true;
     setLoading(true); setError("");
     rpc<Take[]>("motion.list").then(items => {
       if (!active) return;
       setTakes(items);
-      setSelected(old => items.find(item => item.id === old)?.id
-        ?? items.find(item => item.name === initialFolder)?.id ?? items[0]?.id ?? "");
+      const target = autoSelectRef.current;
+      const created = target ? items.find(item => item.name === target.name && item.variant === target.variant) : undefined;
+      if (created) {
+        autoSelectRef.current = null;
+        setPendingVariant(null);
+        setVariantStatus({ status: "idle" });
+      }
+      setSelected(old => created?.id
+        ?? items.find(item => item.id === old)?.id
+        ?? items.find(item => item.name === initialFolder && item.variant === "")?.id
+        ?? items.find(item => item.name === initialFolder)?.id
+        ?? items[0]?.id ?? "");
     }).catch(err => { if (active) setError(errorText(err)); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [revision, initialFolder]);
+
+  const take = takes.find(item => item.id === selected);
+
   useEffect(() => {
     let active = true;
-    setData(null);
-    if (selected) rpc<Data>("motion.samples", { id: selected }).then(payload => { if (active) setData(payload); })
-      .catch(err => { if (active) setError(errorText(err)); });
+    if (!selected || !take) {
+      setLoaded(null);
+      return;
+    }
+    setLoaded(prev => prev && prev.takeName === take.name ? prev : null);
+    rpc<Data>("motion.samples", { id: selected }).then(payload => {
+      if (active) setLoaded({ takeId: selected, takeName: take.name, data: payload });
+    }).catch(err => { if (active) setError(errorText(err)); });
     return () => { active = false; };
-  }, [selected, revision]);
-  const take = takes.find(item => item.id === selected);
+  }, [selected, take?.name, revision]);
+
+  useEffect(() => {
+    if (!take || !pendingVariant) {
+      setVariantStatus({ status: "idle" });
+      return;
+    }
+    let active = true;
+    rpc<VariantStatus>("motion.variant_status", { id: take.id, variant: pendingVariant }).then(res => {
+      if (!active) return;
+      setVariantStatus(res);
+      if (res.status === "ready") {
+        autoSelectRef.current = { name: take.name, variant: pendingVariant };
+        setRevision(n => n + 1);
+      }
+    }).catch(err => {
+      if (active) setVariantStatus({ status: "error", message: errorText(err) });
+    });
+    return () => { active = false; };
+  }, [take?.id, take?.name, pendingVariant]);
+
+  useEffect(() => {
+    if (!take || !pendingVariant || variantStatus.status !== "running") return;
+    let active = true;
+    let timer: number;
+    const poll = async () => {
+      try {
+        const res = await rpc<VariantStatus>("motion.variant_status", { id: take.id, variant: pendingVariant });
+        if (!active) return;
+        setVariantStatus(res);
+        if (res.status === "running") {
+          timer = window.setTimeout(poll, 1000);
+        } else if (res.status === "ready") {
+          autoSelectRef.current = { name: take.name, variant: pendingVariant };
+          setRevision(n => n + 1);
+        }
+      } catch (err) {
+        if (active) setVariantStatus({ status: "error", message: errorText(err) });
+      }
+    };
+    timer = window.setTimeout(poll, 1000);
+    return () => { active = false; clearTimeout(timer); };
+  }, [take?.id, take?.name, pendingVariant, variantStatus.status]);
+
+  async function runVariant() {
+    if (!take || !pendingVariant || variantStatus.status === "running") return;
+    setError("");
+    setVariantStatus({ status: "running", message: "자세 추정 계산 중…" });
+    try {
+      const res = await rpc<VariantStatus>("motion.generate_variant", { id: take.id, variant: pendingVariant });
+      setVariantStatus(res);
+      if (res.status === "ready") {
+        autoSelectRef.current = { name: take.name, variant: pendingVariant };
+        setRevision(n => n + 1);
+      }
+    } catch (err) {
+      setVariantStatus({ status: "error", message: errorText(err) });
+    }
+  }
+
+  const currentSession = sessions.find(s => s.name === take?.name);
+  const existingVariants = currentSession?.variants ?? [];
+  const missingVariants = currentSession?.canCompute
+    ? computableVariants.filter(v => !existingVariants.some(item => item.variant === v))
+    : [];
+  const selectedAlgorithm = pendingVariant ?? take?.variant ?? "";
+  const computing = variantStatus.status === "running";
+  const data = loaded && take && loaded.takeName === take.name ? loaded.data : null;
   const hasPlayer = take && data && (data.rows.length > 0 || data.camera_times?.some(times => times?.length) || !!data.scene_cameras?.length);
   return <div className="motion-workspace result-workspace"><div className="motion-content">
     <header className="result-heading"><h1>촬영 결과</h1>
-    <div className="take-toolbar"><label><span>촬영 세션</span>
-      <select aria-label="촬영 세션" disabled={!takes.length} value={selected}
-        onChange={e => { setData(null); setError(""); setSelected(e.target.value); }}>
-        {!takes.length && <option value="">선택 가능한 촬영 없음</option>}
-        {takes.map(item => <option key={item.id} value={item.id}>{takeLabel(item)}</option>)}</select></label>
+    <div className="take-toolbar">
+      <label><span>촬영 세션</span>
+        <select aria-label="촬영 세션" disabled={!sessions.length} value={take?.name ?? ""}
+          onChange={e => {
+            const group = sessions.find(s => s.name === e.target.value);
+            if (!group) return;
+            const preferred = group.variants.find(v => v.variant === "") ?? group.variants[0];
+            setPendingVariant(null);
+            setVariantStatus({ status: "idle" });
+            setLoaded(null);
+            setError("");
+            setSelected(preferred.id);
+          }}>
+          {!sessions.length && <option value="">선택 가능한 촬영 없음</option>}
+          {sessions.map(group => <option key={group.name} value={group.name}>{group.label}</option>)}
+        </select>
+      </label>
+      <label><span>알고리즘</span>
+        <select aria-label="추정 알고리즘" disabled={!currentSession} value={selectedAlgorithm}
+          onChange={e => {
+            const chosen = e.target.value;
+            setError("");
+            const existing = existingVariants.find(item => item.variant === chosen);
+            if (existing) {
+              setPendingVariant(null);
+              setVariantStatus({ status: "idle" });
+              if (existing.id !== selected) setSelected(existing.id);
+            } else {
+              setPendingVariant(chosen);
+            }
+          }}>
+          {!currentSession && <option value="">—</option>}
+          {existingVariants.map(item => <option key={item.id} value={item.variant}>{variantLabel(item.variant)}</option>)}
+          {missingVariants.map(v => <option key={v} value={v}>{variantLabel(v)} · 미계산</option>)}
+        </select>
+      </label>
+      {pendingVariant && <button onClick={() => void runVariant()} disabled={computing}>{computing ? "계산 중…" : "계산 실행"}</button>}
       <button aria-label="촬영 목록 새로고침" onClick={() => setRevision(n => n + 1)}><RefreshCw/></button>
       {take && !hasPlayer && <a className="csv-link" download href={API_BASE + "/api/motion/" + take.id + "/motion_pose.csv"}><Download/>원본 측정 CSV</a>}
     </div></header>
-    {error && <div className="studio-error-banner" role="alert">{error}</div>}
+    {(error || (variantStatus.status === "error" && variantStatus.message)) && (
+      <div className="studio-error-banner" role="alert">{error || variantStatus.message}</div>
+    )}
     {hasPlayer
-      ? <MeasurementPlayer key={take.id} take={take} data={data} viewerWidth={viewerWidth} onResize={setViewerWidth}/>
+      ? <MeasurementPlayer key={take.name} take={take} data={data} viewerWidth={viewerWidth} onResize={setViewerWidth}/>
       : !error && <div className="motion-empty"><Focus/><h2>{loading || (take && !data) ? "측정 기록을 읽는 중…" :
         take ? "이 촬영에 저장된 프레임이 없습니다" : "분석할 촬영이 없습니다"}</h2>
         {!loading && (!take || data) && <><p>실시간 촬영에서 물체 추적을 시작하고 영상·자세를 녹화하세요.</p>

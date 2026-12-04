@@ -643,3 +643,188 @@ class StudioStereoTests(unittest.TestCase):
         self.wait_for(lambda: session.status()['pose'] is not None)
         frame = session.preview()
         self.assertTrue(np.any(frame[:, :, 1] > frame[:, :, 0]))
+
+
+class MotionVariantTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        k = [[760., 0., 400.], [0., 760., 300.], [0., 0., 1.]]
+        self.meta = dict(devices=['a', 'b', 'c'], size=[800, 600], board=PLAIN_BOARD)
+        self.rig = dict(
+            **self.meta,
+            K=[k, k, k],
+            D=[[0.] * 5] * 3,
+            R=cv2.Rodrigues(np.array([.01, .12, -.03]))[0].tolist(),
+            t=[-.12, 0., 0.],
+            third=dict(R=cv2.Rodrigues(np.array([-.05, -.1, .04]))[0].tolist(), t=[.10, -.035, 0.]),
+            calibration_id='variant-fixture',
+        )
+
+    def _write_take(self, name='take-one', *, frames_by_slot=None):
+        take = self.root / 'recordings' / name
+        take.mkdir(parents=True, exist_ok=True)
+        cams = {
+            str(s): dict(device=dict(path=self.meta['devices'][s - 1]), actual=dict(size_px=[800, 600]))
+            for s in (1, 2, 3)
+        }
+        start_ns = 1_000_000_000
+        stop_ns = 1_500_000_000
+        write_json(take / 'session.json', dict(
+            status='completed',
+            created_at='2026-12-04T12:00:00',
+            start_monotonic_ns=start_ns,
+            stop_monotonic_ns=stop_ns,
+            cameras=cams,
+        ))
+        rot_ref = np.eye(3).tolist()
+        write_json(take / 'calibration.json', dict(
+            meta=self.meta,
+            rig=self.rig,
+            pose_reference=dict(rotation=rot_ref, delta=[0., 0., 0.]),
+        ))
+        (take / 'motion_pose.csv').write_text(
+            'time_s,camera1_frame,camera2_frame,delta_x_mm,delta_y_mm,delta_z_mm,'
+            'roll_deg,pitch_deg,yaw_deg,table_yaw_deg,center_x_mm,center_y_mm,center_z_mm,'
+            'camera3_frame,object_to_cam1_qw,object_to_cam1_qx,object_to_cam1_qy,object_to_cam1_qz,'
+            'used_camera_mask,pose_source,rotation_frame_slot\n'
+            '0.0,0,0,0,0,0,0,0,0,0,0,0,620,0,1,0,0,0,7,1,1\n',
+            encoding='utf8',
+        )
+        fourcc = cv2.VideoWriter_fourcc(*'MJPG')
+        for s in (1, 2, 3):
+            slot_frames = (frames_by_slot or {}).get(s) or [np.full((600, 800, 3), 225, np.uint8)]
+            writer = cv2.VideoWriter(str(take / f'camera_{s}.avi'), fourcc, 30.0, (800, 600))
+            try:
+                for img in slot_frames:
+                    writer.write(img)
+            finally:
+                writer.release()
+            lines = ['host_monotonic_ns,seconds_from_record_start']
+            for idx in range(len(slot_frames)):
+                ns = start_ns + idx * 33_333_333
+                lines.append(f'{ns},{(ns - start_ns) / 1e9:.6f}')
+            (take / f'camera_{s}_timestamps.csv').write_text('\n'.join(lines) + '\n', encoding='utf8')
+        return take
+
+    def test_external_variants_deduplicated_and_fallback_to_parent_take(self):
+        take = self._write_take('take-alpha')
+        in_take_cad = take / 'cad'
+        in_take_cad.mkdir()
+        (in_take_cad / 'motion_pose.csv').write_text(
+            'time_s,delta_x_mm,delta_y_mm,delta_z_mm,center_x_mm,center_y_mm,center_z_mm\n'
+            '0.0,0,0,0,0,0,600\n',
+            encoding='utf8',
+        )
+        library = MotionLibrary(self.root)
+        ext_cad = library.variants_root / take.name / 'cad'
+        ext_cad.mkdir(parents=True)
+        (ext_cad / 'motion_pose.csv').write_text(
+            'time_s,delta_x_mm,delta_y_mm,delta_z_mm,center_x_mm,center_y_mm,center_z_mm\n'
+            '0.0,99,99,99,99,99,600\n',
+            encoding='utf8',
+        )
+        ext_offline = library.variants_root / take.name / 'offline_mocap'
+        ext_offline.mkdir(parents=True)
+        (ext_offline / 'motion_pose.csv').write_text(
+            'time_s,camera1_frame,camera2_frame,delta_x_mm,delta_y_mm,delta_z_mm,'
+            'roll_deg,pitch_deg,yaw_deg,table_yaw_deg,center_x_mm,center_y_mm,center_z_mm,'
+            'camera3_frame,object_to_cam1_qw,object_to_cam1_qx,object_to_cam1_qy,object_to_cam1_qz,'
+            'used_camera_mask,pose_source,rotation_frame_slot\n'
+            '0.0,0,0,0,0,0,0,0,0,0,10,20,620,0,1,0,0,0,7,1,1\n'
+            '0.1,1,1,10,0,0,0,0,0,0,20,20,620,1,1,0,0,0,7,2,1\n',
+            encoding='utf8',
+        )
+
+        items = library.list()
+        variants = [item['variant'] for item in items]
+        self.assertEqual(variants.count('cad'), 1)
+        self.assertIn('offline_mocap', variants)
+        self.assertTrue(all(item['can_compute_variants'] for item in items))
+
+        cad_item = next(item for item in items if item['variant'] == 'cad')
+        self.assertEqual(library.entry(cad_item['id'])[1], in_take_cad)
+
+        offline_item = next(item for item in items if item['variant'] == 'offline_mocap')
+        payload = library.samples(offline_item['id'])
+        self.assertEqual(len(payload['scene_cameras']), 3)
+        self.assertIsNotNone(payload['scene_reference'])
+        self.assertEqual(payload['tracking_origin_mm'], [10.0, 20.0, 620.0])
+        self.assertEqual(payload['rows'][1]['take_delta'], [0.0, 10.0, 0.0])
+        self.assertTrue((library.variants_root / take.name / 'offline_mocap').is_dir())
+        self.assertFalse((take / 'offline_mocap').exists())
+        self.assertIn(b'frd_delta_x_mm', library.frd_csv(offline_item['id']))
+
+    def test_generate_variant_offline_and_online_via_rpc_without_touching_recordings(self):
+        from rig.offline_mocap import OfflineSample
+        from studio.server import StudioState
+
+        geometry = CuboidMotion(self.rig, None)
+        p0 = Pose(cv2.Rodrigues(np.float64([.2, .24, .06]))[0], np.float64([-.02, -.015, .62]))
+        p1 = Pose(p0.rotation @ cv2.Rodrigues(np.float64([0., .04, 0.]))[0], p0.translation + [.004, -.002, 0.])
+        frames_by_slot = {1: [], 2: [], 3: []}
+        for pose in (p0, p1):
+            for s in (1, 2, 3):
+                img = np.full((600, 800, 3), 225, np.uint8)
+                uv = geometry.pixels(pose, s - 1)
+                for a, b in EDGES[visible(geometry.box, pose, geometry.views[s - 1])[2]]:
+                    pa, pb = np.int32(np.round(uv[[a, b]] * 16))
+                    cv2.line(img, pa, pb, (45, 45, 45), 2, cv2.LINE_AA, shift=4)
+                frames_by_slot[s].append(img)
+
+        take = self._write_take('take-synth', frames_by_slot=frames_by_slot)
+        before_entries = sorted(p.name for p in take.iterdir())
+
+        api = StudioState.__new__(StudioState)
+        api.motion = MotionLibrary(self.root)
+        items = api.dispatch('motion.list', {})
+        orig_id = items[0]['id']
+
+        fake_timeline = [
+            OfflineSample(1_000_000_000, 0.0, p0, 'measured_3cam', (1, 2, 3), {1: 1_000_000_000, 2: 1_000_000_000, 3: 1_000_000_000}),
+            OfflineSample(1_033_333_333, 0.033333, p1, 'interpolated_gap', (), {}),
+        ]
+        with patch('rig.offline_mocap.reconstruct_take', return_value=(fake_timeline, {})):
+            started = api.dispatch('motion.generate_variant', {'id': orig_id, 'variant': 'offline_mocap'})
+            self.assertEqual(started['status'], 'running')
+            deadline = time.monotonic() + 5.0
+            while time.monotonic() < deadline:
+                st = api.dispatch('motion.variant_status', {'id': orig_id, 'variant': 'offline_mocap'})
+                if st['status'] in ('ready', 'error'):
+                    break
+                time.sleep(0.02)
+            self.assertEqual(st['status'], 'ready', st)
+
+        # Also exercise real online_hw cuboid pipeline on the synthetic 3-camera take.
+        started_hw = api.dispatch('motion.generate_variant', {'id': orig_id, 'variant': 'online_hw'})
+        self.assertEqual(started_hw['status'], 'running')
+        deadline = time.monotonic() + 15.0
+        while time.monotonic() < deadline:
+            st_hw = api.dispatch('motion.variant_status', {'id': orig_id, 'variant': 'online_hw'})
+            if st_hw['status'] in ('ready', 'error'):
+                break
+            time.sleep(0.05)
+        self.assertEqual(st_hw['status'], 'ready', st_hw)
+
+        # recordings/ must never be mutated when generating variants.
+        self.assertEqual(sorted(p.name for p in take.iterdir()), before_entries)
+
+        updated = api.dispatch('motion.list', {})
+        by_variant = {item['variant']: item for item in updated}
+        self.assertIn('offline_mocap', by_variant)
+        self.assertIn('online_hw', by_variant)
+
+        for vname in ('offline_mocap', 'online_hw'):
+            payload = api.dispatch('motion.samples', {'id': by_variant[vname]['id']})
+            self.assertEqual(len(payload['scene_cameras']), 3)
+            self.assertIsNotNone(payload['scene_reference'])
+            valid_rows = [r for r in payload['rows'] if r['center'] is not None]
+            self.assertGreaterEqual(len(valid_rows), 1)
+            row = valid_rows[0]
+            self.assertIsNotNone(row['take_delta'])
+            self.assertIsNotNone(row['optical_q'])
+            self.assertIsNotNone(row['quaternion'])
+            self.assertAlmostEqual(float(np.linalg.norm(row['quaternion'])), 1.0, places=5)
+            self.assertAlmostEqual(float(np.linalg.norm(row['optical_q'])), 1.0, places=5)
+

@@ -987,6 +987,8 @@ class StudioState:
             "motion.samples": lambda p: self.motion.samples(str(p.get("id", "")), p.get("segment_start")),
             "motion.replay": lambda p: self.motion.build_replay(str(p.get("id", ""))),
             "motion.replay_status": lambda p: self.motion.replay_status(str(p.get("id", ""))),
+            "motion.generate_variant": lambda p: self.motion.generate_variant(str(p.get("id", "")), str(p.get("variant", ""))),
+            "motion.variant_status": lambda p: self.motion.variant_status(str(p.get("id", "")), str(p.get("variant", ""))),
             "stereo.calibrate": lambda p: self.stereo_action("calibrate", p),
             "stereo.autotrack": lambda p: self.stereo_action("autotrack", p),
             "stereo.scene": lambda p: self.stereo_action("scene", p),

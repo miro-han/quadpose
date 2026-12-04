@@ -10,6 +10,7 @@ from rig.frame_detector import FrameDetector, SCALE, protrudes_into_background
 from rig.frame_flow import CornerTracks, MAX_UNVERIFIED_FLOW_NS, tracking_gray
 from rig.box_motion import TrackingGap
 from rig.rotation_angles import camera1_motion_rpy
+from rig.partial_observation import fuse_partial_third_view
 from rig.silhouette_pose import fit_edges, observed_edges, shift_pose
 from rig.surface_pose import surface_fit
 
@@ -38,10 +39,12 @@ class SurfaceFeatures:
 
 
 class FrameMotion:
-    def __init__(self, rig, *, camera_pool=None, camera_flow=None, hardware_aware=True):
+    def __init__(self, rig, *, camera_pool=None, camera_flow=None, hardware_aware=True, partial_fusion=None):
         self.camera_pool = camera_pool
         self.camera_flow = camera_flow
         self.hardware_aware = hardware_aware
+        self.partial_fusion = partial_fusion
+        self.last_partial_diagnostics = None
         self.detector = FrameDetector(rig)
         self.pairs = {ids: FrameDetector(rig, ids) for ids in combinations(range(3), 2)} if 'third' in rig else {}
         self.used_slots = ()
@@ -631,6 +634,17 @@ class FrameMotion:
             self.lin_vel[:] = 0.
             self.ang_vel[:] = 0.
         ids, (pose, overlays, selected_images, self.source) = self.detect_views(frames, prepared, stamps)
+        self.last_partial_diagnostics = None
+        if self.partial_fusion and len(ids) == 2 and len(self.detector.cameras) == 3:
+            pair_det = self.pairs.get(ids)
+            if pair_det is not None:
+                pose, diag = fuse_partial_third_view(
+                    self.detector, pair_det, ids, pose, prepared, stamps,
+                    frames_bgr=frames, mode=self.partial_fusion,
+                    lin_vel=self.lin_vel if self.hardware_aware else None,
+                    ang_vel=self.ang_vel if self.hardware_aware else None,
+                )
+                self.last_partial_diagnostics = diag
         self.used_slots = tuple(i+1 for i in ids)
         if self.source == 'silhouette':
             self.last_outline_stamp = max(stamps[i] for i in ids)
