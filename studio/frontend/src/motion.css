@@ -187,9 +187,9 @@
 .live-scene-card .pose-tools button { border-width: 1px; border-style: solid; }
 .live-scene-card .pose-tools svg { width: 16px; height: 16px; }
 
-.rail-heading, .demo-plot header, .result-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.rail-heading, .demo-plot header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .capture-rail { font-size: var(--miro-type-small); }
-.capture-rail h1, .capture-rail h2, .result-heading h1 { margin: 0; font-size: var(--miro-type-ui); }
+.capture-rail h1, .capture-rail h2 { margin: 0; font-size: var(--miro-type-ui); }
 .capture-rail h2 { font-size: var(--miro-type-small); }
 .capture-rail small, .capture-rail p, .capture-rail label { color: var(--miro-muted); }
 .capture-rail small { font-weight: 500; }
@@ -231,7 +231,7 @@
 
 .result-workspace { padding: 10px 12px; }
 .result-workspace .motion-content { max-width: none; min-height: 100%; display: flex; flex-direction: column; }
-.result-heading { margin-bottom: 8px; flex-wrap: wrap; }
+.result-heading { margin-bottom: 8px; }
 .result-exports { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
 .result-exports :is(button,a) { padding: 4px 8px; font-size: 12px; }
 .result-workspace .motion-head { min-height: 35px; padding: 4px 12px; }
@@ -244,6 +244,7 @@
 .video-card :is(.raw-screen,.replay-screen) { flex: 1 0 145px; height: 0; min-height: 145px; }
 .result-workspace .chart-footer { padding: 3px 12px 6px; }
 .result-workspace .take-toolbar { margin: 0; padding: 0; background: transparent; border: 0; }
+.analysis-method-description { flex: 1 1 280px; margin: 0; color: var(--miro-muted); font-size: 12px; line-height: 1.4; }
 .result-details { font-size: 12px; color: var(--miro-muted); }
 .result-details summary { cursor: pointer; padding: 5px 0; }
 .result-details[open] > :not(summary) { margin-top: 8px; }
@@ -270,14 +271,13 @@
   .chart-card { grid-template-rows: auto repeat(2,140px) auto; }
 }
 @media (max-width: 720px) {
-  .result-workspace .take-toolbar { width: 100%; }
   .motion-workspace { padding: 12px; }
   .transport time small { display: none; }
 
-  .take-toolbar { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 6px; }
-  .take-toolbar label { min-width: 0; }
+  .take-toolbar { gap: 6px; }
+  .take-toolbar label, .analysis-method-description { flex-basis: 100%; min-width: 0; }
   .take-toolbar label select { flex: 1; min-width: 0; }
-  .take-toolbar .csv-link { grid-column: 1/-1; justify-self: start; border: 0; padding: 3px 0; }
+  .take-toolbar .csv-link { margin-left: 0; border: 0; padding: 3px 0; }
 }
 @media (max-width: 570px) {
   .workbench-topbar { grid-template-columns: 1fr auto; gap: 5px; }

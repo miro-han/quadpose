@@ -20,20 +20,26 @@ const errorText = (err: unknown) => err instanceof Error ? err.message : String(
 const replayFps = 24;
 const readoutHz = 5;
 const defaultViewerWidth = 49;
-const computableVariants = ["online_stock", "online_hw", "partial_proximity", "partial_geometric", "partial_photometric", "offline_mocap", "cad", "vision"] as const;
-const variantLabels: Record<string, string> = {
-  "": "기본 기록 (촬영 원본)",
-  online_stock: "직육면체 온라인 (기존)",
-  online_hw: "직육면체 온라인 (하드웨어 인지)",
-  offline_mocap: "오프라인 SE(3) 궤적 복원",
-  partial_proximity: "Partial Fusion — Proximity",
-  partial_geometric: "Partial Fusion — Geometric",
-  partial_photometric: "Partial Fusion — Photometric",
-  cad: "계단형 STEP 모델 (CAD)",
-  vision: "영상 자동 복원 (Vision)",
-  specimen: "수동 모델 실험",
-};
-const variantLabel = (variant: string) => variantLabels[variant] ?? variant;
+const analysisGroups: { label: string; methods: { id: string; label: string; description: string }[]; note?: string }[] = [
+  { label: "촬영 기록", methods: [
+    { id: "", label: "촬영 당시 추적 결과", description: "촬영 당시 저장된 위치 및 자세를 재생합니다." },
+  ] },
+  { label: "직육면체 자세 추정", methods: [
+    { id: "online_stock", label: "기본 기하 추정", description: "다중 시점의 기하학적 관측을 이용하여 직육면체의 자세를 추정합니다." },
+    { id: "online_hw", label: "개선된 실시간 추정", description: "비동기 관측과 서브픽셀 모서리 정합을 반영한 운영 추정기입니다." },
+    { id: "offline_mocap", label: "오프라인 궤적 재구성", description: "촬영 전후의 영상 정보를 함께 활용하여 자세를 재검증하고 추적 공백을 보완합니다." },
+  ] },
+  { label: "부분 가림 대응 실험", note: "기본 운영 방식으로 채택되지 않은 연구 비교용입니다.", methods: [
+    { id: "partial_proximity", label: "관측 근접성 기반 융합", description: "기존 추정의 투영 위치에 가까운 제3시점의 부분 관측을 활용합니다." },
+    { id: "partial_geometric", label: "기하 일관성 기반 융합", description: "기하학적 대응 조건을 만족하는 부분 관측을 추가합니다." },
+    { id: "partial_photometric", label: "기하·영상 외관 기반 융합", description: "기하 조건과 영상 외관을 함께 검증하여 부분 관측을 추가합니다." },
+  ] },
+  { label: "일반 강체 자세 추정", methods: [
+    { id: "cad", label: "CAD 모델 기반 추정", description: "알려진 3차원 설계 형상과 영상 관측을 정합합니다." },
+    { id: "vision", label: "영상 기반 형상 복원 및 추정", description: "다중 시점 영상에서 복원한 형상을 이용해 자세를 추정합니다." },
+  ] },
+];
+const analysisMethodIds = new Set(analysisGroups.flatMap(group => group.methods.map(method => method.id)));
 const sessionLabel = (take: Take) => take.created_at ? take.created_at.slice(0, 19).replace("T", " ") : take.name;
 
 function sampleIndex(rows: Sample[] | number[], t: number) {
@@ -557,16 +563,16 @@ export function MotionAnalysisView({ initialFolder, onCapture }: { initialFolder
 
   const currentSession = sessions.find(s => s.name === take?.name);
   const existingVariants = currentSession?.variants ?? [];
-  const missingVariants = currentSession?.canCompute
-    ? computableVariants.filter(v => !existingVariants.some(item => item.variant === v))
-    : [];
+  const savedMethodIds = new Set(existingVariants.map(item => item.variant));
   const selectedAlgorithm = pendingVariant ?? take?.variant ?? "";
+  const selectedGroup = currentSession && analysisGroups.find(group => group.methods.some(method => method.id === selectedAlgorithm));
+  const selectedMethod = selectedGroup && selectedGroup.methods.find(method => method.id === selectedAlgorithm);
   const computing = variantStatus.status === "running";
   const data = loaded && take && loaded.takeName === take.name ? loaded.data : null;
   const displayTake = data ? takes.find(item => item.id === loaded?.takeId) : undefined;
   const hasPlayer = displayTake && data && (data.rows.length > 0 || data.camera_times?.some(times => times?.length) || !!data.scene_cameras?.length);
   return <div className="motion-workspace result-workspace"><div className="motion-content">
-    <header className="result-heading"><h1>촬영 결과</h1>
+    <header className="result-heading">
     <div className="take-toolbar">
       <label><span>촬영 세션</span>
         <select aria-label="촬영 세션" disabled={!sessions.length} value={take?.name ?? ""}
@@ -584,8 +590,9 @@ export function MotionAnalysisView({ initialFolder, onCapture }: { initialFolder
           {sessions.map(group => <option key={group.name} value={group.name}>{group.label}</option>)}
         </select>
       </label>
-      <label><span>알고리즘</span>
-        <select aria-label="추정 알고리즘" disabled={!currentSession} value={selectedAlgorithm}
+      <label><span>분석 방식</span>
+        <select aria-label="분석 방식" aria-describedby={selectedMethod ? "analysis-method-description" : undefined}
+          disabled={!currentSession} value={selectedAlgorithm}
           onChange={e => {
             const chosen = e.target.value;
             setError("");
@@ -599,10 +606,21 @@ export function MotionAnalysisView({ initialFolder, onCapture }: { initialFolder
             }
           }}>
           {!currentSession && <option value="">—</option>}
-          {existingVariants.map(item => <option key={item.id} value={item.variant}>{variantLabel(item.variant)}</option>)}
-          {missingVariants.map(v => <option key={v} value={v}>{variantLabel(v)} · 미계산</option>)}
+          {analysisGroups.map(({ label, methods }) => {
+            const available = methods.filter(({ id }) => savedMethodIds.has(id) || (id !== "" && currentSession?.canCompute));
+            return available.length > 0 && <optgroup key={label} label={label}>
+              {available.map(({ id, label: name }) => <option key={id} value={id}>
+                {name}{!savedMethodIds.has(id) && " · 미계산"}
+              </option>)}
+            </optgroup>;
+          })}
+          {existingVariants.filter(item => !analysisMethodIds.has(item.variant)).map(({ id, variant }) =>
+            <option key={id} value={variant}>{variant === "specimen" ? "수동 모델 실험" : variant}</option>)}
         </select>
       </label>
+      {selectedMethod && <p className="analysis-method-description" id="analysis-method-description">
+        {selectedMethod.description}{selectedGroup.note && <> {selectedGroup.note}</>}
+      </p>}
       {pendingVariant && <button onClick={() => void runVariant()} disabled={computing}>{computing ? "계산 중…" : "계산 실행"}</button>}
       <button aria-label="촬영 목록 새로고침" onClick={() => setRevision(n => n + 1)}><RefreshCw/></button>
       {take && !hasPlayer && <a className="csv-link" download href={API_BASE + "/api/motion/" + take.id + "/motion_pose.csv"}><Download/>원본 측정 CSV</a>}
