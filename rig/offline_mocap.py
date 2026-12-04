@@ -146,20 +146,13 @@ def reconstruct_take(take_folder: Path, *, interpolate_gaps: bool = True, max_in
 
     workers = {int(s): ReplayCamera(sess["cameras"][s]) for s in ("1", "2", "3")}
     ts = {s: timestamps(take_folder, s) for s in workers}
+    caps = None
     if frames_cache is not None:
-        frames_all = frames_cache
+        arrivals = sorted((int(ts[s][i]), s, i) for s in workers for i in range(min(len(ts[s]), len(frames_cache[s]))))
     else:
-        frames_all = {s: [] for s in workers}
-        for s in workers:
-            cap = cv2.VideoCapture(str(take_folder / f"camera_{s}.avi"))
-            while True:
-                ok, im = cap.read()
-                if not ok:
-                    break
-                frames_all[s].append(im)
-            cap.release()
+        caps = {s: cv2.VideoCapture(str(take_folder / f"camera_{s}.avi")) for s in workers}
+        arrivals = sorted((int(ts[s][i]), s, i) for s in workers for i in range(len(ts[s])))
 
-    arrivals = sorted((int(ts[s][i]), s, i) for s in workers for i in range(min(len(ts[s]), len(frames_all[s]))))
     flows = {s - 1: CameraFlow() for s in workers}
     pool = ThreadPoolExecutor(max_workers=3)
     tracker = FrameMotion(rig, camera_pool=pool, camera_flow=flows, hardware_aware=True)
@@ -169,7 +162,12 @@ def reconstruct_take(take_folder: Path, *, interpolate_gaps: bool = True, max_in
     bundles = []  # store bundle metadata + raw causal outcome
     try:
         for now_ns, slot, idx in arrivals:
-            im_cur = frames_all[slot][idx]
+            if frames_cache is not None:
+                im_cur = frames_cache[slot][idx]
+            else:
+                ok, im_cur = caps[slot].read()
+                if not ok:
+                    continue
             workers[slot].frames.append((now_ns, idx, 0, im_cur))
             flows[slot - 1].observe(now_ns, im_cur)
             if not all(workers[s].frames for s in workers):
@@ -178,12 +176,12 @@ def reconstruct_take(take_folder: Path, *, interpolate_gaps: bool = True, max_in
             if not choices:
                 continue
             consumed.update({i: v.data[2] for i, v in choices[0].items()})
-            snap_indices = {}
             snap_stamps = {}
+            snap_frames = {}
             for s in (1, 2, 3):
                 if workers[s].frames and abs(now_ns - workers[s].frames[-1][0]) <= 45_000_000:
                     snap_stamps[s - 1] = workers[s].frames[-1][0]
-                    snap_indices[s - 1] = workers[s].frames[-1][1]
+                    snap_frames[s - 1] = workers[s].frames[-1][3]
 
             measured_sample = None
             for candidate in choices:
@@ -210,13 +208,20 @@ def reconstruct_take(take_folder: Path, *, interpolate_gaps: bool = True, max_in
                 except TrackingGap:
                     continue
 
+            gap_prepared = None
+            if measured_sample is None and len(snap_frames) >= 2:
+                gap_prepared = {i: tracker.detector.prepare(im) for i, im in snap_frames.items()}
+
             bundles.append(dict(
                 now_ns=now_ns,
-                snap_indices=snap_indices,
+                gap_prepared=gap_prepared,
                 snap_stamps=snap_stamps,
                 sample=measured_sample,
             ))
     finally:
+        if caps is not None:
+            for cap in caps.values():
+                cap.release()
         pool.shutdown(wait=True)
 
     # Pass 1: Bidirectional outlier rejection (reject isolated spikes contradicting both neighbors!)
@@ -242,7 +247,7 @@ def reconstruct_take(take_folder: Path, *, interpolate_gaps: bool = True, max_in
     # Pass 2: Non-causal bidirectional re-verification across short gaps using future + past poses
     recovered_count = 0
     for k, b in enumerate(bundles):
-        if b["sample"] is not None or len(b["snap_indices"]) < 2:
+        if b["sample"] is not None or not b.get("gap_prepared"):
             continue
         # Find nearest valid before & after
         prev_s = next((bundles[j]["sample"] for j in range(k - 1, -1, -1) if bundles[j]["sample"] is not None), None)
@@ -258,8 +263,7 @@ def reconstruct_take(take_folder: Path, *, interpolate_gaps: bool = True, max_in
         seed = _se3_interp(prev_s.pose, next_s.pose, alpha)
         lin_v = (next_s.pose.translation - prev_s.pose.translation) / dt_gap
         ang_v = _so3_log(next_s.pose.rotation @ prev_s.pose.rotation.T) / dt_gap
-        prepared = {i: tracker.detector.prepare(frames_all[i + 1][f_i]) for i, f_i in b["snap_indices"].items()}
-        rec = _verify_offline_seed(tracker, prepared, b["snap_stamps"], seed, lin_v, ang_v)
+        rec = _verify_offline_seed(tracker, b["gap_prepared"], b["snap_stamps"], seed, lin_v, ang_v)
         if rec is not None:
             score, pose_rec, used_slots, sub_ref = rec
             b["sample"] = OfflineSample(
