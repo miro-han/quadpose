@@ -2,6 +2,8 @@
 
 QuadPose는 고가의 상용 적외선 모션캡처 장비(OptiTrack 등)를 대체하거나 보완하기 위해, 범용 저가 RGB 웹캠 환경에서 다중 시점 기하학과 시공간 추정 기법을 활용하여 강체의 3차원 위치와 자세(6DoF)를 정밀 추정하는 오픈소스 컴퓨터 비전·로보틱스 연구 프로젝트입니다.
 
+종결 연구에서 제3시점의 부분 모서리가 주는 개선과 실패 조건을 측정했다. 하드웨어 인지 온라인 추정을 기본으로 유지하고, Studio에서 세 부분 융합 방식을 선택해 비교할 수 있다. [부분 관측 융합 최종 보고서](docs/PARTIAL_OBSERVATION_FUSION_KO.md)
+
 [프로젝트 개요](docs/guide/01_PROJECT_OVERVIEW.md) · [시스템 구조](docs/guide/03_SYSTEM_ARCHITECTURE.md) · [하드웨어 인지형 모캡 연구 보고서](docs/HARDWARE_AWARE_MOCAP_RESEARCH_KO.md)
 
 ---

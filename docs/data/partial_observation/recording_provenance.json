@@ -1,0 +1,99 @@
+{
+  "available": [
+    "20261203_153653_de0375",
+    "20261203_135713_0445bb",
+    "20261203_025302_2c9651"
+  ],
+  "unavailable_or_pending": [],
+  "windows": {
+    "20261203_153653_de0375": {
+      "stationary": [
+        1,
+        4
+      ],
+      "compound": [
+        45,
+        50
+      ]
+    },
+    "20261203_135713_0445bb": {
+      "stationary": [
+        1,
+        4
+      ]
+    },
+    "20261203_025302_2c9651": {
+      "stationary": [
+        12,
+        25
+      ],
+      "planar_proxy": [
+        33,
+        37
+      ],
+      "historical_gap": [
+        43.617,
+        53.606
+      ]
+    }
+  },
+  "sha256": {
+    "recordings/20261203_153653_de0375/camera_1.avi": "9f807ae5c9df18070230c0d22ca80d4d1daa24a2da529d4b2c83fa089e541ceb",
+    "recordings/20261203_153653_de0375/camera_1_timestamps.csv": "88a0c0097fc57aa7aed276ae0727005b43ddc6c8ff03ff4fd35345ef08173e47",
+    "recordings/20261203_153653_de0375/camera_2.avi": "8efc54ca5542edf45b06e2f40c2a53e75ba8adcd7cff761c9c294e7d3802d3bc",
+    "recordings/20261203_153653_de0375/camera_2_timestamps.csv": "eefe28c3435101dfefa9e523446bf5431724aa3d4399975521a378f6959e9018",
+    "recordings/20261203_153653_de0375/camera_3.avi": "de78d28428f945f591397a971ef20f174ff112c058c3ca1bec119f6ed8c8b20c",
+    "recordings/20261203_153653_de0375/camera_3_timestamps.csv": "a17414f90d8032e940988cd0e242a29d655029bab30af7d830e141f5316d317d",
+    "recordings/20261203_153653_de0375/calibration.json": "09e2ec4458eca86ca5452a928ca201a96832435ca4b0b9d45c513926584122df",
+    "recordings/20261203_153653_de0375/session.json": "e68632469f062af81ce3c588d733726b1e9e1d2c137d090e117145b5cbe0fa6c",
+    "recordings/20261203_153653_de0375/motion_pose.csv": "71745c4611b8fada568a68340557e9d4e6833729824f409249f7fd365b6101cf",
+    "outputs/studio/variants/20261203_153653_de0375/online_hw/motion_pose.csv": "d9a17b5697b4fe839619c88246f1980c3ad2bc78208f267b45f89f009fc3ebf2",
+    "outputs/studio/variants/20261203_153653_de0375/partial_proximity/motion_pose.csv": "a6776ca94e26d6612a6a08e044c6f6ad3c9f750db3e687388b389b2db9e4b259",
+    "outputs/studio/variants/20261203_153653_de0375/partial_proximity/partial_observations.jsonl": "cce1a0326e00c1a0651e2f1e2b283c8b1a98ca3cba9079e1e20607eda4c5e4b5",
+    "outputs/studio/variants/20261203_153653_de0375/partial_geometric/motion_pose.csv": "a85df25abe4a35eff88258dd23143a494a3826b148e273cc489c7868e3d3327b",
+    "outputs/studio/variants/20261203_153653_de0375/partial_geometric/partial_observations.jsonl": "bb7ab6d46e8f7293c43763321ed502e5876151a14d9ce3be2eb100947f0e06cc",
+    "outputs/studio/variants/20261203_153653_de0375/partial_photometric/motion_pose.csv": "7a1898e9b1a189d14fcf48e1509f801721badef37fb5922b0d57c124ca9c9e56",
+    "outputs/studio/variants/20261203_153653_de0375/partial_photometric/partial_observations.jsonl": "9184226a3290f496f4e06e5a296ff4d813593f04f2bad17d455747e3ad1f21a6",
+    "recordings/20261203_135713_0445bb/camera_1.avi": "e65cb99c6ae78ac8ed97b569bfbdc9e8c03e15b1fa2cbde4a607aeeafa91ba21",
+    "recordings/20261203_135713_0445bb/camera_1_timestamps.csv": "715ef7748a8bd84a1bb5efdbdd6c221efde0d98baaf52b4e6b7d3f8b2a2774e5",
+    "recordings/20261203_135713_0445bb/camera_2.avi": "edb2ab4d41b13241b5090e96117bcfd4d8949ec8ecf0cf1c9645d062a9ac11ff",
+    "recordings/20261203_135713_0445bb/camera_2_timestamps.csv": "aff9d33970388ddcb7a14c7f5b518b47e534e20a002a3c75ea93dc7f7fa19fce",
+    "recordings/20261203_135713_0445bb/camera_3.avi": "d0a3d3369180e879a01a3bffc9ffa59d4180beafd3b3886ea6a21161482e03ba",
+    "recordings/20261203_135713_0445bb/camera_3_timestamps.csv": "a668a817429d1b24bcba45199d89da59e1e26199181078ee3b308d38ba140b01",
+    "recordings/20261203_135713_0445bb/calibration.json": "c52261e3d0ed52744a3ed81c7e3722ced1ae8fe69b222159c6c5451382f315b3",
+    "recordings/20261203_135713_0445bb/session.json": "0d12a5109a9a6b882887f06ce2d3e0fcde5bb6fe6c5c089e2a4d9528532402c6",
+    "recordings/20261203_135713_0445bb/motion_pose.csv": "8a9fa56fee69ef811509c2fc9c06bb307659590a77eaffea99be06b3ce114111",
+    "outputs/studio/variants/20261203_135713_0445bb/online_hw/motion_pose.csv": "2a13eeb3a100c829533db84c3fabe8fb329a146d85464d1d2a4ee6caa4157bc9",
+    "outputs/studio/variants/20261203_135713_0445bb/partial_proximity/motion_pose.csv": "d4db9a11b647a0b621df22ba5c605a527037f9e20d0dcc90dec331b29cd168dd",
+    "outputs/studio/variants/20261203_135713_0445bb/partial_proximity/partial_observations.jsonl": "786d2a368c1163a56a9bd17a95d4ae50b4ef937aeeabb7b24a61bd733ed01653",
+    "outputs/studio/variants/20261203_135713_0445bb/partial_geometric/motion_pose.csv": "070166269c7e69b9663b4cb80d97e4d70f01fb8d5e510608649d8a8c8e9599d1",
+    "outputs/studio/variants/20261203_135713_0445bb/partial_geometric/partial_observations.jsonl": "cb872a92bb1f65860e0e868640ea2cd6218ce9865fd189a3aec8de6585b8a4ad",
+    "outputs/studio/variants/20261203_135713_0445bb/partial_photometric/motion_pose.csv": "02694afdb57df6f8630649a6e2aee9b8c4696647ce167cd4234b0b875ae15dd7",
+    "outputs/studio/variants/20261203_135713_0445bb/partial_photometric/partial_observations.jsonl": "37d694fd736c656bc67b77a818ccb3909ffed5658f5046f4de8b1bd85b8c31fb",
+    "recordings/20261203_025302_2c9651/camera_1.avi": "ad92467e4c10cf29acb26e80fe8923099ac4ab0b51b4c30bde23452ab67f0ec5",
+    "recordings/20261203_025302_2c9651/camera_1_timestamps.csv": "8b39c2437fb98ae7bb6d07e36dcec4ce0223354504ed9c68a25eefe20862dbeb",
+    "recordings/20261203_025302_2c9651/camera_2.avi": "077131438ecdf715c32ffd7037454436455e4dd1db5bfa952c1be58940875c90",
+    "recordings/20261203_025302_2c9651/camera_2_timestamps.csv": "e8abf76d49e9149789f883689be1fa687df81d7ca4d79357ac95b5864b5334e0",
+    "recordings/20261203_025302_2c9651/camera_3.avi": "44adae557fff3d349bafce6be94f45e083a6a5f18f8ade9ac4bcfc501cdb9abf",
+    "recordings/20261203_025302_2c9651/camera_3_timestamps.csv": "2d71de43f29d06dc37b74a4e70ee051fef95ea9fe15389537657ba12c27bf2bc",
+    "recordings/20261203_025302_2c9651/calibration.json": "ed64f5253953ab714cf1eaaa31276509fbdcec2157bb9fb1a67230a96c86e523",
+    "recordings/20261203_025302_2c9651/session.json": "f2419585f145b1228b0666a1c7e5e243af88599619b6ec0b356d58ceb2d4a236",
+    "recordings/20261203_025302_2c9651/motion_pose.csv": "491cfd37b5ff22411e67ec8b7eee13aa8acb4132875470ac6a3999c28eb71d92",
+    "outputs/studio/variants/20261203_025302_2c9651/online_hw/motion_pose.csv": "c8c4d1d75d2ab76020c2cff69a8af080fc9121f99e228d8fb6f6bdf0da2e5202",
+    "outputs/studio/variants/20261203_025302_2c9651/partial_proximity/motion_pose.csv": "347ca70ed9b86802c06ad86618b4902ed6547d911b6a591387931d0184257c99",
+    "outputs/studio/variants/20261203_025302_2c9651/partial_proximity/partial_observations.jsonl": "5fe3c7395655274fd0a0d723c2cac117b46de27c6daf23b7b51f2f99f26013db",
+    "outputs/studio/variants/20261203_025302_2c9651/partial_geometric/motion_pose.csv": "1bb7d98b0bb37d7ae3b3f76034e09e07fa0905f1774397577ceb20221d5e59f3",
+    "outputs/studio/variants/20261203_025302_2c9651/partial_geometric/partial_observations.jsonl": "e585ef8b5ddd6fe56a536ac21cfc27d54138cb41be57a18ab59eb518771086a5",
+    "outputs/studio/variants/20261203_025302_2c9651/partial_photometric/motion_pose.csv": "a3a415548260f624ce484142a86ada471b153959716c99e98497c3290ae02945",
+    "outputs/studio/variants/20261203_025302_2c9651/partial_photometric/partial_observations.jsonl": "6932e0c8c6b1b8600cf4b1c73de545380826a1a3fce5e993a011fe78713a6859"
+  },
+  "overlays": {
+    "20261203_153653_de0375": {
+      "time_s": 6.276966,
+      "camera": 2,
+      "frame": 94,
+      "note": "Reference-time poses projected without velocity on the same raw camera frame."
+    }
+  },
+  "replay_archive_sha256": "cf33c95f160ea3ef1fb6d3da372c781d7e8cdfec8fab6596b7a3a8bcef90e6af"
+}

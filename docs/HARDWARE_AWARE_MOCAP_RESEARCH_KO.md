@@ -2,6 +2,8 @@
 
 ---
 
+두 시점 fallback에 제3시점 부분 관측을 추가한 후속 평가에서 기본 적용을 기각했다. Studio 변형과 재현 자료는 [부분 관측 융합 최종 보고서](PARTIAL_OBSERVATION_FUSION_KO.md)에 있다.
+
 ## 1. 연구 목적 및 핵심 연구 질문 (Research Mission & Central Question)
 
 본 연구는 전통적인 고가의 적외선 반사 기반 광학 모션 캡처 시스템(예: OptiTrack)의 물리적·경제적 한계를 극복하고, 범용성 높은 상용 저가형 RGB 카메라(USB 웹캠) 네트워크를 활용하여 신뢰성 있는 강체(Rigid Body) 3차원 위치 및 자세(Pose) 추적을 달성하는 것을 목적으로 합니다. 초기 OptiTrack 환경 모사에서 출발하여, 본 연구는 로봇 Perception 검증, 외부 궤적 및 제어 평가, 실시간 추적 및 고정밀 사후 복원(Offline Reconstruction)을 아우르는 **범용 강체 모션캡처 시스템**으로 재정립되었습니다.
