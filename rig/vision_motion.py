@@ -6,7 +6,7 @@ from pose.fusion import Pose
 from rig.box_motion import TrackingGap
 from rig.live_cuboid import calibrated_views
 from rig.rotation_angles import camera1_motion_rpy
-from rig.silhouette_pose import image_jacobian, pose_step, solve_step
+from rig.silhouette_pose import camera_points, image_jacobian, pose_step, solve_step
 from rig.vision_shape import reconstruct
 
 
@@ -36,8 +36,7 @@ class SilhouetteMotion:
 
     def projected(self, pose, slot):
         camera = self.cameras[slot-1]
-        offsets = self.vertices @ pose.rotation.T
-        xyz = (offsets+pose.translation-camera.center) @ camera.rotation.T
+        offsets, xyz = camera_points(self.vertices, pose, camera)
         if xyz[:,2].min() <= .05:
             raise TrackingGap('물체가 카메라의 유효 깊이를 벗어났습니다.')
         uv, jac = cv2.projectPoints(xyz,np.zeros(3),np.zeros(3),camera.intrinsic,self.distortion[slot-1])

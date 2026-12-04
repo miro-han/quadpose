@@ -18,8 +18,7 @@ from rig.common import load_json, write_json
 from rig.frame_motion import FrameMotion
 from rig.rotation_angles import rpy_matrix
 from studio.stereo import StereoSession
-from tools.motion_results import timestamps
-from tools.rehearse_pose_handover import ReplayCamera
+from capture.replay import ReplayCamera, timestamps
 
 
 class ReplaySession(StereoSession):

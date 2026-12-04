@@ -79,9 +79,10 @@ class LivePoseAssist:
 
     def candidate(self, now, last_published):
         with self.lock:
-            if self.latest and self.gate.allows(self.latest.result, now, last_published):
-                aligned = self.gate._aligned_fusion(self.latest.result)
-                return AssistSample(aligned, self.latest.views, self.latest.brackets)
+            if self.latest is not None:
+                aligned = self.gate.candidate(self.latest.result, now, last_published)
+                if aligned is not None:
+                    return AssistSample(aligned, self.latest.views, self.latest.brackets)
         return None
 
     def run(self, rig):

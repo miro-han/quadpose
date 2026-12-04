@@ -67,3 +67,8 @@ class PoseHandover:
         return (len(set(sample.slots)) >= 2 and sample.stamp > last_published and
                 0 <= now-sample.stamp <= self.max_age_ns and self.last_agreement is not None and
                 0 <= sample.stamp-self.last_agreement <= 500_000_000)
+
+    def candidate(self, sample, now, last_published):
+        if sample is not None and self.allows(sample, now, last_published):
+            return self._aligned_fusion(sample)
+        return None

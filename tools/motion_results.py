@@ -7,6 +7,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from capture.replay import timestamps
 from rig.box_motion import TrackingGap
 from rig.common import load_json
 from rig.live_cuboid import CuboidMotion, table_heading
@@ -18,11 +19,6 @@ from tools.export_font import apply_figure_font
 FIELDS = ('time_s', 'camera1_frame', 'camera2_frame', 'delta_x_mm', 'delta_y_mm',
           'delta_z_mm', 'roll_deg', 'pitch_deg', 'yaw_deg','table_yaw_deg',
           'center_x_mm', 'center_y_mm', 'center_z_mm')
-
-
-def timestamps(folder, slot):
-    with (folder/f'camera_{slot}_timestamps.csv').open(encoding='utf8',newline='') as stream:
-        return np.array([int(row['host_monotonic_ns']) for row in csv.DictReader(stream)],dtype=np.int64)
 
 
 def measure(folder, calibration, face, *, with_quaternion=False):

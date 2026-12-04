@@ -8,7 +8,7 @@ import numpy as np
 from pose.fusion import Pose
 from rig.box_motion import TrackingGap
 from rig.live_cuboid import calibrated_views
-from rig.silhouette_pose import image_jacobian, pose_step, solve_step
+from rig.silhouette_pose import camera_points, image_jacobian, pose_step, solve_step
 from rig.vision_motion import AppearanceMotion, NORMALS
 from rig.vision_shape import refine, select_regions
 
@@ -145,7 +145,7 @@ class CadMotion(AppearanceMotion):
         cam = self.cameras[slot-1]
         eye = (cam.center-pose.translation)@pose.rotation
         front = self.normals@eye > self.face_offset
-        xyz = (self.mesh@pose.rotation.T + pose.translation-cam.center)@cam.rotation.T
+        _, xyz = camera_points(self.mesh, pose, cam)
         if xyz[:,2].min()<=.05:
             raise TrackingGap('STEP 모델이 카메라의 유효 깊이를 벗어났습니다.')
         uv = cv2.projectPoints(xyz,np.zeros(3),np.zeros(3),cam.intrinsic,self.distortion[slot-1])[0][:,0]
@@ -191,8 +191,7 @@ class CadMotion(AppearanceMotion):
         fractions = (np.arange(len(group))-starts[group]+.5)/counts[group]
         points = a[group]+(b-a)[group]*fractions[:,None]
         cam = self.cameras[slot-1]
-        offsets = points@pose.rotation.T
-        xyz = (offsets+pose.translation-cam.center)@cam.rotation.T
+        offsets, xyz = camera_points(points, pose, cam)
         uv,jac = cv2.projectPoints(xyz,np.zeros(3),np.zeros(3),cam.intrinsic,self.distortion[slot-1])
         local = (uv[:,0]-obs.offset)/obs.pixel_size
         h,w = obs.mask.shape

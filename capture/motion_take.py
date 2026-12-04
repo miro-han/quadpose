@@ -1,7 +1,8 @@
 """Join poses measured during a take to the raw frames the recorder actually saved."""
 import numpy as np
 
-from tools.motion_results import FIELDS, save, timestamps
+from capture.replay import timestamps
+from tools.motion_results import FIELDS, save
 from rig.live_cuboid import table_heading
 from rig.take_coordinates import QUAT_FIELDS, camera_quaternion
 

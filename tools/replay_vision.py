@@ -11,7 +11,8 @@ from rig.common import load_json, write_json
 from rig.live_cuboid import table_heading
 from rig.vision_motion import VisionMotion
 from rig.take_coordinates import QUAT_FIELDS, camera_quaternion
-from tools.motion_results import FIELDS, save, timestamps
+from capture.replay import timestamps
+from tools.motion_results import FIELDS, save
 
 
 def replay(take, initialize=VisionMotion, variant='vision'):

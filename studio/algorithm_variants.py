@@ -1,14 +1,12 @@
 """Compute and store pose-estimation algorithm variants for Studio playback."""
 from __future__ import annotations
 
-from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from dataclasses import asdict
 import json
 from time import perf_counter
 from pathlib import Path
-import threading
 
 import cv2
 import numpy as np
@@ -20,11 +18,13 @@ from rig.box_motion import TrackingGap
 from rig.common import load_json, write_json
 from rig.frame_flow import CameraFlow
 from rig.frame_motion import FrameMotion
+from rig.tracking_core import measure_candidates, view_stamps
 from rig.live_cuboid import table_heading
 from rig.pose_handover import PoseHandover
 from rig.rotation_angles import camera1_motion_rpy
 from rig.take_coordinates import QUAT_FIELDS, camera_quaternion
-from tools.motion_results import FIELDS, save, timestamps
+from capture.replay import ReplayCamera, timestamps
+from tools.motion_results import FIELDS, save
 
 
 PARTIAL_VARIANTS = {f"partial_{mode}": mode for mode in ("proximity", "geometric", "photometric")}
@@ -42,27 +42,6 @@ VARIANT_LABELS = {item["variant"]: item["label"] for item in ALGORITHMS}
 
 BASE_OUTPUT_FIELDS = (*FIELDS, "camera3_frame", *QUAT_FIELDS, "used_camera_mask", "pose_source")
 OUTPUT_FIELDS = (*BASE_OUTPUT_FIELDS, "partial_camera_mask", "partial_samples", "compute_ms")
-
-
-class _ReplayCamera:
-    """In-memory frame buffer matching the worker interface expected by tracking_view_sets."""
-
-    def __init__(self, camera: dict) -> None:
-        self.device = camera["device"]
-        self.actual = camera["actual"]
-        self.frames = deque(maxlen=6)
-        self.lock = threading.Lock()
-
-    def recent_frames(self) -> tuple:
-        with self.lock:
-            return tuple(self.frames)
-
-    def snapshot(self):
-        with self.lock:
-            if not self.frames:
-                return None, 0, 0, 0.0, "대기", ""
-            stamp, seq, _, image = self.frames[-1]
-            return image, seq, stamp, 0.0, "연결됨", ""
 
 
 def can_compute_variants(take: Path) -> bool:
@@ -180,7 +159,7 @@ def _generate_online(take: Path, out_folder: Path, *, hardware_aware: bool, part
     duration = (stop_ns - origin_ns) / 1e9
 
     slots = (1, 2, 3)
-    workers = {s: _ReplayCamera(sess["cameras"][str(s)]) for s in slots}
+    workers = {s: ReplayCamera(sess["cameras"][str(s)]) for s in slots}
     ts = {s: timestamps(take, s) for s in slots}
     arrivals = sorted(
         (int(ts[s][i]), s, i)
@@ -214,7 +193,7 @@ def _generate_online(take: Path, out_folder: Path, *, hardware_aware: bool, part
             ok, frame_im = caps[slot].read()
             if not ok:
                 continue
-            workers[slot].frames.append((now_ns, idx, 0, frame_im))
+            workers[slot].append(now_ns, idx, 0, frame_im)
             flows[slot - 1].observe(now_ns, frame_im)
             if not all(workers[s].frames for s in slots):
                 continue
@@ -228,62 +207,41 @@ def _generate_online(take: Path, out_folder: Path, *, hardware_aware: bool, part
             choices = tracking_view_sets(workers, consumed, now_ns, last_primary_stamp)
             if not choices:
                 continue
-            consumed.update({i: v.data[2] for i, v in choices[0].items()})
+            consumed.update(view_stamps(choices[0]))
             published = None
             published_diag = None
             cycle_started = perf_counter()
-            for candidate in choices:
-                c_frames = [candidate[s].data[0] if s in candidate else None for s in slots]
-                c_stamps = {s: v.data[2] for s, v in candidate.items()}
-                hist = (
-                    {s: workers[s].recent_frames() for s in slots}
-                    if hardware_aware
-                    else {s: workers[s].recent_frames() for s in candidate}
-                )
-                try:
-                    _, _, angles = tracker.measure(c_frames, c_stamps, history=hist)
-                    consumed.update(c_stamps)
-                    used_views = {s: candidate[s] for s in tracker.used_slots}
-                    stamp = int(used_views[min(used_views)].data[2])
-                    last_primary_stamp = stamp
-                    diag = tracker.last_partial_diagnostics
-                    if diag is not None:
-                        partial_attempts.append(dict(time_s=(stamp-origin_ns)/1e9, **asdict(diag)))
-                    if angles is not None:
-                        assist_gate.observe(Result(stamp, tracker.last, tuple(sorted(used_views))), primary=True)
-                    elif (
-                        latest_assist is not None
-                        and assist_gate.allows(latest_assist, now_ns, last_published_stamp)
-                    ):
-                        aligned_f = assist_gate._aligned_fusion(latest_assist)
-                        frame_map = {s: _nearest_frame(ts[s], int(aligned_f.stamp)) for s in aligned_f.slots}
-                        published = (int(aligned_f.stamp), aligned_f.pose, True, 2.0, tuple(aligned_f.slots), frame_map)
-                        break
-                    frame_map = {s: float(used_views[s].data[1]) for s in tracker.used_slots}
-                    if diag is not None and diag.applied:
-                        slot3 = diag.third_cam_idx + 1
-                        frame_map[slot3] = float(candidate[slot3].data[1])
-                        published_diag = diag
-                    published = (
-                        stamp,
-                        tracker.output_pose,
-                        angles is not None,
-                        1.0 if angles is not None else 3.0,
-                        tuple(tracker.used_slots),
-                        frame_map,
-                    )
-                    break
-                except TrackingGap:
-                    continue
+            try:
+                primary = measure_candidates(tracker, workers, choices,
+                                             history_slots=slots if hardware_aware else None)
+            except TrackingGap:
+                primary = None
+            if primary is not None:
+                consumed.update(primary.consumed)
+                last_primary_stamp = primary.stamp
+                diag = tracker.last_partial_diagnostics
+                if diag is not None:
+                    partial_attempts.append(dict(time_s=(primary.stamp-origin_ns)/1e9, **asdict(diag)))
+                if primary.has_rotation:
+                    assist_gate.observe(Result(primary.stamp, tracker.last, tuple(sorted(primary.views))), primary=True)
 
-            if (
-                published is None
-                and latest_assist is not None
-                and assist_gate.allows(latest_assist, now_ns, last_published_stamp)
-            ):
-                aligned_f = assist_gate._aligned_fusion(latest_assist)
-                frame_map = {s: _nearest_frame(ts[s], int(aligned_f.stamp)) for s in aligned_f.slots}
-                published = (int(aligned_f.stamp), aligned_f.pose, True, 2.0, tuple(aligned_f.slots), frame_map)
+            aligned = None
+            if primary is None or not primary.has_rotation:
+                aligned = assist_gate.candidate(latest_assist, now_ns, last_published_stamp)
+            if aligned is not None:
+                frame_map = {s: _nearest_frame(ts[s], int(aligned.stamp)) for s in aligned.slots}
+                published = (int(aligned.stamp), aligned.pose, True, 2.0, tuple(aligned.slots), frame_map)
+            elif primary is not None:
+                frame_map = {s: float(v.data[1]) for s, v in primary.views.items()}
+                if diag is not None and diag.applied:
+                    slot3 = diag.third_cam_idx + 1
+                    # The third view can contribute partial observations without entering used_slots.
+                    frame_map[slot3] = float(primary.candidate[slot3].data[1])
+                    published_diag = diag
+                published = (
+                    primary.stamp, tracker.output_pose, primary.has_rotation,
+                    1.0 if primary.has_rotation else 3.0, tuple(tracker.used_slots), frame_map,
+                )
 
             if published is not None and published[0] > last_published_stamp:
                 stamp, pose, has_rot, pose_source, used_slots, frame_map = published

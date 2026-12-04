@@ -21,8 +21,7 @@ from rig.frame_motion import FrameMotion
 from rig.offline_mocap import reconstruct_take
 from rig.pose_handover import PoseHandover
 from rig.take_coordinates import camera_quaternion, frd_attitude, frd_vector, relative_angles
-from tools.motion_results import timestamps
-from tools.rehearse_pose_handover import ReplayCamera
+from capture.replay import ReplayCamera, timestamps
 
 
 def evaluate_online_stream(take_path: Path, *, hardware_aware: bool, use_assist: bool = True, max_seconds: float | None = None):
@@ -65,7 +64,7 @@ def evaluate_online_stream(take_path: Path, *, hardware_aware: bool, use_assist:
             ok, frame_im = caps[slot].read()
             if not ok:
                 continue
-            workers[slot].frames.append((now_ns, idx, 0, frame_im))
+            workers[slot].append(now_ns, idx, 0, frame_im)
             flows[slot - 1].observe(now_ns, frame_im)
             if not all(workers[s].frames for s in slots):
                 continue

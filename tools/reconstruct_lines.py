@@ -12,7 +12,7 @@ from rig.common import load_json, write_json
 from rig.line_map import line_support, project, reconstruct
 from rig.line_pose import check_pose
 from rig.live_cuboid import calibrated_views
-from tools.motion_results import timestamps
+from capture.replay import timestamps
 
 
 class CameraRecording:

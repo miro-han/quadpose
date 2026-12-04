@@ -1,11 +1,9 @@
 """Measure Studio on recorded camera arrivals, optionally inserting a controlled primary gap."""
 import argparse
-from collections import deque
 from contextlib import ExitStack
 import json
 from pathlib import Path
 import tempfile
-import threading
 import time
 from unittest.mock import patch
 
@@ -17,25 +15,7 @@ from rig.common import load_json, write_json
 from studio.motion_library import MotionLibrary
 from studio.stereo import StereoSession
 from tools.inspect_assisted_take import summarize
-from tools.motion_results import timestamps
-
-
-class ReplayCamera:
-    def __init__(self, camera):
-        self.device, self.actual = camera['device'], camera['actual']
-        self.frames = deque(maxlen=6)
-        self.lock = threading.Lock()
-
-    def recent_frames(self):
-        with self.lock:
-            return tuple(self.frames)
-
-    def snapshot(self):
-        with self.lock:
-            if not self.frames:
-                return None, 0, 0, 0., '대기', ''
-            stamp, seq, _, image = self.frames[-1]
-            return image, seq, stamp, 0., '연결됨', ''
+from capture.replay import ReplayCamera, timestamps
 
 
 def rehearse(folder, start, end, *, natural=False):
@@ -76,8 +56,7 @@ def rehearse(folder, start, end, *, natural=False):
                 stamp = origin+offset
                 time.sleep(max(0, (stamp-time.perf_counter_ns())/1e9))
                 wall = time.time_ns()
-                with workers[s].lock:
-                    workers[s].frames.append((stamp,i,wall,frame))
+                workers[s].append(stamp, i, wall, frame)
                 rec.push(s,i,stamp,wall,frame)
                 if session.phase == 'ready':
                     session.start_automatic()
