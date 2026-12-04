@@ -108,6 +108,13 @@ export const PoseScene = memo(function PoseScene({ delta, center, rotation, refe
   const bodyRadius = mesh?.radius ?? 75;
   const label = shape?.label ?? (awaitingShape ? "영상 복원 대기" : shapeId ? "형상 기록 없음" : "상자");
   const [size, setSize] = useState({ w: 0, h: 0 });
+  const [fontReady, setFontReady] = useState(false);
+  useEffect(() => {
+    let active = true;
+    document.fonts.load('600 12px "Pretendard Variable"', "시작 자세 CAM 01").then(
+      () => { if (active) setFontReady(true); }, () => {});
+    return () => { active = false; };
+  }, []);
   const zero = reference?.delta ?? origin;
   const wide = cameras.length > 0 && focus === "rig";
   const offset = useMemo(() => wide ? trackingOrigin : minus(origin,zero),
@@ -226,7 +233,7 @@ export const PoseScene = memo(function PoseScene({ delta, center, rotation, refe
         g.lineTo(tip[0]-6*u-3*q,tip[1]-6*q+3*u);
         g.closePath(); g.fillStyle=axisColors[i]; g.fill();
         if (fixed) {
-          g.font="600 12px system-ui"; g.textAlign="center"; g.textBaseline="middle";
+          g.font='600 12px "Pretendard Variable", sans-serif'; g.textAlign="center"; g.textBaseline="middle";
           g.fillText("XYZ"[i], tip[0]+u*9, tip[1]+q*9);
         }
       }
@@ -280,7 +287,7 @@ export const PoseScene = memo(function PoseScene({ delta, center, rotation, refe
         marker(base,3.4,usedSlots?.includes(cam.slot) ? "#76e4cf" : color);
         const labelRight = base[0] >= tip[0];
         const labelX=base[0]+(labelRight ? 7 : -7), labelY=base[1]+(base[1] > tip[1] ? 12 : -5);
-        g.font="600 11px system-ui"; g.textAlign=labelRight ? "left" : "right"; g.textBaseline="bottom";
+        g.font='600 11px "Pretendard Variable", sans-serif'; g.textAlign=labelRight ? "left" : "right"; g.textBaseline="bottom";
         const label = "CAM " + String(cam.slot).padStart(2,"0");
         g.strokeStyle="#101a22"; g.lineWidth=3;
         g.strokeText(label,labelX,labelY); g.fillStyle=color; g.fillText(label,labelX,labelY);
@@ -312,7 +319,7 @@ export const PoseScene = memo(function PoseScene({ delta, center, rotation, refe
     triad(p,bodyRotation,62,false);
     marker(project(p),2.5,"#e8f5f4");
   }, [size, view.zoom, extent, spacing, frame, centerPoint, bodyRotation, reference, ghost, trail, until,
-    wide, offset, cameras, usedSlots, heldPosition, mesh, bodyRadius, shapeId, awaitingShape, previewCad]);
+    wide, offset, cameras, usedSlots, heldPosition, mesh, bodyRadius, shapeId, awaitingShape, previewCad, fontReady]);
 
   const state = previewCad && !wide && mesh ? "설계 모델 미리보기 · 자세 미측정"
     : !centerPoint ? (wide && delta ? "물체 절대 위치 기록 없음" : "위치·회전 미측정")

@@ -2,6 +2,9 @@
 import cv2
 import numpy as np
 
+MAX_STEP_NS = 650_000_000
+MAX_STEP_DEG = 40
+
 
 class TurnCounter:
     def __init__(self):
@@ -17,14 +20,14 @@ class TurnCounter:
         self.degrees = self.wrapped = self.cycle_origin = 0.
 
     def update(self, rotation, stamp):
-        if self.stamp is not None and not 0 < stamp-self.stamp <= 650_000_000:
+        if self.stamp is not None and not 0 < stamp-self.stamp <= MAX_STEP_NS:
             self.interrupt()
         if self.start is None:
             self.start = self.previous = rotation.copy()
             self.stamp = stamp
             return
         increment = cv2.Rodrigues(rotation @ self.previous.T)[0].ravel()
-        if np.linalg.norm(increment)>np.deg2rad(40):
+        if np.linalg.norm(increment)>np.deg2rad(MAX_STEP_DEG):
             self.interrupt()
             self.update(rotation,stamp)
             return

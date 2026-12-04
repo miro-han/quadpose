@@ -2,7 +2,8 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Box, Camera, ChevronDown, Circle, ExternalLink, FolderOpen, Plug, RefreshCw, SlidersHorizontal, Square, Video } from "lucide-react";
 import { API_BASE, cameraStreamUrl, rpc } from "../api";
 import { CompactSelector, MaterialSurface, StatusPill, UtilityAction, UtilityInput, UtilitySelect } from "../ui";
-import { axes, AxisLegend, AxisRange, colors, frdVector, MotionChart, plots, quaternionColors, segmentQuaternion } from "./MotionChart";
+import { axes, AxisLegend, AxisRange, colors, displacementPlot, frdVector, MotionChart, RotationModeSelect,
+  RotationReading, rotationPlots, segmentQuaternion, type RotationMode } from "./MotionChart";
 import { StereoControls, type StereoStatus } from "./StereoControls";
 import { LivePoseScene } from "./PoseScene";
 
@@ -74,7 +75,7 @@ function displacementAxis(stereo: StereoStatus): AxisRange | null {
   return { min: Math.min(-100,100*Math.floor(min/100)), max: Math.max(100,100*Math.ceil(max/100)) };
 }
 
-function LivePlots({ stereo }: { stereo: StereoStatus }) {
+function LivePlots({ stereo, rotationMode }: { stereo: StereoStatus; rotationMode: RotationMode }) {
   // The origin is invariant as the box moves. Retain its axis during tracking gaps.
   const bounds = displacementAxis(stereo);
   const [savedBounds, setSavedBounds] = useState(bounds);
@@ -84,12 +85,15 @@ function LivePlots({ stereo }: { stereo: StereoStatus }) {
   }, [min, max]);
   const { history } = stereo;
   const start = history[0]?.t ?? 0, end = history.at(-1)?.t ?? start;
-  return <div className="demo-plots">{plots.map(({quantity, title, unit}) => {
-    const range = quantity === "take_delta" ? savedBounds : quaternionAxis;
+  const quantities = ["take_delta", rotationMode] as const;
+  return <div className="demo-plots">{quantities.map(quantity => {
+    const isPosition = quantity === "take_delta";
+    const {title, unit} = isPosition ? displacementPlot : rotationPlots[quantity];
+    const range = isPosition ? savedBounds : quantity === "quaternion" ? quaternionAxis : undefined;
     return <section className="demo-plot" key={quantity} aria-label={title}>
-      <header><h3>{title} <small>{unit}</small></h3><AxisLegend quantity={quantity}/></header>
-      {range ? <MotionChart rows={history} quantity={quantity} start={start} end={end} fixedAxis={range} showTime={quantity === "quaternion"}/>
-        : <p>첫 위치 측정을 기다립니다.</p>}
+      <header><h3>{title} · CAM 01 FRD <small>{unit}</small></h3><AxisLegend quantity={quantity}/></header>
+      {isPosition && !range ? <p>첫 위치 측정을 기다립니다.</p> :
+        <MotionChart rows={history} quantity={quantity} start={start} end={end} fixedAxis={range ?? undefined} showTime={!isPosition}/>}
     </section>;
   })}</div>;
 }
@@ -151,7 +155,7 @@ export function CameraStudioView({ defaultRecordingsDir, onAnalyze }: {
     new URLSearchParams(window.location.search).get("view") === "rig" ? "pose" : "split");
   const [fourthCamera, setFourthCamera] = useState(false);
   const [graphsOpen, setGraphsOpen] = useState(false);
-  const [rotationView, setRotationView] = useState("quaternion");
+  const [rotationMode, setRotationMode] = useState<RotationMode>("accumulated");
   const [modelChoice, setModelChoice] = useState("cad");
   const lastSelection = useRef<Record<number, string> | null>(null);
 
@@ -202,9 +206,7 @@ export function CameraStudioView({ defaultRecordingsDir, onAnalyze }: {
   const stereo = status?.stereo;
   const readings = stereo?.readings === undefined ? stereo?.pose : stereo.readings;
   const hasSegment = stereo?.segment_readout === true;
-  const showSegment = hasSegment && rotationView === "segment";
   const centerFrd = frdVector(readings?.center_mm);
-  const displayedQuaternion = showSegment ? segmentQuaternion(readings?.segment_deg) : readings?.quaternion;
   const tracking = stereo?.phase === "tracking";
   const views = slots.map(n => status?.slots.find(s => s.slot === n));
   const ready = views.every(receiving);
@@ -281,17 +283,18 @@ export function CameraStudioView({ defaultRecordingsDir, onAnalyze }: {
           <div className="demo-axis-row">{axes.map((axis,i) => <div key={axis}>
             <b style={{color: colors[i]}}>{axis}</b><strong>{centerFrd?.[i]?.toFixed(1) ?? "—"}</strong></div>)}</div>
           <small>+X 렌즈 전방 · +Y 오른쪽 · +Z 아래</small>
-          <h2>회전 쿼터니언 <small>CAM 01 FRD{readings?.held_rotation && " · 직전값"}</small></h2>
-          {hasSegment && <UtilitySelect aria-label="회전 기준" value={rotationView} onChange={e => setRotationView(e.target.value)}>
-            <option value="quaternion">시작 자세 기준</option><option value="segment">구간 시작 자세 기준</option></UtilitySelect>}
-          <div className="demo-axis-row quaternion-row">{["w","x","y","z"].map((axis,i) => <div key={axis}>
-            <b style={{color:quaternionColors[i]}}>{axis}</b><strong>{displayedQuaternion?.[i]?.toFixed(3) ?? "—"}</strong>
-          </div>)}</div>
+          <h2>회전 <small>CAM 01 FRD</small></h2>
+          <RotationModeSelect value={rotationMode} onChange={setRotationMode}/>
+          <RotationReading sample={readings?.quaternion && !readings.held_rotation ? stereo.pose : null} mode={rotationMode}/>
+          <small>{rotationPlots[rotationMode].description}</small>
           <small>기여 카메라　{stereo.pose?.used_slots?.map(s => `CAM 0${s}`).join(" · ") || "—"}</small>
-          {showSegment && <UtilityAction disabled={busy || !stereo.pose?.segment_deg || !readings?.segment_deg}
-            onClick={() => void act("stereo.segment_reference")}>현재 자세에서 구간 시작</UtilityAction>}
+          {hasSegment && rotationMode === "quaternion" && <>
+            <small>구간 Quaternion · w/x/y/z {segmentQuaternion(readings?.segment_deg)?.map(v => v.toFixed(3)).join(" / ") ?? "—"}</small>
+            <UtilityAction disabled={busy || !stereo.pose?.segment_deg || !readings?.segment_deg}
+              onClick={() => void act("stereo.segment_reference")}>현재 자세에서 구간 시작</UtilityAction>
+          </>}
           <details open={graphsOpen} onToggle={e => setGraphsOpen(e.currentTarget.open)}><summary>실시간 회전·변위 그래프</summary>
-            {graphsOpen && <LivePlots key={stereo.calibration_id} stereo={stereo}/>}</details>
+            {graphsOpen && <LivePlots key={stereo.calibration_id} stereo={stereo} rotationMode={rotationMode}/>}</details>
         </section>}
 
         {canShowScene && <section className="sidebar-section monitor-controls">
@@ -332,8 +335,7 @@ export function CameraStudioView({ defaultRecordingsDir, onAnalyze }: {
             {stereo && !tracking && !recording && <UtilityAction disabled={busy || !rec?.ready} onClick={record}>원본만 녹화</UtilityAction>}
             {rec?.done && !rec.motion_status && <small>저장 완료 · {rec.folder_name}</small>}
             {recording && <small>저장 {rec!.total_written} · 누락 {rec!.total_dropped} 프레임</small>}
-            {tracking && <small>CAM 01 FRD w/x/y/z {readings?.quaternion?.map(v => v.toFixed(3)).join(" / ") ?? "—"} ·
-              책상 요 {readings?.table_yaw_deg?.toFixed(1) ?? "—"}°{readings?.held_rotation && " (직전값)"} · {readings?.turns ?? "—"}바퀴 ·
+            {tracking && <small>책상 요 {readings?.table_yaw_deg?.toFixed(1) ?? "—"}°{readings?.held_rotation && " (직전값)"} · 확인된 회전 {readings?.turns ?? "—"}바퀴 ·
               프레임 시차 {readings?.skew_ms.toFixed(1) ?? "—"} ms{readings?.held_position && " (직전값)"}</small>}
             {tracking && stereo.assist_supported && <small>기본 회전 {stereo.primary_count}회 · 보조 {stereo.assist_enabled
               ? `채택 ${stereo.assist_count}회 / 후보 ${stereo.assist_status?.candidates ?? 0}회 · 축·중심 일치 ${stereo.assist_status?.agreements ?? 0}회`

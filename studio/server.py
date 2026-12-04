@@ -1,4 +1,4 @@
-"""Local HTTP + MJPEG + JSON-RPC backend for Team 7 Studio UI.
+"""Local HTTP + MJPEG + JSON-RPC backend for QuadPose Studio.
 
 Uses only Python standard library (`http.server.ThreadingHTTPServer`) together
 with existing project modules (`capture.camera_core`, `perception.segmentation.sam_session`),
@@ -1349,7 +1349,7 @@ class StudioHandler(BaseHTTPRequestHandler):
             return
 
         data = target.read_bytes()
-        mime, _ = mimetypes.guess_type(str(target))
+        mime = "font/woff2" if target.suffix == ".woff2" else mimetypes.guess_type(str(target))[0]
         self.send_response(HTTPStatus.OK)
         self.send_header("Content-Type", mime or "application/octet-stream")
         self.send_header("Content-Length", str(len(data)))
@@ -1368,7 +1368,7 @@ class StudioHTTPServer(ThreadingHTTPServer):
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Team 7 Studio local server")
+    parser = argparse.ArgumentParser(description="QuadPose Studio local server")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--no-browser", action="store_true")
@@ -1384,7 +1384,7 @@ def main() -> None:
         raise
     server.daemon_threads = True
     url = f"http://{args.host}:{args.port}"
-    print(f"Team 7 Studio running at {url} (Compute: {STATE.device_info['name']})")
+    print(f"QuadPose Studio running at {url} (Compute: {STATE.device_info['name']})")
     if not args.no_browser and DIST_DIR.exists():
         threading.Timer(0.6, lambda: webbrowser.open(url)).start()
     try:

@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "team7-plate-tracking"
-version = "0.1.0"
-description = "Multi-view RGB 6DoF cuboid tracking via geometric edge/corner correspondence and SAM 2.1 segmentation"
+version = "0.9.1"
+description = "QuadPose Studio for calibrated multi-view RGB 6DoF tracking, recording and motion analysis"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
@@ -29,4 +29,5 @@ segmentation = [
 include = ["studio", "capture*", "rig*", "perception*", "pose*", "learning*", "evaluation*", "experiments*", "tools*"]
 
 [tool.setuptools.package-data]
-studio = ["frontend/dist/index.html", "frontend/dist/assets/*"]
+studio = ["frontend/dist/index.html", "frontend/dist/assets/*", "frontend/dist/fonts/*"]
+tools = ["assets/Pretendard-Regular.ttf", "assets/OFL-Pretendard.txt"]

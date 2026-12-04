@@ -11,6 +11,8 @@ from rig.box_motion import TrackingGap
 from rig.common import load_json
 from rig.live_cuboid import CuboidMotion, table_heading
 from rig.take_coordinates import CHART_FIELDS, QUAT_FIELDS, camera_quaternion, pose_reference, read_table, recorded_quaternions, take_coordinates
+from rig.rotation_history import recorded_rotation
+from tools.export_font import apply_figure_font
 
 
 FIELDS = ('time_s', 'camera1_frame', 'camera2_frame', 'delta_x_mm', 'delta_y_mm',
@@ -109,23 +111,35 @@ def save(folder, data, duration=None, *, fields=None):
     try:
         # An existing chart depicts the previous CSV if this is a remeasurement.
         (folder/'motion_result.png').unlink(missing_ok=True)
-        save_chart(folder, records['time_s'], (series[0],recorded_quaternions(records,pose_reference(folder))[0]), duration)
+        save_chart(folder, records['time_s'], series[0], *rotation_plot(records, pose_reference(folder)), duration)
     except Exception as exc:
         return str(exc) or type(exc).__name__
 
 
-def save_chart(folder, time_s, series, duration=None):
+def rotation_plot(table, reference):
+    relative = recorded_quaternions(table, reference)[0]
+    history = recorded_rotation(table, relative)
+    values = np.full((len(table), 3), np.nan)
+    breaks = []
+    for i, sample in enumerate(history):
+        if sample:
+            values[i] = sample.accumulated
+            if sample.rotation_break:
+                breaks.append(table['time_s'][i])
+    return values, breaks
+
+
+def save_chart(folder, time_s, position, accumulated, breaks, duration=None):
     from matplotlib.figure import Figure
     from matplotlib.backends.backend_agg import FigureCanvasAgg
-    from matplotlib import rc_context
-    with rc_context({'font.family':'Malgun Gothic','axes.unicode_minus':False}):
-        fig = Figure(figsize=(9,8),layout='constrained')
-        FigureCanvasAgg(fig)
-        draw_chart(fig, folder, time_s, series, duration)
-        with tempfile.TemporaryDirectory(dir=folder) as temp:
-            chart = Path(temp) / 'motion_result.png'
-            fig.savefig(chart, dpi=145)
-            chart.replace(folder / chart.name)
+    fig = Figure(figsize=(9,8),layout='constrained')
+    FigureCanvasAgg(fig)
+    draw_chart(fig, folder, time_s, (position, accumulated), breaks, duration)
+    apply_figure_font(fig)
+    with tempfile.TemporaryDirectory(dir=folder) as temp:
+        chart = Path(temp) / 'motion_result.png'
+        fig.savefig(chart, dpi=145)
+        chart.replace(folder / chart.name)
 
 
 def chart_from_table(folder):
@@ -138,27 +152,29 @@ def chart_from_table(folder):
         session = load_json(folder/'session.json')
         duration = (session['stop_monotonic_ns']-session['start_monotonic_ns'])/1e9
     reference = pose_reference(folder)
-    save_chart(folder, rows['time_s'], (take_coordinates(rows,reference)[0],recorded_quaternions(rows,reference)[0]), duration)
+    save_chart(folder, rows['time_s'], take_coordinates(rows, reference)[0], *rotation_plot(rows, reference), duration)
 
 
 PLOT_LABELS = (
     ('시작점 대비 변위 · X 전방 / Y 오른쪽 / Z 아래 (mm)', ('ΔX','ΔY','ΔZ')),
-    ('시작 자세 대비 쿼터니언 · CAM 01 FRD', ('W','X','Y','Z')),
+    ('누적 축별 회전량 · CAM 01 FRD (°)', ('X','Y','Z')),
 )
+PLOT_COLORS = {'X':'#b94439','Y':'#177153','Z':'#306eac'}
 
 
-def draw_chart(fig, folder, t, series, duration):
+def draw_chart(fig, folder, t, series, breaks, duration):
     axes = fig.subplots(2,1,sharex=True)
     fig.suptitle(f'물체 추적   |   {folder.name}',fontsize=14)
     for ax,values,(title,labels) in zip(axes,series,PLOT_LABELS):
         ax.set_title(title,loc='left',fontsize=10)
         for y,label in zip(values.T,labels):
-            color = {'W':'#ab7726','X':'#b94439','Y':'#177153','Z':'#306eac'}[label[-1]]
-            ax.plot(t,y,'.',markersize=3,label=label,color=color)
+            ax.plot(t,y,'.',markersize=3,label=label,color=PLOT_COLORS[label[-1]])
         ax.legend(loc='upper right',ncol=len(labels))
         ax.grid(alpha=.2)
         if not np.isfinite(values).any():
             ax.text(.5,.5,'계산 가능한 측정 또는 기준 자세가 없습니다',transform=ax.transAxes,ha='center')
+    for time in breaks:
+        axes[1].axvline(time, color='#617385', linestyle=':', linewidth=.8)
     axes[-1].set_xlabel('녹화 시작 이후 시간 (초)')
     if duration is not None and duration>0:
         axes[-1].set_xlim(0,duration)

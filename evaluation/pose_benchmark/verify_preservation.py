@@ -13,7 +13,7 @@ def main():
         for entry in entries:
             path = ROOT / entry["path"]
             if entry["path"] == "README.md":
-                path = ROOT / "evaluation/pose_benchmark/provenance/README.before.md"
+                path = ROOT / "docs/research/v0.3/provenance/baseline_root_document.md"
             if not path.is_file() or path.stat().st_size != entry["bytes"]:
                 failed.append(entry["path"])
                 continue

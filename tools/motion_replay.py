@@ -2,7 +2,6 @@
 import argparse
 import csv
 import math
-import os
 import subprocess
 import tempfile
 from contextlib import ExitStack
@@ -10,14 +9,14 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont
-from matplotlib import rc_context
+from PIL import Image, ImageDraw
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
 
 from rig.common import load_json
-from rig.take_coordinates import chart_inputs, pose_reference, read_table, recorded_quaternions, take_coordinates
-from tools.motion_results import PLOT_LABELS
+from rig.take_coordinates import chart_inputs, pose_reference, read_table, take_coordinates
+from tools.export_font import apply_figure_font, video_font
+from tools.motion_results import PLOT_COLORS, PLOT_LABELS, rotation_plot
 
 
 WIDTH, CAMERA_HEIGHT, HEADER, PLOT_HEIGHT = 1280,360,62,470
@@ -59,7 +58,8 @@ class Stream:
 class Plots:
     def __init__(self, data, duration, reference=None):
         self.time = data['time_s']
-        groups = (take_coordinates(data,reference)[0],recorded_quaternions(data,reference)[0])
+        accumulated, breaks = rotation_plot(data, reference)
+        groups = (take_coordinates(data, reference)[0], accumulated)
         fig = Figure(figsize=(WIDTH/100,PLOT_HEIGHT/100),dpi=100)
         self.canvas = FigureCanvasAgg(fig)
         axes = fig.subplots(1,2)
@@ -75,12 +75,14 @@ class Plots:
             ax.set_title(title,loc='left',fontsize=10,fontweight='bold',color='#23384b')
             ax.grid(alpha=.2)
             for label,y in zip(labels,values.T):
-                color = {'W':'#ab7726','X':'#b94439','Y':'#177153','Z':'#306eac'}[label[-1]]
-                line, = ax.plot([],[],'.',color=color,ms=3,label=label,animated=True)
+                line, = ax.plot([],[],'.',color=PLOT_COLORS[label[-1]],ms=3,label=label,animated=True)
                 self.artists.append((line,y))
             ax.legend(loc='upper right',ncol=len(labels),fontsize=8)
             self.cursors.append(ax.axvline(0,color='#455669',alpha=.55,lw=.8,animated=True))
             ax.set_xlabel('녹화 시간 (초)')
+        for time in breaks:
+            axes[1].axvline(time, color='#617385', linestyle=':', linewidth=.8)
+        apply_figure_font(fig)
         self.canvas.draw()
         self.bg = self.canvas.copy_from_bbox(fig.bbox)
 
@@ -121,14 +123,14 @@ def export(source, *, take=None):
         inputs.append(take/'calibration.json')
     if result.is_file() and result.stat().st_mtime_ns >= max(p.stat().st_mtime_ns for p in inputs):
         return result
-    with ExitStack() as stack, rc_context({'font.family':'Malgun Gothic','axes.unicode_minus':False}):
+    with ExitStack() as stack:
         cuts = np.linspace(0, WIDTH, len(slots)+1, dtype=int)
         streams = [Stream(take,i,stack,cuts[i]-cuts[i-1]) for i in slots]
         reference = pose_reference(folder)
-        if reference is None and external:
+        if reference is None and derived:
             reference = pose_reference(take)
         plots = Plots(data,duration,reference)
-        font = ImageFont.truetype(str(Path(os.environ['WINDIR'])/'Fonts/malgun.ttf'),20)
+        font = video_font(20)
         header = Image.new('RGB',(WIDTH,HEADER),'#152836')
         canvas = np.empty((HEADER+CAMERA_HEIGHT+PLOT_HEIGHT,WIDTH,3),np.uint8)
         tmp = Path(stack.enter_context(tempfile.TemporaryDirectory(dir=folder)))/'replay.mp4'

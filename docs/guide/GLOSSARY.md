@@ -1,4 +1,11 @@
-# 용어집
+# QuadPose 기술 용어집
+
+- **Created** · 최초 작성 일시 미확인
+- **Updated** · 2026-12-04T20:34:08+09:00
+- **Type** · guide
+- **Status** · active
+- **Related commit** · `1f8d65d4abe5f528d4320c46fdf8aa24a52e1357`
+- **first_committed_at** · 2026-11-26T12:52:58+09:00
 
 | 용어 | 이 프로젝트에서 쓰는 뜻 |
 |---|---|

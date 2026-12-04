@@ -142,10 +142,17 @@
 .plot-empty { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; color: var(--miro-muted); font-size: 12px; }
 .motion-chart { padding: 4px 10px 0; }
 .motion-chart svg { display: block; width: 100%; height: auto; max-height: 215px; }
-.motion-chart svg text { fill: var(--miro-muted); font: 12px ui-monospace, monospace; }
+.motion-chart svg text { fill: var(--miro-muted); font: 12px var(--miro-ui-family); font-variant-numeric: tabular-nums; }
 .motion-chart svg line { stroke: var(--miro-line); }
 .motion-chart svg .motion-cursor { stroke: var(--miro-text); stroke-dasharray: 3 3; }
-.axis-legend { display: flex; gap: 12px; font: 12px ui-monospace, monospace; }
+.motion-chart svg .rotation-break { stroke: var(--miro-muted); }
+.rotation-mode { display: flex; align-items: center; gap: 6px; }
+.rotation-readout { grid-column: 1 / -1; }
+.readout-meta .rotation-readout .sample-stamp { display: flex; }
+.rotation-mode small, .rotation-readout small { color: var(--miro-muted); }
+.rotation-values { display: flex; flex-wrap: wrap; gap: 4px 12px; font-variant-numeric: tabular-nums; }
+.rotation-values span { white-space: nowrap; }
+.axis-legend { display: flex; gap: 12px; font: 12px var(--miro-ui-family); }
 .axis-legend span { display: flex; align-items: center; gap: 5px; }
 .axis-legend i { width: 13px; height: 3px; border-radius: 4px; }
 .motion-empty { display: grid; align-content: center; justify-items: center; gap: 8px; padding: 30px 16px; text-align: center; }

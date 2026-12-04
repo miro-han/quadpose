@@ -3,6 +3,13 @@
  * Scoped to .miro-root (and opt-in :root[data-miro-global="true"]) to prevent
  * global CSS custom property pollution in host applications.
  */
+@font-face {
+  font-family: "Pretendard Variable";
+  src: url("/fonts/PretendardVariable.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 45 920;
+  font-display: swap;
+}
 .miro-root,
 .miro-root[data-theme="light"],
 :root[data-miro-global="true"],
@@ -37,7 +44,7 @@
   --miro-space-12: 3rem;
 
   /* Canonical --miro-* Typography Scale */
-  --miro-ui-family: "Pretendard Variable", "Pretendard", "Segoe UI Variable", "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
+  --miro-ui-family: "Pretendard Variable", sans-serif;
   --miro-editor-family: "Cascadia Code", Consolas, monospace;
   --miro-editor-size: 0.9375rem;
   --miro-type-meta: 0.6875rem;

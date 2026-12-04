@@ -27,6 +27,7 @@ from rig.frame_flow import CameraFlowStream
 from rig.frame_motion import FrameMotion
 from rig.vision_motion import AppearanceMotion, VisionMotion
 from rig.rotation_angles import RotationReadout, camera1_motion_rpy, camera1_rotation_vector
+from rig.rotation_history import RotationHistory
 from rig.take_coordinates import camera_quaternion, frd_attitude, frd_vector, relative_angles, relative_quaternion
 from rig.turn_counter import TurnCounter
 from studio.pose_assist import LivePoseAssist
@@ -61,6 +62,7 @@ class StereoSession:
         self.scene_trail = []
         self.history = deque(maxlen=600)
         self.plot_center = self.plot_attitude = self.previous_quaternion = None
+        self.rotation_history = RotationHistory()
         self.first_stamp = None
         self.last_measurement_stamp = 0
         self.assist = None
@@ -112,6 +114,7 @@ class StereoSession:
             self.scene_trail.clear()
             self.history.clear()
             self.plot_center = self.plot_attitude = self.previous_quaternion = None
+            self.rotation_history = RotationHistory()
             self.first_stamp = None
             self.observation = None
             self.samples = []
@@ -210,6 +213,7 @@ class StereoSession:
                 self.take.slots = tuple(self.workers)
                 self.history.clear()
                 self.plot_center = self.plot_attitude = self.previous_quaternion = None
+                self.rotation_history = RotationHistory()
                 recording.motion_status = '영상·자세 녹화 중'
 
     def recording_minimum(self):
@@ -353,6 +357,7 @@ class StereoSession:
             if self.phase != 'tracking' or not isinstance(self.tracker, FrameMotion):
                 raise ValueError('자동 추적 중에 회전 기준을 설정하세요.')
             self.tracker.reset_rotation()
+            self.rotation_history.interrupt()
             self.scene_reference = None
             if self.assist:
                 self.assist.closed.set()
@@ -455,11 +460,14 @@ class StereoSession:
         self.pose['quaternion'] = self.previous_quaternion.tolist() if angles is not None else None
         self.pose['frd_extrinsic_deg'] = None if fixed is None else fixed.tolist()
         self.pose['frd_intrinsic_deg'] = None if body is None else body.tolist()
+        sample = self.rotation_history.update(self.pose['quaternion'], stamp)
+        analysis = sample.fields() if sample else {}
+        self.pose.update(analysis)
         self.history.append(dict(t=seconds, delta=self.pose['delta_mm'], rotation=self.pose['rotation_deg'], source=source,
                                  take_delta=frd_vector(center-self.plot_center).tolist(),
                                  quaternion=self.pose['quaternion'], extrinsic=self.pose['frd_extrinsic_deg'], intrinsic=self.pose['frd_intrinsic_deg'],
                                  segment=segment, segment_id=self.segment_id,
-                                 heading=self.pose['table_yaw_deg'], used_slots=sorted(views)))
+                                 heading=self.pose['table_yaw_deg'], used_slots=sorted(views), **analysis))
         # Keep the entire live path beyond the scrolling graphs. One point per
         # 125 ms suffices for the trail; the body uses every fresh measurement.
         if not self.scene_trail or self.scene_trail[-1]['delta'] is None or seconds-self.scene_trail[-1]['t'] >= .125:
@@ -555,6 +563,7 @@ class StereoSession:
         return frame, revision
 
     def mark_gap(self, stamp):
+        self.rotation_history.interrupt()
         if self.pose and self.first_stamp is not None:
             last_t = self.pose['time_s']
             if self.scene_trail[-1]['t'] < last_t:
