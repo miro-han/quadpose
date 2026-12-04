@@ -1,1 +1,1 @@
-"""Team 7 Studio local web/Tauri backend."""
+"""QuadPose Studio local backend."""

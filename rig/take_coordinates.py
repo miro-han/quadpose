@@ -86,7 +86,11 @@ def read_table(folder):
 
 def chart_inputs(folder):
     root = Path(__file__).resolve().parents[1]
-    paths = [Path(__file__), root/'tools/motion_results.py']
+    paths = [Path(__file__), root/'rig/rotation_angles.py', root/'rig/rotation_history.py',
+             root/'rig/turn_counter.py', root/'tools/motion_results.py', root/'tools/export_font.py']
+    font = root/'tools/assets/Pretendard-Regular.ttf'
+    if font.is_file():
+        paths.append(font)
     calibration = folder/'calibration.json'
     if calibration.is_file():
         paths.append(calibration)

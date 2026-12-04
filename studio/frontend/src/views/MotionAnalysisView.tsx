@@ -3,7 +3,8 @@ import { Camera, Check, ChevronLeft, ChevronRight, Copy, Download,
   Film, Focus, Pause, Play, RefreshCw } from "lucide-react";
 import { API_BASE, rpc } from "../api";
 import { MaterialSurface } from "../ui";
-import { axes, AxisLegend, ChartPoint, colors, frdVector, MotionChart, plots, segmentQuaternion, type Quaternion, timeLabel, XYZ } from "./MotionChart";
+import { axes, AxisLegend, ChartPoint, colors, displacementPlot, frdVector, MotionChart, RotationModeSelect,
+  RotationReading, rotationPlots, segmentQuaternion, type Quaternion, type RotationMode, timeLabel, XYZ } from "./MotionChart";
 import { noCameras, noSlots, PoseScene, recentSceneSample, recordedOrientation, quaternionMatrix, type SceneCamera, type SceneReference, type SceneShape } from "./PoseScene";
 
 type Take = { id: string; name: string; variant: string; created_at: string; duration: number; can_compute_variants?: boolean };
@@ -131,30 +132,36 @@ function HeldLabel({held}: {held: boolean}) {
   return <span style={{visibility: held ? "visible" : "hidden"}} aria-hidden={!held}> · 직전값</span>;
 }
 
-function ResultCharts({rows, end, t, onSeek}: {
+function ResultCharts({rows, end, t, onSeek, rotationMode, onRotationMode}: {
   rows: Sample[]; end: number; t: number; onSeek: (time: number) => void;
+  rotationMode: RotationMode; onRotationMode: (mode: RotationMode) => void;
 }) {
-  const measured = React.useMemo(() => ({
-    take_delta: rows.filter(r => r.take_delta != null).length,
-    quaternion: rows.some(r => r.quaternion != null),
-  }), [rows]);
+  const positionCount = React.useMemo(() => rows.filter(r => r.take_delta != null).length, [rows]);
+  const hasRotation = React.useMemo(() => rows.some(r => r[rotationMode] != null), [rows, rotationMode]);
+  const quantities = ["take_delta", rotationMode] as const;
   return <MaterialSurface as="section" opticalEffects={false} className="motion-card chart-card" aria-label="촬영 그래프">
-    <header className="motion-head"><h2>촬영 그래프</h2><small>위치 측정 {measured.take_delta}회</small></header>
-    {plots.map(({quantity, title, unit}) => <section className="result-plot" key={quantity} aria-label={title}>
-      <header><h3>{title} <small>{unit}</small></h3><AxisLegend quantity={quantity}/></header>
+    <header className="motion-head"><h2>촬영 그래프</h2><small>위치 측정 {positionCount}회</small></header>
+    {quantities.map(quantity => {
+      const isPosition = quantity === "take_delta";
+      const {title, unit} = isPosition ? displacementPlot : rotationPlots[quantity];
+      return <section className="result-plot" key={isPosition ? "position" : "rotation"} aria-label={title}>
+      <header>{isPosition ? <h3>{title} · CAM 01 FRD <small>{unit}</small></h3> :
+        <div className="rotation-mode"><RotationModeSelect value={rotationMode} onChange={onRotationMode}/>
+          <small>CAM 01 FRD {unit}</small></div>}<AxisLegend quantity={quantity}/></header>
       <div className="plot-area"><MotionChart rows={rows} quantity={quantity} end={end} cursor={t} onSeek={onSeek}
-        showTime={quantity === "quaternion"} fitHeight/>
-        {!measured[quantity] && <span className="plot-empty">{quantity === "take_delta" ? "기록된 위치 없음" : "회전 측정 또는 기준 자세 없음"}</span>}
+        showTime={!isPosition} fitHeight/>
+        {!(isPosition ? positionCount : hasRotation) && <span className="plot-empty">{isPosition ? "기록된 위치 없음" : "회전 측정 또는 기준 자세 없음"}</span>}
       </div>
-    </section>)}
-    <footer className="chart-footer">첫 유효 자세의 쿼터니언은 (1, 0, 0, 0)입니다. 그래프를 누르면 해당 시점으로 이동합니다.</footer>
+    </section>})}
+    <footer className="chart-footer">{rotationPlots[rotationMode].description} 점선은 회전 이력 단절을 표시합니다.</footer>
   </MaterialSurface>;
 }
 
 function MeasurementPlayer({ take, data, viewerWidth, onResize }: {
   take: Take; data: Data; viewerWidth: number; onResize: (value: number) => void;
 }) {
-  const [rows, setRows] = useState(data.rows);
+  const [segmentRows, setSegmentRows] = useState<{ data: Data; rows: Sample[] } | null>(null);
+  const rows = segmentRows?.data === data ? segmentRows.rows : data.rows;
   const [segmentBusy, setSegmentBusy] = useState(false);
   const hasSegment = React.useMemo(() => data.rotation_frame_slot === 1 && data.rows.some(r => r.segment != null), [data]);
   const [replay, setReplay] = useState(data.replay);
@@ -170,6 +177,7 @@ function MeasurementPlayer({ take, data, viewerWidth, onResize }: {
   const [t, setTime] = useState(firstPose?.t ?? firstPosition?.t ?? rows[0]?.t ?? 0);
   const [playing, setPlaying] = useState(false);
   const [basis, setBasis] = useState<"take_delta" | "center">("take_delta");
+  const [rotationMode, setRotationMode] = useState<RotationMode>("accumulated");
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [requesting, setRequesting] = useState(false);
@@ -192,7 +200,6 @@ function MeasurementPlayer({ take, data, viewerWidth, onResize }: {
   const readoutRow = recentSceneSample(rows[readoutIndex], readoutTime);
   const coords = recentReading(rows, readoutIndex, readoutTime, basis);
   const heading = recentReading(rows, readoutIndex, readoutTime, "heading");
-  const attitude = recentReading(rows, readoutIndex, readoutTime, "quaternion");
   const segment = hasSegment ? recentReading(rows, readoutIndex, readoutTime, "segment") : undefined;
   const xyz = basis === "center" ? frdVector(coords?.center) : coords?.take_delta;
   const metadata = coords ?? readoutRow;
@@ -203,7 +210,7 @@ function MeasurementPlayer({ take, data, viewerWidth, onResize }: {
     seek(readoutRow.t); setSegmentBusy(true); setError("");
     try {
       const updated = await rpc<Data>("motion.samples", { id: take.id, segment_start: readoutRow.t });
-      setRows(updated.rows);
+      setSegmentRows({data, rows: updated.rows});
     } catch (err) { setError(errorText(err)); }
     finally { setSegmentBusy(false); }
   }
@@ -240,7 +247,7 @@ function MeasurementPlayer({ take, data, viewerWidth, onResize }: {
     if (loadedData.current === data) return;
     loadedData.current = data;
     stop();
-    setRows(data.rows);
+    setSegmentRows(null);
     setReplay(data.replay);
     setNotice("");
     setError("");
@@ -384,6 +391,9 @@ function MeasurementPlayer({ take, data, viewerWidth, onResize }: {
               <div className="sample-stamp"><span>책상 위 회전<HeldLabel held={!!heading && heading !== readoutRow}/></span><b>{heading ? heading.heading.toFixed(1)+"°" : "—"}</b></div>
               {hasSegment && <div className="sample-stamp angle-reading"><span>구간 쿼터니언 · w/x/y/z<HeldLabel held={!!segment && segment !== readoutRow}/></span>
                 <b>{segmentQuaternion(segment?.segment)?.map(v => v.toFixed(3)).join(" / ") ?? "—"}</b></div>}
+              <div className="rotation-readout"><div className="sample-stamp">
+                <span>{rotationPlots[rotationMode].title} · CAM 01 FRD</span><b>{row?.[rotationMode] ? timeLabel(row.t) : "—"}</b>
+              </div><RotationReading sample={row} mode={rotationMode}/></div>
             </div>
             <details className="result-details" onToggle={e => setDetails(e.currentTarget.open)}>
               <summary>측정 상세</summary>
@@ -395,7 +405,6 @@ function MeasurementPlayer({ take, data, viewerWidth, onResize }: {
                 <b>CAM {metadata.partial_slots.map(s => String(s).padStart(2,"0")).join(" · ")} · {metadata.partial_samples}</b>
               </div>}
               <div className="sample-stamp"><span>카메라별 프레임</span><b>{readoutFrames.map(f => f ?? "—").join(" / ")}</b></div>
-              <div className="sample-stamp angle-reading"><span>상대 쿼터니언 · w/x/y/z<HeldLabel held={!!attitude && attitude !== readoutRow}/></span><b>{attitude?.quaternion?.map(v => v.toFixed(3)).join(" / ") ?? "—"}</b></div>
               {details && mode === "replay" && <div className="source-inspect"><h3>같은 시점의 원본</h3>{rawFrames}</div>}
             </details>
             <div className="result-exports">
@@ -413,7 +422,7 @@ function MeasurementPlayer({ take, data, viewerWidth, onResize }: {
         </MaterialSurface>
       </div>
       <ResultDivider width={viewerWidth} onChange={onResize}/>
-      <ResultCharts rows={rows} end={end} t={t} onSeek={value => {
+      <ResultCharts rows={rows} end={end} t={t} rotationMode={rotationMode} onRotationMode={setRotationMode} onSeek={value => {
           const i = sampleIndex(rows, value);
           const nearest = i < 0 ? rows[0] : rows[i + 1] && rows[i + 1].t - value < value - rows[i].t ? rows[i + 1] : rows[i];
           if (nearest && Math.abs(nearest.t - value) <= .35) seek(nearest.t); else seek(value);
@@ -554,7 +563,8 @@ export function MotionAnalysisView({ initialFolder, onCapture }: { initialFolder
   const selectedAlgorithm = pendingVariant ?? take?.variant ?? "";
   const computing = variantStatus.status === "running";
   const data = loaded && take && loaded.takeName === take.name ? loaded.data : null;
-  const hasPlayer = take && data && (data.rows.length > 0 || data.camera_times?.some(times => times?.length) || !!data.scene_cameras?.length);
+  const displayTake = data ? takes.find(item => item.id === loaded?.takeId) : undefined;
+  const hasPlayer = displayTake && data && (data.rows.length > 0 || data.camera_times?.some(times => times?.length) || !!data.scene_cameras?.length);
   return <div className="motion-workspace result-workspace"><div className="motion-content">
     <header className="result-heading"><h1>촬영 결과</h1>
     <div className="take-toolbar">
@@ -601,7 +611,7 @@ export function MotionAnalysisView({ initialFolder, onCapture }: { initialFolder
       <div className="studio-error-banner" role="alert">{error || variantStatus.message}</div>
     )}
     {hasPlayer
-      ? <MeasurementPlayer key={take.name} take={take} data={data} viewerWidth={viewerWidth} onResize={setViewerWidth}/>
+      ? <MeasurementPlayer key={displayTake.name} take={displayTake} data={data} viewerWidth={viewerWidth} onResize={setViewerWidth}/>
       : !error && <div className="motion-empty"><Focus/><h2>{loading || (take && !data) ? "측정 기록을 읽는 중…" :
         take ? "이 촬영에 저장된 프레임이 없습니다" : "분석할 촬영이 없습니다"}</h2>
         {!loading && (!take || data) && <><p>실시간 촬영에서 물체 추적을 시작하고 영상·자세를 녹화하세요.</p>

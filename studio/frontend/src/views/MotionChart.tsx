@@ -2,10 +2,14 @@ import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 
 export type XYZ = [number, number, number];
 export type Quaternion = [number, number, number, number];
-export type ChartPoint = { t: number; delta: XYZ | null; rotation?: XYZ | null; heading?: number | null;
-  quaternion?: Quaternion | null; take_delta?: XYZ | null; extrinsic?: XYZ | null; intrinsic?: XYZ | null;
+export type RotationPoint = { accumulated?: XYZ | null; euler?: XYZ | null; geodesic?: [number] | null;
+  quaternion?: readonly number[] | null; rotation_segment?: number; travel_deg?: number;
+  euler_singular?: boolean; rotation_break?: "missing" | "time" | "step" | null };
+export type ChartPoint = RotationPoint & { t: number; delta: XYZ | null; rotation?: XYZ | null; heading?: number | null;
+  take_delta?: XYZ | null; extrinsic?: XYZ | null; intrinsic?: XYZ | null;
   segment?: XYZ | null; segment_id?: number | null };
-export type Quantity = "take_delta" | "quaternion";
+export type RotationMode = "accumulated" | "euler" | "geodesic" | "quaternion";
+export type Quantity = "take_delta" | RotationMode;
 export type AxisRange = { min: number; max: number };
 export const axes = ["X", "Y", "Z"] as const;
 export const opticalIndexForFrd = [2, 0, 1] as const;
@@ -13,12 +17,42 @@ export function frdVector(optical: readonly number[] | null | undefined): XYZ | 
   return optical ? opticalIndexForFrd.map(i => optical[i]) as XYZ : null;
 }
 export const colors = ["var(--axis-x)", "var(--axis-y)", "var(--axis-z)"];
-export const plots = [
-  {quantity: "take_delta", title: "시작점 대비 변위 · CAM 01 FRD", unit: "mm"},
-  {quantity: "quaternion", title: "시작 자세 대비 쿼터니언 · CAM 01 FRD", unit: ""},
-] as const;
-const seriesLabels = {take_delta: ["X 전방","Y 오른쪽","Z 아래"], quaternion: ["w","x","y","z"]};
+const frdAxes = ["X 전방", "Y 오른쪽", "Z 아래"];
+export const displacementPlot = {title: "시작점 대비 변위", labels: frdAxes, unit: "mm"};
+export const rotationPlots = {
+  accumulated: {title: "누적 축별 회전량", labels: frdAxes, unit: "°",
+    description: "고정축 회전 증분의 합입니다. 이력이 끊기면 새 구간에서 0°부터 시작합니다."},
+  euler: {title: "연속 Euler 각", labels: ["Roll", "Pitch", "Yaw"], unit: "°",
+    description: "촬영 시작 자세 기준 · 고정 XYZ (Rz Ry Rx). 특이점에서는 Roll과 Yaw를 독립적으로 결정할 수 없습니다."},
+  geodesic: {title: "상대 회전각", labels: ["최단각"], unit: "°",
+    description: "촬영 시작 자세와의 최단 회전각입니다. 범위는 0–180°이며 운동 이력과 무관합니다."},
+  quaternion: {title: "Quaternion · 고급", labels: ["w", "x", "y", "z"], unit: "",
+    description: "촬영 시작 자세 기준 상대 Quaternion입니다."},
+} satisfies Record<RotationMode, typeof displacementPlot & {description: string}>;
+const plots = {take_delta: displacementPlot, ...rotationPlots};
+const breakLabels = {missing: "회전 미측정", time: "측정 시각 불연속", step: "큰 자세 변화 · 회전 방향 불확실"};
 export const quaternionColors = ["#d5ac63",...colors];
+
+export function RotationModeSelect({value, onChange}: { value: RotationMode; onChange: (value: RotationMode) => void }) {
+  return <select aria-label="회전 표시 모드" value={value} onChange={e => onChange(e.target.value as RotationMode)}>
+    {Object.entries(rotationPlots).map(([mode, {title}]) => <option key={mode} value={mode}>{title}</option>)}
+  </select>;
+}
+
+export function RotationReading({sample, mode}: {sample?: RotationPoint | null; mode: RotationMode}) {
+  const {labels, unit} = rotationPlots[mode];
+  const values = sample?.[mode];
+  return <>
+    <div className="rotation-values" aria-label="선택 시점 회전값">
+      {labels.map((label, i) => <span key={label}>{label} <b>{values ? values[i].toFixed(mode === "quaternion" ? 3 : 1) + unit : "—"}</b></span>)}
+    </div>
+    <small>{sample?.rotation_segment === undefined ? (values ? "회전 미측정 · 저장된 자세" : "회전 미측정") :
+      `회전 구간 ${sample.rotation_segment} · 구간 총 회전 이동량 ${sample.travel_deg?.toFixed(1)}°`}
+      {sample?.rotation_break && ` · 이력 단절 (${breakLabels[sample.rotation_break]})`}
+      {mode === "euler" && sample?.euler_singular && " · Euler 특이점"}
+    </small>
+  </>;
+}
 
 export function segmentQuaternion(optical?: readonly number[] | null): Quaternion | null {
   const v=frdVector(optical);
@@ -34,7 +68,7 @@ export function timeLabel(t: number) {
     + "." + String(ms % 1000).padStart(3, "0");
 }
 
-function automaticAxis(samples: (number[] | null)[]) {
+function automaticAxis(samples: (readonly number[] | null)[]) {
   let lo = 0, hi = 0;
   for (const sample of samples) for (const v of sample ?? []) {
     lo = Math.min(lo, v); hi = Math.max(hi, v);
@@ -70,20 +104,25 @@ export function MotionChart({ rows, start = 0, end, cursor, onSeek, quantity="ta
   const palette = quantity === "quaternion" ? quaternionColors : colors;
   const x = (t: number) => left + (right - left) * (t - start) / (end - start || 1);
   const { paths, singles, ticks, overflow } = useMemo(() => {
-    const axis = fixedAxis ? { ...fixedAxis, ticks: [fixedAxis.min, 0, fixedAxis.max] } : automaticAxis(samples);
+    const axis = fixedAxis ? { ...fixedAxis, ticks: [fixedAxis.min, 0, fixedAxis.max] }
+      : quantity === "geodesic" ? {min: 0, max: 180, ticks: [0, 90, 180]} : automaticAxis(samples);
     const y = (v: number) => bottom - (bottom - top) * (v - axis.min) / (axis.max - axis.min);
     const ticks = axis.ticks.map(value => ({value, y: y(value)}));
     const last = samples.at(-1);
     const overflow = fixedAxis && last ? last.flatMap((v,i) =>
       v < axis.min || v > axis.max ? [{i, value: v, above: v > axis.max}] : []) : [];
     const singles: { x: number; y: number; axis: number }[] = [];
-    const paths = seriesLabels[quantity].map((_, axis) => rows.map((row, i) => {
-      const values = samples[i];
-      if (!values) return "";
+    const points = rows.flatMap((row, index) => {
+      const values = samples[index];
+      return values ? [{row, values, index}] : [];
+    });
+    const paths = plots[quantity].labels.map((_, axis) => points.map(({row, values, index}, i) => {
       const adjacent = (j: number) => {
-        const other = rows[j], neighbor = samples[j];
-        if (!neighbor || Math.abs(other.t-row.t) > .35) return false;
-        return true;
+        const neighbor = points[j];
+        if (!neighbor) return false;
+        const gap = Math.abs(neighbor.row.t - row.t);
+        if (quantity === "take_delta") return Math.abs(neighbor.index - index) === 1 && gap <= .35;
+        return row.rotation_segment !== undefined && row.rotation_segment === neighbor.row.rotation_segment && gap <= .65;
       };
       const connected = adjacent(i-1);
       if (!connected && !adjacent(i+1)) {
@@ -98,7 +137,7 @@ export function MotionChart({ rows, start = 0, end, cursor, onSeek, quantity="ta
     {singles.map((p, i) => <circle key={i} cx={p.x} cy={p.y} r="2" fill={palette[p.axis]} />)}
   </g>, [paths, singles, palette, clipId]);
   return <div className="motion-chart" ref={plot}>
-    <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={plots.find(plot => plot.quantity === quantity)?.title}
+    <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={plots[quantity].title}
       style={{ cursor: onSeek ? "crosshair" : undefined }}
       onClick={onSeek ? e => {
         const point = e.currentTarget.createSVGPoint();
@@ -113,6 +152,10 @@ export function MotionChart({ rows, start = 0, end, cursor, onSeek, quantity="ta
         textAnchor={n === 1 ? "end" : n === 0 ? "start" : "middle"}>{(start + (end - start) * n).toFixed(1)} s</text>)}
       <defs><clipPath id={clipId}><rect x={left-1} y={top-1} width={right-left+2} height={bottom-top+2}/></clipPath></defs>
       {traces}
+      {quantity !== "take_delta" && <g clipPath={`url(#${clipId})`}>{rows.map((row, i) => row.rotation_break &&
+        <line key={i} className="rotation-break" x1={x(row.t)} x2={x(row.t)} y1={top} y2={bottom} strokeDasharray="3 3">
+          <title>{breakLabels[row.rotation_break]}</title>
+        </line>)}</g>}
       {overflow.map(({i, value, above}) => <path key={i} transform={`translate(${right-i*9},${above ? top : bottom})`}
         d={above ? "M0,-4 l-4,8 h8z" : "M0,4 l-4,-8 h8z"} fill={palette[i]}><title>{`표시 범위 초과 · ${value.toFixed(1)}`}</title></path>)}
       {cursor != null && <line className="motion-cursor" x1={x(cursor)} x2={x(cursor)} y1={top} y2={bottom}/>}
@@ -122,6 +165,6 @@ export function MotionChart({ rows, start = 0, end, cursor, onSeek, quantity="ta
 
 export function AxisLegend({quantity = "take_delta"}: {quantity?: Quantity}) {
   const palette = quantity === "quaternion" ? quaternionColors : colors;
-  return <div className="axis-legend">{seriesLabels[quantity].map((axis, i) =>
+  return <div className="axis-legend">{plots[quantity].labels.map((axis, i) =>
     <span key={axis}><i style={{ background: palette[i] }} />{axis}</span>)}</div>;
 }

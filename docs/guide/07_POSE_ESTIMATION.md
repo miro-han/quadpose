@@ -1,4 +1,11 @@
-# Pixel Residue에서 6DoF Pose를 구하는 과정
+# 재투영 잔차 기반 6DoF 자세 추정
+
+- **Created** · 최초 작성 일시 미확인
+- **Updated** · 2026-12-04T20:34:08+09:00
+- **Type** · guide
+- **Status** · active
+- **Related commit** · `1f8d65d4abe5f528d4320c46fdf8aa24a52e1357`
+- **first_committed_at** · 2026-11-26T12:52:58+09:00
 
 눈에 보이는 각각의 점·선을 독립적으로 3D에 배치하면 잡음만으로도 상자의 길이와 직각이 바뀐다. 하나의 변환 $T=(R,t)$를 모든 모델점에 적용하면 상자는 강체로 유지된다. $R\in SO(3)$는 $R^TR=I,\det R=+1$을 만족하며, 이를 이동과 결합한 동차행렬이 $SE(3)$다.
 
@@ -19,7 +26,7 @@ D\pi=\begin{bmatrix} f_x/z&0&-f_xx/z^2\\0&f_y/z&-f_yy/z^2\end{bmatrix},\quad
 J_p=D\pi\,R_{cw}[-[Y]_\times\ I],\qquad J_\ell=n^TJ_p .
 $$
 
-Gauss–Newton은 $r(T')\approx r(T)+J\delta\xi$로 선형화한다. 강건 잔차 가중치 W와 damping을 적용해 $(J^TWJ+\lambda D)\delta\xi=-J^TWr$를 풀고 다시 투영한다. 이 유도에서 각도는 rad, 이동은 m다. 수렴이란 선택한 대응 주위에서 더 좋은 작은 업데이트를 찾기 어렵다는 뜻이다. 잘못된 물리 ID의 국소 최솟값도 수렴할 수 있다. [원본 잔차/Jacobian과 강건 최적화](../../pose/fusion.py) · [독립 미분 검사](../../evaluation/audit/README.md)
+Gauss–Newton은 $r(T')\approx r(T)+J\delta\xi$로 선형화한다. 강건 잔차 가중치 W와 damping을 적용해 $(J^TWJ+\lambda D)\delta\xi=-J^TWr$를 풀고 다시 투영한다. 이 유도에서 각도는 rad, 이동은 m다. 수렴이란 선택한 대응 주위에서 더 좋은 작은 업데이트를 찾기 어렵다는 뜻이다. 잘못된 물리 ID의 국소 최솟값도 수렴할 수 있다. [원본 잔차/Jacobian과 강건 최적화](../../pose/fusion.py) · [독립 미분 검사](../../evaluation/audit/2026-11-26_phase1_independent_audit_KO.md)
 
 ### 관측 가능성과 방향
 

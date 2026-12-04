@@ -22,11 +22,12 @@ class MotionResultTests(unittest.TestCase):
                          patch.object(motion_results, 'save_chart') as render:
                         motion_results.chart_from_table(folder)
                     render.assert_called_once()
-                    times, (position, quaternion) = render.call_args.args[1:3]
+                    times, position, accumulated, breaks = render.call_args.args[1:5]
                     np.testing.assert_allclose(times, [.5])
                     np.testing.assert_allclose(position, [[0,0,0]])
-                    self.assertEqual(quaternion.shape,(1,4))
-                    self.assertTrue(np.isnan(quaternion).all())
+                    self.assertEqual(accumulated.shape,(1,3))
+                    self.assertTrue(np.isnan(accumulated).all())
+                    self.assertEqual(breaks, [])
                     self.assertEqual(table.read_bytes(), original)
 
     def test_csv_write_failure_preserves_the_previous_table_and_skips_plotting(self):

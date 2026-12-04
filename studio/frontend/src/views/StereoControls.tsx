@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { rpc } from "../api";
-import type { ChartPoint } from "./MotionChart";
+import type { ChartPoint, RotationPoint } from "./MotionChart";
 import { UtilityAction } from "../ui";
 
 interface CalibrationProgress {
@@ -24,8 +24,7 @@ const calibrationStages: Record<string, string> = {
 // Older Studio servers expose solve_pair failures only in the transient status message.
 const legacySolveFailure = /^(?:CAM \d+·\d+ · )?(?:독립 검증 오차 |독립 검사용 보드 자세를 |공통 교점 방향을 |1번 영상의 판 자세를 |\d+번 기준으로 판을 화면 상하좌우와 |\d+번 내부 보정이 불안정|보정값이 불안정|두 카메라 사이 보정이 불안정)/;
 
-interface MeasurementReadings {
-  quaternion?: number[] | null;
+interface MeasurementReadings extends RotationPoint {
   center_mm: number[];
   rotation_deg: number[] | null;
   frd_extrinsic_deg?: number[] | null;

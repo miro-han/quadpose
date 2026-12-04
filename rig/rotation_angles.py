@@ -31,17 +31,17 @@ def rpy_matrix(angles):
     return z @ y @ x
 
 
-def relative_rpy(rotation, previous):
+def relative_rpy(rotation, previous, *, pole_tolerance=1e-8, branch_hint=None):
     horizontal = np.hypot(rotation[0,0], rotation[1,0])
     pitch = np.arctan2(-rotation[2,0], horizontal)
-    if horizontal < 1e-8:
+    if horizontal < pole_tolerance:
         # At +90 only roll-yaw is observable. At -90 only roll+yaw is.
         yaw = 0. if previous is None else np.deg2rad(previous[2])
         roll = np.arctan2(-rotation[1,2], rotation[1,1]) + np.sign(pitch)*yaw
     else:
         yaw = np.arctan2(rotation[1,0], rotation[0,0])
         roll = np.arctan2(rotation[2,1], rotation[2,2])
-    return nearest_rpy(np.rad2deg([roll,pitch,yaw]), previous)
+    return nearest_rpy(np.rad2deg([roll,pitch,yaw]), previous if branch_hint is None else branch_hint)
 
 
 class RotationReadout:

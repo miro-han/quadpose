@@ -11,6 +11,7 @@ import cv2
 import numpy as np
 from rig.common import load_json, write_json
 from rig.rotation_angles import RotationReadout, camera1_rotation_vector, rpy_matrix
+from rig.rotation_history import recorded_rotation
 from rig.take_coordinates import CHART_FIELDS, chart_inputs, pose_reference, read_table, recorded_quaternions, take_coordinates
 from studio.algorithm_variants import VARIANT_IDS, can_compute_variants, generate_variant
 from studio.scene_geometry import camera_layout
@@ -234,6 +235,7 @@ class MotionLibrary:
         camera_reference = self._pose_reference(take, folder)
         displacement, extrinsic, intrinsic = take_coordinates(table, camera_reference)
         relative_q, optical_q = recorded_quaternions(table, camera_reference)
+        history = recorded_rotation(table, relative_q)
         rotation_frame_slot = 1 if 'rotation_frame_slot' in table.dtype.names else None
         slots = [1, 2, 3] if 'camera3_frame' in table.dtype.names else [1, 2]
         for index, row in enumerate(table):
@@ -257,6 +259,7 @@ class MotionLibrary:
             mask = number(row, 'used_camera_mask')
             partial_mask = number(row, 'partial_camera_mask')
             source = {1:'primary', 2:'assist', 3:'position_only'}.get(number(row, 'pose_source'))
+            analysis = history[index].fields() if history[index] else {}
             rows.append(dict(t=t, frame1=number(row, 'camera1_frame'),
                              take_delta=displacement[index].tolist() if np.isfinite(displacement[index]).all() else None,
                              quaternion=relative_q[index].tolist() if np.isfinite(relative_q[index]).all() else None,
@@ -272,7 +275,7 @@ class MotionLibrary:
                              rotation=readout.update(rotation) if None not in rotation else None,
                              measured_rpy=rotation if rotation_frame_slot == 1 and None not in rotation else None,
                              segment=segment, segment_id=segment_id, source=source,
-                             output_age_ms=number(row, 'output_age_ms')))
+                             output_age_ms=number(row, 'output_age_ms'), **analysis))
         if segment_start is not None and reference is None:
             raise ValueError('CAM 01 기준 회전이 측정된 시점을 선택하세요.')
         camera_times = []
@@ -296,10 +299,24 @@ class MotionLibrary:
         take, folder, _ = self.entry(key)
         table = read_table(folder)
         reference = self._pose_reference(take, folder)
-        series = (*take_coordinates(table, reference), recorded_quaternions(table,reference)[0])
+        relative_q = recorded_quaternions(table, reference)[0]
+        series = (*take_coordinates(table, reference), relative_q)
+        analysis = recorded_rotation(table, relative_q)
+        fields = (*(f'frd_accumulated_{axis}_deg' for axis in 'xyz'),
+                  *(f'frd_continuous_{axis}_deg' for axis in ('roll', 'pitch', 'yaw')),
+                  'frd_geodesic_deg', 'rotation_travel_deg', 'rotation_segment',
+                  'euler_singular', 'rotation_break_code')
+        reasons = {None: 0, 'missing': 1, 'time': 2, 'step': 3}
+        rotation = np.full((len(table), len(fields)), np.nan)
+        for index, sample in enumerate(analysis):
+            if sample:
+                rotation[index] = (*sample.accumulated, *sample.euler, *sample.geodesic,
+                                   sample.travel_deg, sample.rotation_segment, sample.euler_singular,
+                                   reasons[sample.rotation_break])
         csv_data = io.StringIO()
-        np.savetxt(csv_data, np.column_stack((table['time_s'], *series)), delimiter=',',
-                   header=','.join(('time_s', *CHART_FIELDS, *(f'frd_relative_q{axis}' for axis in 'wxyz'))), comments='', fmt='%.9f')
+        np.savetxt(csv_data, np.column_stack((table['time_s'], *series, rotation)), delimiter=',',
+                   header=','.join(('time_s', *CHART_FIELDS, *(f'frd_relative_q{axis}' for axis in 'wxyz'), *fields)),
+                   comments='', fmt='%.9f')
         return csv_data.getvalue().encode('utf-8')
 
     def replay_status(self, key):

@@ -1,5 +1,12 @@
 # 문헌과 구현 출처
 
+- **Created** · 2026-11-25 (Asia/Seoul, 시각 미확인)
+- **Updated** · 2026-12-04T20:34:08+09:00
+- **Type** · guide
+- **Status** · active
+- **Related commit** · `1f8d65d4abe5f528d4320c46fdf8aa24a52e1357`
+- **first_committed_at** · 2026-11-26T12:52:58+09:00
+
 2026-11-25 확인. 아래 번호는 연구 메모와 비교표에 공통으로 사용한다.
 
 1. Hartley & Zisserman, *Multiple View Geometry in Computer Vision*, 2판, 2004. 에피폴라 기하, 점과 직선의 투영, 삼각측량의 근거. [저자 자료](https://www.robots.ox.ac.uk/~vgg/hzbook/)

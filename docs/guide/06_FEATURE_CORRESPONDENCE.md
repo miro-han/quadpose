@@ -1,4 +1,11 @@
-# 모서리 ID를 언제 믿을 수 있는가
+# 물리 특징점과 모서리 대응
+
+- **Created** · 최초 작성 일시 미확인
+- **Updated** · 2026-12-04T20:34:08+09:00
+- **Type** · guide
+- **Status** · active
+- **Related commit** · `1f8d65d4abe5f528d4320c46fdf8aa24a52e1357`
+- **first_committed_at** · 2026-11-26T12:52:58+09:00
 
 물체 중심에 cartesian coordinate의 기준축을 두면 꼭짓점 위치는 $(\pm a/2, \pm b/2, \pm c/2)$이고, 부호에 따라 나열하면 12개 엣지가 된다. 카메라가 바뀌어도 이 번호는 물체에 붙어 있어야 한다. LSD(Line Segment Detection)의 local_id는 한 영상 프레임에서 어느 선분을 읽었는지 찾기 위해서 매겨졌다.
 

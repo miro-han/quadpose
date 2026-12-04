@@ -29,11 +29,11 @@ if not exist "studio\frontend\dist\index.html" (
     echo Studio frontend is missing. See the frontend build steps in README.md.
     goto failed
 )
-echo Setup complete. Open QuadPose_Studio.cmd.
+echo QuadPose Studio setup complete. Open QuadPose_Studio.cmd.
 if "%~1"=="" echo For optional SAM video segmentation, run Setup_Project.cmd --sam.
 pause
 exit /b 0
 :failed
-echo Setup failed. Check the error above. Python 3.10 or newer and internet are required.
+echo QuadPose Studio setup failed. Check the error above. Python 3.10 or newer and internet are required for setup.
 pause
 exit /b 1
