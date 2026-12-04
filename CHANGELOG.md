@@ -8,6 +8,7 @@ v0.1–v0.8은 기존 구현과 연구 기록에 소급해서 부여한 마일�
 - Pretendard v1.3.9를 Studio와 PNG·MP4 출력에 내장하고 로컬 파일로 배포한다.
 - 사용자 안내를 루트 README로 통합했다. 연구 보고서와 재현 절차를 `docs/research/v0.X/`로 옮기고 제품화 작업을 `docs/development/v0.9/`에 기록했다.
 - Python 배포 및 프론트엔드 패키지 버전을 0.9.1로 설정했다. [구현과 검증 기록](docs/development/v0.9/2026-12-04_v0.9.1_studio_polish_KO.md)
+- 구형 전달 ZIP 생성기와 검증용 중간 산출물, Git 원본과 일치한 중복 이미지를 정리했다. [정리 목록과 근거](docs/development/v0.9/2026-12-04_v0.9.1_studio_polish_KO.md#v091-마무리-정리)
 
 ## v0.9.0 · Studio Consolidation
 

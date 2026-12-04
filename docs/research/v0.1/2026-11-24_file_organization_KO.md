@@ -17,7 +17,7 @@
 6. 루트의 번호 실행기로 촬영과 물체 추적에 바로 접근한다. 기존 실행기와 바로가기도 유지한다.
 7. Setup_Project.cmd는 새 PC용 공통 설치 경로다. Python 3.10 이상·인터넷이 필요하다.
    현재 PC의 기존 환경을 검증했으며, 깨끗한 다른 PC의 설치 완료까지 검증한 것은 아니다.
-8. tools/package_project.py로 가벼운 팀원 전달용 ZIP을 만든다.
+8. 당시에는 `tools/package_project.py`로 가벼운 팀원 전달용 ZIP을 만들었다. [당시 실행 코드](https://github.com/miro-han/quadpose/blob/1f8d65d4abe5f528d4320c46fdf8aa24a52e1357/tools/package_project.py)
    코드·문서·원본 과제 자료·모델 출처와 대표 검증 이미지/로그만 포함한다.
    .venv, .camera_env, 캐시, 원본 영상, 전체 outputs, 모델 가중치, 외부 소스는 제외한다.
    공식 소스/라이선스와 모델은 setup_sam2.py가 고정 커밋/해시로 준비한다.
