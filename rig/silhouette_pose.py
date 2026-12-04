@@ -7,6 +7,7 @@ import numpy as np
 
 from pose.fusion import EDGES, EDGE_AXES, Pose, visible
 from rig.box_motion import TrackingGap
+from rig.native import edge_scan
 
 
 angles = np.arange(24) * np.pi / 12
@@ -234,23 +235,7 @@ def save_edge_matches(matches, ids, points, normals, pixels, residual, keep):
         matches.append(EdgeMatches(keys, points[keep], normals, targets))
 
 
-def observed_edges(detector, pose, i, gradient, scale, *, subpixel=True, matches=None):
-    cam = detector.cameras[i]
-    gx, gy, canny = gradient
-    ids = visible(detector.geometry.box, pose, cam)[2]
-    if not ids.size:
-        return np.empty(0), np.empty((0, 6)), (np.empty((0, 2, 2)), np.empty(0, bool)), False
-    segments = detector.geometry.pixels(pose, i)[EDGES[ids]]
-    direction = segments[:,1] - segments[:,0]
-    normals = direction[:,[1,0]] * [-1,1]
-    normals /= np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1)
-    ends = detector.vertices[EDGES[ids]]
-    points = (1-EDGE_FRACTIONS)*ends[:,0,None] + EDGE_FRACTIONS*ends[:,1,None]
-    offsets = points @ pose.rotation.T
-    xyz = (offsets + pose.translation - cam.center) @ cam.rotation.T
-    uv, jac = cv2.projectPoints(xyz.reshape(-1,3), np.zeros(3), np.zeros(3), cam.intrinsic,
-                                detector.geometry.dist[i])
-    uv = (uv.reshape(*offsets.shape[:2],2)+.5)*scale-.5
+def _edge_scan_python(uv, normals, gx, gy, canny, scale, subpixel):
     scan = np.rint(uv[:,:,None] + normals[:,None,None]*NORMAL_OFFSETS[None,None,:,None]).astype(int)
     x, y = scan[...,0], scan[...,1]
     h, w = canny.shape
@@ -287,6 +272,28 @@ def observed_edges(detector, pose, i, gradient, scale, *, subpixel=True, matches
     matched &= np.abs(residual - medians[:, None]) < 4
     supported = matched.sum(axis=1) >= 6
     matched &= supported[:,None]
+    return residual, matched, supported
+
+
+def observed_edges(detector, pose, i, gradient, scale, *, subpixel=True, matches=None):
+    cam = detector.cameras[i]
+    gx, gy, canny = gradient
+    ids = visible(detector.geometry.box, pose, cam)[2]
+    if not ids.size:
+        return np.empty(0), np.empty((0, 6)), (np.empty((0, 2, 2)), np.empty(0, bool)), False
+    segments = detector.geometry.pixels(pose, i)[EDGES[ids]]
+    direction = segments[:,1] - segments[:,0]
+    normals = direction[:,[1,0]] * [-1,1]
+    normals /= np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1)
+    ends = detector.vertices[EDGES[ids]]
+    points = (1-EDGE_FRACTIONS)*ends[:,0,None] + EDGE_FRACTIONS*ends[:,1,None]
+    offsets = points @ pose.rotation.T
+    xyz = (offsets + pose.translation - cam.center) @ cam.rotation.T
+    uv, jac = cv2.projectPoints(xyz.reshape(-1,3), np.zeros(3), np.zeros(3), cam.intrinsic,
+                                detector.geometry.dist[i])
+    uv = (uv.reshape(*offsets.shape[:2],2)+.5)*scale-.5
+    scan = _edge_scan_python if edge_scan is None else edge_scan
+    residual, matched, supported = scan(uv, normals, gx, gy, canny, scale, subpixel)
     jacobian = image_jacobian(jac[:,3:6].reshape(*offsets.shape[:2],2,3)[matched], cam,
                               np.broadcast_to(normals[:,None], uv.shape)[matched], offsets[matched])
     save_edge_matches(matches, ids, points, normals, (uv+.5)/scale-.5, residual, matched)

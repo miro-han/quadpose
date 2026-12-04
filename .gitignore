@@ -33,6 +33,8 @@ build/
 *.lib
 *.exp
 *.pdb
+*.pyd
+*.so
 
 # Handoff / snapshot archives
 phase2.zip

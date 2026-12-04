@@ -1,0 +1,1713 @@
+case,backend,rep,t,src,slots,has_rot,cold_start,lat_ms
+normal,python,1,0.011917,silhouette,1 2 3,1,1,155.0077
+normal,python,1,0.0733752,silhouette,1 2 3,1,0,108.9917
+normal,python,1,0.1355741,silhouette,1 2 3,1,0,162.7859
+normal,python,1,0.2744222,silhouette,1 2 3,1,0,186.4632
+normal,python,1,0.3362921,silhouette,1 2 3,1,0,141.135
+normal,python,1,0.3665425,surface,2 3,1,0,77.5373
+normal,python,1,0.4128654,silhouette,1 2 3,1,0,121.9607
+normal,python,1,0.4758511,silhouette,1 2 3,1,0,124.9883
+normal,python,1,0.5385931,silhouette,1 2 3,1,0,115.5197
+normal,python,1,0.6001496,silhouette,1 2 3,1,0,114.4398
+normal,python,1,0.6784808,silhouette,1 2 3,1,0,108.7251
+normal,python,1,0.7407404,silhouette,1 2 3,1,0,125.385
+normal,python,1,0.8024108,surface,1 3,1,0,61.5262
+normal,python,1,0.8645204,surface,1 2,1,0,57.3179
+normal,python,1,0.9404076,silhouette,1 2 3,1,0,121.9523
+normal,python,1,1.0040716,silhouette,1 2 3,1,0,118.2422
+normal,python,1,1.0335555,surface,2 3,1,0,53.2228
+normal,python,1,1.0800768,silhouette,1 2 3,1,0,121.8032
+normal,python,1,1.1402754,silhouette,1 2 3,1,0,103.2276
+normal,python,1,1.2013425,surface,1 3,1,0,60.0106
+normal,python,1,1.2646139,surface,1 2,1,0,76.7423
+normal,python,1,1.343142,silhouette,1 2 3,1,0,149.9736
+normal,python,1,1.4048979,silhouette,1 2 3,1,0,148.0079
+normal,python,1,1.4361415,surface,2 3,1,0,79.3711
+normal,python,1,1.4819891,silhouette,1 2 3,1,0,142.6156
+normal,python,1,1.5445175,silhouette,1 2 3,1,0,135.9632
+normal,python,1,1.6071225,silhouette,1 2 3,1,0,131.6153
+normal,python,1,1.670254,surface,1 3,1,0,73.7316
+normal,python,1,1.7316263,silhouette,1 2 3,1,0,148.1789
+normal,python,1,1.7937485,silhouette,1 2 3,1,0,127.4942
+normal,python,1,1.8563308,silhouette,1 2 3,1,0,131.7217
+normal,python,1,1.9180024,silhouette,1 2 3,1,0,107.9546
+normal,python,1,1.9815174,silhouette,1 2 3,1,0,185.7806
+normal,python,1,2.0421345,silhouette,1 2 3,1,0,182.4276
+normal,python,1,2.1059067,silhouette,1 2 3,1,0,175.8936
+normal,python,1,2.1674968,silhouette,1 2 3,1,0,182.9045
+normal,python,1,2.2435362,silhouette,1 2 3,1,0,153.7225
+normal,python,1,2.3035454,silhouette,1 2 3,1,0,174.5147
+normal,python,1,2.3820707,silhouette,1 2 3,1,0,183.2284
+normal,python,1,2.4434424,silhouette,1 2 3,1,0,184.4295
+normal,python,1,2.5046307,silhouette,1 2 3,1,0,168.8118
+normal,python,1,2.5664083,surface,1 2,1,0,86.7254
+normal,python,1,2.6454007,silhouette,1 2 3,1,0,164.9157
+normal,python,1,2.7077484,silhouette,1 2 3,1,0,153.0321
+normal,python,1,2.7682463,surface,1 3,1,0,87.5739
+normal,python,1,2.7839506,surface,2 3,1,0,92.1905
+normal,python,1,2.8456296,silhouette,1 2 3,1,0,172.7949
+normal,python,1,2.9068218,silhouette,1 2 3,1,0,141.3407
+normal,python,2,0.011917,silhouette,1 2 3,1,1,145.337
+normal,python,2,0.0733752,silhouette,1 2 3,1,0,119.0255
+normal,python,2,0.1355741,silhouette,1 2 3,1,0,112.6648
+normal,python,2,0.2744222,silhouette,1 2 3,1,0,105.9146
+normal,python,2,0.3362921,silhouette,1 2 3,1,0,107.5802
+normal,python,2,0.3665425,surface,2 3,1,0,54.1359
+normal,python,2,0.4128654,silhouette,1 2 3,1,0,103.9062
+normal,python,2,0.4758511,silhouette,1 2 3,1,0,97.4401
+normal,python,2,0.5385931,silhouette,1 2 3,1,0,101.6972
+normal,python,2,0.6001496,silhouette,1 2 3,1,0,133.914
+normal,python,2,0.6784808,silhouette,1 2 3,1,0,89.1862
+normal,python,2,0.7407404,silhouette,1 2 3,1,0,182.3322
+normal,python,2,0.8024108,surface,1 3,1,0,101.3891
+normal,python,2,0.8645204,surface,1 2,1,0,85.4497
+normal,python,2,0.9404076,silhouette,1 2 3,1,0,190.9782
+normal,python,2,1.0040716,silhouette,1 2 3,1,0,202.3457
+normal,python,2,1.0335555,surface,2 3,1,0,87.7985
+normal,python,2,1.0800768,silhouette,1 2 3,1,0,169.5865
+normal,python,2,1.1402754,silhouette,1 2 3,1,0,174.0834
+normal,python,2,1.2013425,surface,1 3,1,0,87.8429
+normal,python,2,1.2646139,surface,1 2,1,0,98.3975
+normal,python,2,1.343142,silhouette,1 2 3,1,0,172.2267
+normal,python,2,1.4048979,silhouette,1 2 3,1,0,179.8288
+normal,python,2,1.4361415,surface,2 3,1,0,100.2777
+normal,python,2,1.4819891,silhouette,1 2 3,1,0,170.5692
+normal,python,2,1.5445175,silhouette,1 2 3,1,0,169.9193
+normal,python,2,1.6071225,silhouette,1 2 3,1,0,185.8635
+normal,python,2,1.670254,surface,1 3,1,0,95.9785
+normal,python,2,1.7316263,silhouette,1 2 3,1,0,172.3011
+normal,python,2,1.7937485,silhouette,1 2 3,1,0,177.015
+normal,python,2,1.8563308,silhouette,1 2 3,1,0,170.9479
+normal,python,2,1.9180024,silhouette,1 2 3,1,0,172.1539
+normal,python,2,1.9815174,silhouette,1 2 3,1,0,183.7217
+normal,python,2,2.0421345,silhouette,1 2 3,1,0,170.6167
+normal,python,2,2.1059067,silhouette,1 2 3,1,0,165.8002
+normal,python,2,2.1674968,silhouette,1 2 3,1,0,171.4752
+normal,python,2,2.2435362,silhouette,1 2 3,1,0,169.8626
+normal,python,2,2.3035454,silhouette,1 2 3,1,0,175.8809
+normal,python,2,2.3820707,silhouette,1 2 3,1,0,163.6855
+normal,python,2,2.4434424,silhouette,1 2 3,1,0,166.8502
+normal,python,2,2.5046307,silhouette,1 2 3,1,0,171.179
+normal,python,2,2.5664083,surface,1 2,1,0,76.7684
+normal,python,2,2.6454007,silhouette,1 2 3,1,0,154.3726
+normal,python,2,2.7077484,silhouette,1 2 3,1,0,152.8607
+normal,python,2,2.7682463,surface,1 3,1,0,89.1188
+normal,python,2,2.7839506,surface,2 3,1,0,81.1251
+normal,python,2,2.8456296,silhouette,1 2 3,1,0,157.0494
+normal,python,2,2.9068218,silhouette,1 2 3,1,0,146.1239
+normal,native,1,0.011917,silhouette,1 2 3,1,1,135.5016
+normal,native,1,0.0733752,silhouette,1 2 3,1,0,115.1524
+normal,native,1,0.1355741,silhouette,1 2 3,1,0,117.1625
+normal,native,1,0.2744222,silhouette,1 2 3,1,0,98.098
+normal,native,1,0.3362921,silhouette,1 2 3,1,0,124.9954
+normal,native,1,0.3665425,surface,2 3,1,0,55.8412
+normal,native,1,0.4128654,silhouette,1 2 3,1,0,108.0299
+normal,native,1,0.4758511,silhouette,1 2 3,1,0,114.4782
+normal,native,1,0.5385931,silhouette,1 2 3,1,0,98.2579
+normal,native,1,0.6001496,silhouette,1 2 3,1,0,106.2579
+normal,native,1,0.6784808,silhouette,1 2 3,1,0,93.72
+normal,native,1,0.7407404,silhouette,1 2 3,1,0,108.4622
+normal,native,1,0.8024108,surface,1 3,1,0,63.1921
+normal,native,1,0.8645204,surface,1 2,1,0,60.4217
+normal,native,1,0.9404076,silhouette,1 2 3,1,0,109.4473
+normal,native,1,1.0040716,silhouette,1 2 3,1,0,111.9322
+normal,native,1,1.0335555,surface,2 3,1,0,55.0858
+normal,native,1,1.0800768,silhouette,1 2 3,1,0,117.1623
+normal,native,1,1.1402754,silhouette,1 2 3,1,0,90.8564
+normal,native,1,1.2013425,surface,1 3,1,0,60.8256
+normal,native,1,1.2646139,surface,1 2,1,0,53.5889
+normal,native,1,1.343142,silhouette,1 2 3,1,0,91.9105
+normal,native,1,1.4048979,silhouette,1 2 3,1,0,96.9287
+normal,native,1,1.4361415,surface,2 3,1,0,54.7468
+normal,native,1,1.4819891,silhouette,1 2 3,1,0,103.1679
+normal,native,1,1.5445175,silhouette,1 2 3,1,0,106.7811
+normal,native,1,1.6071225,silhouette,1 2 3,1,0,100.3196
+normal,native,1,1.670254,surface,1 3,1,0,55.6574
+normal,native,1,1.7316263,silhouette,1 2 3,1,0,99.6863
+normal,native,1,1.7937485,silhouette,1 2 3,1,0,103.3417
+normal,native,1,1.8563308,silhouette,1 2 3,1,0,101.9155
+normal,native,1,1.9180024,silhouette,1 2 3,1,0,105.7244
+normal,native,1,1.9815174,silhouette,1 2 3,1,0,96.7774
+normal,native,1,2.0421345,silhouette,1 2 3,1,0,104.4274
+normal,native,1,2.1059067,silhouette,1 2 3,1,0,96.8315
+normal,native,1,2.1674968,silhouette,1 2 3,1,0,93.6189
+normal,native,1,2.2435362,silhouette,1 2 3,1,0,100.5404
+normal,native,1,2.3035454,silhouette,1 2 3,1,0,110.5147
+normal,native,1,2.3820707,silhouette,1 2 3,1,0,112.5685
+normal,native,1,2.4434424,silhouette,1 2 3,1,0,110.2812
+normal,native,1,2.5046307,silhouette,1 2 3,1,0,95.3676
+normal,native,1,2.5664083,surface,1 2,1,0,53.1934
+normal,native,1,2.6454007,silhouette,1 2 3,1,0,91.728
+normal,native,1,2.7077484,silhouette,1 2 3,1,0,101.1406
+normal,native,1,2.7682463,surface,1 3,1,0,58.7192
+normal,native,1,2.7839506,surface,2 3,1,0,55.2504
+normal,native,1,2.8456296,silhouette,1 2 3,1,0,101.9419
+normal,native,1,2.9068218,silhouette,1 2 3,1,0,94.8158
+normal,native,2,0.011917,silhouette,1 2 3,1,1,186.6834
+normal,native,2,0.0733752,silhouette,1 2 3,1,0,139.4539
+normal,native,2,0.1355741,silhouette,1 2 3,1,0,118.675
+normal,native,2,0.2744222,silhouette,1 2 3,1,0,125.3802
+normal,native,2,0.3362921,silhouette,1 2 3,1,0,123.8897
+normal,native,2,0.3665425,surface,2 3,1,0,64.3395
+normal,native,2,0.4128654,silhouette,1 2 3,1,0,119.1463
+normal,native,2,0.4758511,silhouette,1 2 3,1,0,110.3195
+normal,native,2,0.5385931,silhouette,1 2 3,1,0,112.0856
+normal,native,2,0.6001496,silhouette,1 2 3,1,0,116.7263
+normal,native,2,0.6784808,silhouette,1 2 3,1,0,95.1241
+normal,native,2,0.7407404,silhouette,1 2 3,1,0,108.1101
+normal,native,2,0.8024108,surface,1 3,1,0,62.0603
+normal,native,2,0.8645204,surface,1 2,1,0,58.6579
+normal,native,2,0.9404076,silhouette,1 2 3,1,0,121.4907
+normal,native,2,1.0040716,silhouette,1 2 3,1,0,111.2669
+normal,native,2,1.0335555,surface,2 3,1,0,58.2793
+normal,native,2,1.0800768,silhouette,1 2 3,1,0,113.8303
+normal,native,2,1.1402754,silhouette,1 2 3,1,0,97.1195
+normal,native,2,1.2013425,surface,1 3,1,0,59.3775
+normal,native,2,1.2646139,surface,1 2,1,0,56.8447
+normal,native,2,1.343142,silhouette,1 2 3,1,0,109.3267
+normal,native,2,1.4048979,silhouette,1 2 3,1,0,117.3672
+normal,native,2,1.4361415,surface,2 3,1,0,56.7926
+normal,native,2,1.4819891,silhouette,1 2 3,1,0,117.4628
+normal,native,2,1.5445175,silhouette,1 2 3,1,0,97.4271
+normal,native,2,1.6071225,silhouette,1 2 3,1,0,111.4242
+normal,native,2,1.670254,surface,1 3,1,0,58.755
+normal,native,2,1.7316263,silhouette,1 2 3,1,0,106.2032
+normal,native,2,1.7937485,silhouette,1 2 3,1,0,103.6978
+normal,native,2,1.8563308,silhouette,1 2 3,1,0,99.4066
+normal,native,2,1.9180024,silhouette,1 2 3,1,0,118.0658
+normal,native,2,1.9815174,silhouette,1 2 3,1,0,120.0236
+normal,native,2,2.0421345,silhouette,1 2 3,1,0,150.5076
+normal,native,2,2.1059067,silhouette,1 2 3,1,0,120.0537
+normal,native,2,2.1674968,silhouette,1 2 3,1,0,101.7497
+normal,native,2,2.2435362,silhouette,1 2 3,1,0,99.0917
+normal,native,2,2.3035454,silhouette,1 2 3,1,0,112.0411
+normal,native,2,2.3820707,silhouette,1 2 3,1,0,108.1816
+normal,native,2,2.4434424,silhouette,1 2 3,1,0,110.1477
+normal,native,2,2.5046307,silhouette,1 2 3,1,0,100.1704
+normal,native,2,2.5664083,surface,1 2,1,0,55.9228
+normal,native,2,2.6454007,silhouette,1 2 3,1,0,112.3549
+normal,native,2,2.7077484,silhouette,1 2 3,1,0,98.3916
+normal,native,2,2.7682463,surface,1 3,1,0,63.6888
+normal,native,2,2.7839506,surface,2 3,1,0,61.887
+normal,native,2,2.8456296,silhouette,1 2 3,1,0,106.222
+normal,native,2,2.9068218,silhouette,1 2 3,1,0,103.3322
+compound,python,1,0.0576688,silhouette,2 3,1,1,242.6955
+compound,python,1,0.072788,prior_edge,1 3,1,0,98.2534
+compound,python,1,0.1354727,prior_edge,1 2,1,0,145.2235
+compound,python,1,0.1822936,surface,2 3,1,0,116.4877
+compound,python,1,0.260322,silhouette,1 2 3,1,0,207.7004
+compound,python,1,0.3236976,surface,1 2,1,0,157.8081
+compound,python,1,0.3864634,silhouette,1 2 3,1,0,195.4634
+compound,python,1,0.4630211,surface,1 2 3,1,0,131.8118
+compound,python,1,0.494657,prior_edge,2 3,1,0,416.0989
+compound,python,1,0.5414245,prior_edge,1 2,1,0,1039.3821
+compound,python,1,0.6029467,surface,1 2,1,0,233.6481
+compound,python,1,0.6647686,silhouette,1 2 3,1,0,170.6182
+compound,python,1,0.8015712,silhouette,1 2 3,1,0,168.2059
+compound,python,1,0.8632053,surface,1 2 3,1,0,180.8107
+compound,python,1,0.8953401,surface,2 3,1,0,96.7108
+compound,python,1,0.9411952,silhouette,1 2 3,1,0,189.7846
+compound,python,1,1.00188,surface,1 2 3,1,0,157.4328
+compound,python,1,1.0643534,surface,1 2 3,1,0,130.9141
+compound,python,1,1.1862618,prior_edge,2 3,1,0,1915.5499
+compound,python,1,1.2936989,gap,,0,0,414.7457
+compound,python,1,1.3712716,prior_edge,2 3,1,0,1648.8755
+compound,python,1,1.4491679,prior_edge,2 3,1,0,1406.6734
+compound,python,1,1.5421458,gap,,0,0,245.3226
+compound,python,1,1.635368,gap,,0,0,700.6776
+compound,python,1,1.6658126,prior_edge,1 3,1,0,506.4369
+compound,python,1,1.7271574,surface,1 3,1,0,60.7364
+compound,python,1,1.8037737,silhouette,1 3,1,0,425.6551
+compound,python,1,1.8660842,silhouette,1 3,1,0,418.0589
+compound,python,1,1.9277935,silhouette,1 3,1,0,432.3168
+compound,python,1,2.0057529,gap,,0,0,228.5882
+compound,python,1,2.0678213,gap,,0,0,114.4887
+compound,python,1,2.0678213,surface,1 3,1,0,58.6666
+compound,python,1,2.1309754,surface,1 3,1,0,54.0287
+compound,python,1,2.1931607,silhouette,1 3,1,0,413.6011
+compound,python,1,2.2550592,surface,1 3,1,0,59.3009
+compound,python,1,2.3328724,silhouette,1 3,1,0,458.6396
+compound,python,1,2.4094475,gap,,0,0,187.8052
+compound,python,1,2.4557969,gap,,0,0,126.8853
+compound,python,1,2.4712195,surface,1 3,1,0,66.7185
+compound,python,1,2.5320297,surface,1 3,1,0,61.0476
+compound,python,1,2.5954886,surface,1 2 3,1,0,119.1059
+compound,python,1,2.6576926,surface,1 2 3,1,0,65.7333
+compound,python,1,2.7197463,surface,1 2 3,1,0,79.7389
+compound,python,1,2.781666,surface,1 2 3,1,0,78.1451
+compound,python,1,2.8452231,silhouette,1 2 3,1,0,87.3311
+compound,python,1,2.9064011,surface,1 3,1,0,51.2746
+compound,python,1,2.9695321,silhouette,1 2 3,1,0,129.3476
+compound,python,1,3.0327788,silhouette,1 2 3,1,0,89.3493
+compound,python,1,3.0946735,silhouette,1 3,1,0,700.8607
+compound,python,1,3.1714406,silhouette,1 2 3,1,0,121.4812
+compound,python,1,3.2329418,silhouette,1 2 3,1,0,166.5054
+compound,python,1,3.2643665,surface,2 3,1,0,74.3439
+compound,python,1,3.3118511,surface,1 2,1,0,69.1756
+compound,python,1,3.3739825,surface,1 3,1,0,61.2516
+compound,python,1,3.4531285,prior_edge,1 3,1,0,1238.5613
+compound,python,1,3.5465281,surface,1 3,1,0,110.2065
+compound,python,1,3.608678,surface,1 3,1,0,76.0092
+compound,python,1,3.6705308,surface,1 3,1,0,71.4612
+compound,python,1,3.7314815,surface,1 3,1,0,73.1779
+compound,python,1,3.8397361,gap,,0,0,280.4148
+compound,python,1,3.8561654,surface,1 3,1,0,75.3203
+compound,python,1,3.9323908,surface,1 3,1,0,64.0789
+compound,python,1,4.0082703,gap,,0,0,102.7893
+compound,python,1,4.0082703,surface,1 3,1,0,84.6909
+compound,python,1,4.0696967,silhouette,1 2 3,1,0,122.3199
+compound,python,1,4.1317424,surface,1 2,1,0,64.7482
+compound,python,1,4.1931817,surface,1 2 3,1,0,122.05
+compound,python,1,4.2551785,surface,1 2 3,1,0,117.6413
+compound,python,1,4.3333624,surface,1 2 3,1,0,114.4386
+compound,python,1,4.3636002,surface,2 3,1,0,67.5474
+compound,python,1,4.4104164,silhouette,1 2 3,1,0,126.6327
+compound,python,1,4.4712675,silhouette,1 2 3,1,0,111.2476
+compound,python,1,4.5470963,surface,2 3,1,0,130.3526
+compound,python,1,4.5933323,silhouette,1 2 3,1,0,120.9029
+compound,python,1,4.6716448,silhouette,1 2 3,1,0,74.5583
+compound,python,1,4.7319182,silhouette,1 2 3,1,0,83.359
+compound,python,1,4.7942606,silhouette,2 3,1,0,458.7253
+compound,python,1,4.8714593,surface,1 2 3,1,0,123.2769
+compound,python,1,4.9337328,surface,1 2 3,1,0,118.6614
+compound,python,1,4.9952177,surface,1 2 3,1,0,94.5491
+compound,python,2,0.0576688,silhouette,2 3,1,1,268.1939
+compound,python,2,0.072788,prior_edge,1 3,1,0,87.1363
+compound,python,2,0.1354727,prior_edge,1 2,1,0,164.7097
+compound,python,2,0.1822936,surface,2 3,1,0,120.5665
+compound,python,2,0.260322,silhouette,1 2 3,1,0,191.4359
+compound,python,2,0.3236976,surface,1 2,1,0,131.8832
+compound,python,2,0.3864634,silhouette,1 2 3,1,0,125.9944
+compound,python,2,0.4630211,surface,1 2 3,1,0,99.8731
+compound,python,2,0.494657,prior_edge,2 3,1,0,312.7473
+compound,python,2,0.5414245,prior_edge,1 2,1,0,769.6311
+compound,python,2,0.6029467,surface,1 2,1,0,166.3568
+compound,python,2,0.6647686,silhouette,1 2 3,1,0,122.6959
+compound,python,2,0.8015712,silhouette,1 2 3,1,0,121.4874
+compound,python,2,0.8632053,surface,1 2 3,1,0,140.1757
+compound,python,2,0.8953401,surface,2 3,1,0,72.5794
+compound,python,2,0.9411952,silhouette,1 2 3,1,0,131.0619
+compound,python,2,1.00188,surface,1 2 3,1,0,113.8452
+compound,python,2,1.0643534,surface,1 2 3,1,0,97.3862
+compound,python,2,1.1862618,prior_edge,2 3,1,0,1457.0185
+compound,python,2,1.2936989,gap,,0,0,296.3392
+compound,python,2,1.3712716,prior_edge,2 3,1,0,1301.6872
+compound,python,2,1.4491679,prior_edge,2 3,1,0,1250.142
+compound,python,2,1.5421458,gap,,0,0,266.9302
+compound,python,2,1.635368,gap,,0,0,804.0096
+compound,python,2,1.6658126,prior_edge,1 3,1,0,590.7784
+compound,python,2,1.7271574,surface,1 3,1,0,66.3857
+compound,python,2,1.8037737,silhouette,1 3,1,0,644.7771
+compound,python,2,1.8660842,silhouette,1 3,1,0,610.1736
+compound,python,2,1.9277935,silhouette,1 3,1,0,616.0261
+compound,python,2,2.0057529,gap,,0,0,379.7576
+compound,python,2,2.0678213,gap,,0,0,171.3017
+compound,python,2,2.0678213,surface,1 3,1,0,79.9957
+compound,python,2,2.1309754,surface,1 3,1,0,76.5952
+compound,python,2,2.1931607,silhouette,1 3,1,0,588.5364
+compound,python,2,2.2550592,surface,1 3,1,0,78.1358
+compound,python,2,2.3328724,silhouette,1 3,1,0,618.7124
+compound,python,2,2.4094475,gap,,0,0,287.8833
+compound,python,2,2.4557969,gap,,0,0,142.7339
+compound,python,2,2.4712195,surface,1 3,1,0,74.6473
+compound,python,2,2.5320297,surface,1 3,1,0,76.7766
+compound,python,2,2.5954886,surface,1 2 3,1,0,150.4532
+compound,python,2,2.6576926,surface,1 2 3,1,0,93.6872
+compound,python,2,2.7197463,surface,1 2 3,1,0,89.6646
+compound,python,2,2.781666,surface,1 2 3,1,0,101.1553
+compound,python,2,2.8452231,silhouette,1 2 3,1,0,122.5064
+compound,python,2,2.9064011,surface,1 3,1,0,68.2642
+compound,python,2,2.9695321,silhouette,1 2 3,1,0,132.9805
+compound,python,2,3.0327788,silhouette,1 2 3,1,0,94.9866
+compound,python,2,3.0946735,silhouette,1 3,1,0,675.7691
+compound,python,2,3.1714406,silhouette,1 2 3,1,0,138.2718
+compound,python,2,3.2329418,silhouette,1 2 3,1,0,159.0702
+compound,python,2,3.2643665,surface,2 3,1,0,88.8265
+compound,python,2,3.3118511,surface,1 2,1,0,76.793
+compound,python,2,3.3739825,surface,1 3,1,0,71.2081
+compound,python,2,3.4531285,prior_edge,1 3,1,0,1616.9742
+compound,python,2,3.5465281,surface,1 3,1,0,136.0839
+compound,python,2,3.608678,surface,1 3,1,0,88.3937
+compound,python,2,3.6705308,surface,1 3,1,0,86.592
+compound,python,2,3.7314815,surface,1 3,1,0,83.8607
+compound,python,2,3.8397361,gap,,0,0,323.4019
+compound,python,2,3.8561654,surface,1 3,1,0,83.8237
+compound,python,2,3.9323908,surface,1 3,1,0,116.9745
+compound,python,2,4.0082703,gap,,0,0,141.0496
+compound,python,2,4.0082703,surface,1 3,1,0,103.9174
+compound,python,2,4.0696967,silhouette,1 2 3,1,0,154.8847
+compound,python,2,4.1317424,surface,1 2,1,0,107.5938
+compound,python,2,4.1931817,surface,1 2 3,1,0,196.3839
+compound,python,2,4.2551785,surface,1 2 3,1,0,158.2934
+compound,python,2,4.3333624,surface,1 2 3,1,0,172.7884
+compound,python,2,4.3636002,surface,2 3,1,0,86.7561
+compound,python,2,4.4104164,silhouette,1 2 3,1,0,164.8722
+compound,python,2,4.4712675,silhouette,1 2 3,1,0,133.5826
+compound,python,2,4.5470963,surface,2 3,1,0,155.1945
+compound,python,2,4.5933323,silhouette,1 2 3,1,0,133.6664
+compound,python,2,4.6716448,silhouette,1 2 3,1,0,94.1978
+compound,python,2,4.7319182,silhouette,1 2 3,1,0,93.6423
+compound,python,2,4.7942606,silhouette,2 3,1,0,572.8914
+compound,python,2,4.8714593,surface,1 2 3,1,0,142.66
+compound,python,2,4.9337328,surface,1 2 3,1,0,98.4566
+compound,python,2,4.9952177,surface,1 2 3,1,0,92.5128
+compound,native,1,0.0576688,silhouette,2 3,1,1,301.518
+compound,native,1,0.072788,prior_edge,1 3,1,0,95.4546
+compound,native,1,0.1354727,prior_edge,1 2,1,0,142.604
+compound,native,1,0.1822936,surface,2 3,1,0,134.38
+compound,native,1,0.260322,silhouette,1 2 3,1,0,158.3061
+compound,native,1,0.3236976,surface,1 2,1,0,104.393
+compound,native,1,0.3864634,silhouette,1 2 3,1,0,110.623
+compound,native,1,0.4630211,surface,1 2 3,1,0,76.8062
+compound,native,1,0.494657,prior_edge,2 3,1,0,235.4492
+compound,native,1,0.5414245,prior_edge,1 2,1,0,522.1454
+compound,native,1,0.6029467,surface,1 2,1,0,115.3579
+compound,native,1,0.6647686,silhouette,1 2 3,1,0,95.6192
+compound,native,1,0.8015712,silhouette,1 2 3,1,0,88.6246
+compound,native,1,0.8632053,surface,1 2 3,1,0,105.6568
+compound,native,1,0.8953401,surface,2 3,1,0,59.6376
+compound,native,1,0.9411952,silhouette,1 2 3,1,0,110.8728
+compound,native,1,1.00188,surface,1 2 3,1,0,106.0984
+compound,native,1,1.0643534,surface,1 2 3,1,0,79.4836
+compound,native,1,1.1862618,prior_edge,2 3,1,0,971.2762
+compound,native,1,1.2936989,gap,,0,0,245.863
+compound,native,1,1.3712716,prior_edge,2 3,1,0,983.8391
+compound,native,1,1.4491679,prior_edge,2 3,1,0,919.096
+compound,native,1,1.5421458,gap,,0,0,209.5215
+compound,native,1,1.635368,gap,,0,0,545.4101
+compound,native,1,1.6658126,prior_edge,1 3,1,0,454.6328
+compound,native,1,1.7271574,surface,1 3,1,0,54.9536
+compound,native,1,1.8037737,silhouette,1 3,1,0,446.827
+compound,native,1,1.8660842,silhouette,1 3,1,0,421.55
+compound,native,1,1.9277935,silhouette,1 3,1,0,395.5997
+compound,native,1,2.0057529,gap,,0,0,224.7472
+compound,native,1,2.0678213,gap,,0,0,118.4841
+compound,native,1,2.0678213,surface,1 3,1,0,58.5341
+compound,native,1,2.1309754,surface,1 3,1,0,56.5824
+compound,native,1,2.1931607,silhouette,1 3,1,0,349.4826
+compound,native,1,2.2550592,surface,1 3,1,0,58.6918
+compound,native,1,2.3328724,silhouette,1 3,1,0,368.4435
+compound,native,1,2.4094475,gap,,0,0,186.8611
+compound,native,1,2.4557969,gap,,0,0,100.3988
+compound,native,1,2.4712195,surface,1 3,1,0,61.6319
+compound,native,1,2.5320297,surface,1 3,1,0,63.7702
+compound,native,1,2.5954886,surface,1 2 3,1,0,98.9438
+compound,native,1,2.6576926,surface,1 2 3,1,0,75.3883
+compound,native,1,2.7197463,surface,1 2 3,1,0,79.3166
+compound,native,1,2.781666,surface,1 2 3,1,0,66.5635
+compound,native,1,2.8452231,silhouette,1 2 3,1,0,78.3117
+compound,native,1,2.9064011,surface,1 3,1,0,45.562
+compound,native,1,2.9695321,silhouette,1 2 3,1,0,90.1675
+compound,native,1,3.0327788,silhouette,1 2 3,1,0,70.0428
+compound,native,1,3.0946735,silhouette,1 3,1,0,478.7815
+compound,native,1,3.1714406,silhouette,1 2 3,1,0,101.0719
+compound,native,1,3.2329418,silhouette,1 2 3,1,0,91.0721
+compound,native,1,3.2643665,surface,2 3,1,0,49.687
+compound,native,1,3.3118511,surface,1 2,1,0,54.1594
+compound,native,1,3.3739825,surface,1 3,1,0,49.7029
+compound,native,1,3.4531285,prior_edge,1 3,1,0,872.0417
+compound,native,1,3.5465281,surface,1 3,1,0,77.8459
+compound,native,1,3.608678,surface,1 3,1,0,50.6414
+compound,native,1,3.6705308,surface,1 3,1,0,48.7036
+compound,native,1,3.7314815,surface,1 3,1,0,50.018
+compound,native,1,3.8397361,gap,,0,0,196.4725
+compound,native,1,3.8561654,surface,1 3,1,0,71.486
+compound,native,1,3.9323908,surface,1 3,1,0,65.7904
+compound,native,1,4.0082703,gap,,0,0,88.0966
+compound,native,1,4.0082703,surface,1 3,1,0,69.0947
+compound,native,1,4.0696967,silhouette,1 2 3,1,0,81.4471
+compound,native,1,4.1317424,surface,1 2,1,0,46.2848
+compound,native,1,4.1931817,surface,1 2 3,1,0,98.2123
+compound,native,1,4.2551785,surface,1 2 3,1,0,87.1911
+compound,native,1,4.3333624,surface,1 2 3,1,0,112.4008
+compound,native,1,4.3636002,surface,2 3,1,0,62.0246
+compound,native,1,4.4104164,silhouette,1 2 3,1,0,123.3351
+compound,native,1,4.4712675,silhouette,1 2 3,1,0,99.368
+compound,native,1,4.5470963,surface,2 3,1,0,107.8588
+compound,native,1,4.5933323,silhouette,1 2 3,1,0,119.8134
+compound,native,1,4.6716448,silhouette,1 2 3,1,0,64.5651
+compound,native,1,4.7319182,silhouette,1 2 3,1,0,73.8598
+compound,native,1,4.7942606,silhouette,2 3,1,0,315.1027
+compound,native,1,4.8714593,surface,1 2 3,1,0,96.0176
+compound,native,1,4.9337328,surface,1 2 3,1,0,69.6105
+compound,native,1,4.9952177,surface,1 2 3,1,0,63.1655
+compound,native,2,0.0576688,silhouette,2 3,1,1,306.2372
+compound,native,2,0.072788,prior_edge,1 3,1,0,96.6529
+compound,native,2,0.1354727,prior_edge,1 2,1,0,137.499
+compound,native,2,0.1822936,surface,2 3,1,0,120.7239
+compound,native,2,0.260322,silhouette,1 2 3,1,0,137.8971
+compound,native,2,0.3236976,surface,1 2,1,0,98.8793
+compound,native,2,0.3864634,silhouette,1 2 3,1,0,108.5923
+compound,native,2,0.4630211,surface,1 2 3,1,0,86.5173
+compound,native,2,0.494657,prior_edge,2 3,1,0,235.8803
+compound,native,2,0.5414245,prior_edge,1 2,1,0,545.179
+compound,native,2,0.6029467,surface,1 2,1,0,145.2755
+compound,native,2,0.6647686,silhouette,1 2 3,1,0,106.004
+compound,native,2,0.8015712,silhouette,1 2 3,1,0,109.4086
+compound,native,2,0.8632053,surface,1 2 3,1,0,126.4722
+compound,native,2,0.8953401,surface,2 3,1,0,60.5534
+compound,native,2,0.9411952,silhouette,1 2 3,1,0,120.0646
+compound,native,2,1.00188,surface,1 2 3,1,0,102.1484
+compound,native,2,1.0643534,surface,1 2 3,1,0,83.0071
+compound,native,2,1.1862618,prior_edge,2 3,1,0,896.7597
+compound,native,2,1.2936989,gap,,0,0,208.8505
+compound,native,2,1.3712716,prior_edge,2 3,1,0,837.6944
+compound,native,2,1.4491679,prior_edge,2 3,1,0,873.2423
+compound,native,2,1.5421458,gap,,0,0,200.5486
+compound,native,2,1.635368,gap,,0,0,508.8682
+compound,native,2,1.6658126,prior_edge,1 3,1,0,417.4191
+compound,native,2,1.7271574,surface,1 3,1,0,53.8403
+compound,native,2,1.8037737,silhouette,1 3,1,0,386.9638
+compound,native,2,1.8660842,silhouette,1 3,1,0,390.925
+compound,native,2,1.9277935,silhouette,1 3,1,0,378.7751
+compound,native,2,2.0057529,gap,,0,0,184.0551
+compound,native,2,2.0678213,gap,,0,0,104.1002
+compound,native,2,2.0678213,surface,1 3,1,0,56.0498
+compound,native,2,2.1309754,surface,1 3,1,0,54.2762
+compound,native,2,2.1931607,silhouette,1 3,1,0,340.4783
+compound,native,2,2.2550592,surface,1 3,1,0,61.1107
+compound,native,2,2.3328724,silhouette,1 3,1,0,382.4035
+compound,native,2,2.4094475,gap,,0,0,154.0252
+compound,native,2,2.4557969,gap,,0,0,93.2587
+compound,native,2,2.4712195,surface,1 3,1,0,57.6123
+compound,native,2,2.5320297,surface,1 3,1,0,62.8332
+compound,native,2,2.5954886,surface,1 2 3,1,0,127.6204
+compound,native,2,2.6576926,surface,1 2 3,1,0,73.7082
+compound,native,2,2.7197463,surface,1 2 3,1,0,71.2473
+compound,native,2,2.781666,surface,1 2 3,1,0,90.0919
+compound,native,2,2.8452231,silhouette,1 2 3,1,0,134.9488
+compound,native,2,2.9064011,surface,1 3,1,0,61.524
+compound,native,2,2.9695321,silhouette,1 2 3,1,0,107.5605
+compound,native,2,3.0327788,silhouette,1 2 3,1,0,67.7785
+compound,native,2,3.0946735,silhouette,1 3,1,0,571.1583
+compound,native,2,3.1714406,silhouette,1 2 3,1,0,101.3569
+compound,native,2,3.2329418,silhouette,1 2 3,1,0,112.3678
+compound,native,2,3.2643665,surface,2 3,1,0,48.9923
+compound,native,2,3.3118511,surface,1 2,1,0,52.0336
+compound,native,2,3.3739825,surface,1 3,1,0,48.2615
+compound,native,2,3.4531285,prior_edge,1 3,1,0,871.721
+compound,native,2,3.5465281,surface,1 3,1,0,110.2
+compound,native,2,3.608678,surface,1 3,1,0,76.044
+compound,native,2,3.6705308,surface,1 3,1,0,55.9413
+compound,native,2,3.7314815,surface,1 3,1,0,54.1777
+compound,native,2,3.8397361,gap,,0,0,185.2334
+compound,native,2,3.8561654,surface,1 3,1,0,61.1993
+compound,native,2,3.9323908,surface,1 3,1,0,53.4853
+compound,native,2,4.0082703,gap,,0,0,84.982
+compound,native,2,4.0082703,surface,1 3,1,0,57.9586
+compound,native,2,4.0696967,silhouette,1 2 3,1,0,79.3415
+compound,native,2,4.1317424,surface,1 2,1,0,54.2255
+compound,native,2,4.1931817,surface,1 2 3,1,0,86.7703
+compound,native,2,4.2551785,surface,1 2 3,1,0,84.9765
+compound,native,2,4.3333624,surface,1 2 3,1,0,86.318
+compound,native,2,4.3636002,surface,2 3,1,0,57.2599
+compound,native,2,4.4104164,silhouette,1 2 3,1,0,78.4917
+compound,native,2,4.4712675,silhouette,1 2 3,1,0,87.2551
+compound,native,2,4.5470963,surface,2 3,1,0,100.3139
+compound,native,2,4.5933323,silhouette,1 2 3,1,0,82.8471
+compound,native,2,4.6716448,silhouette,1 2 3,1,0,67.9937
+compound,native,2,4.7319182,silhouette,1 2 3,1,0,61.0485
+compound,native,2,4.7942606,silhouette,2 3,1,0,306.2122
+compound,native,2,4.8714593,surface,1 2 3,1,0,92.8911
+compound,native,2,4.9337328,surface,1 2 3,1,0,79.7228
+compound,native,2,4.9952177,surface,1 2 3,1,0,73.7365
+occlusion,python,1,0.0714453,silhouette,1 2 3,1,1,221.544
+occlusion,python,1,0.1493148,surface,1 2 3,1,0,168.1268
+occlusion,python,1,0.2116959,surface,1 2 3,1,0,174.3979
+occlusion,python,1,0.2892442,surface,1 2 3,1,0,154.4207
+occlusion,python,1,0.3532178,surface,1 2 3,1,0,296.8327
+occlusion,python,1,0.4158116,silhouette,1 2 3,1,0,162.1084
+occlusion,python,1,0.4778634,surface,1 2 3,1,0,252.7967
+occlusion,python,1,0.5396516,silhouette,1 2 3,1,0,141.6721
+occlusion,python,1,0.6013904,surface,2 3,1,0,286.8989
+occlusion,python,1,0.6796474,silhouette,1 2 3,1,0,129.261
+occlusion,python,1,0.7422938,surface,2 3,1,0,69.6339
+occlusion,python,1,0.7585614,surface,1 3,1,0,66.0339
+occlusion,python,1,0.8213988,silhouette,1 2 3,1,0,165.41
+occlusion,python,1,0.8827223,surface,1 2,1,0,69.8813
+occlusion,python,1,0.9444505,silhouette,1 2 3,1,0,171.3007
+occlusion,python,1,1.0074301,silhouette,1 2 3,1,0,152.9995
+occlusion,python,1,1.0544246,surface,2 3,1,0,80.9586
+occlusion,python,1,1.0861662,surface,1 3,1,0,75.1963
+occlusion,python,1,1.1473596,surface,1 2,1,0,81.9325
+occlusion,python,1,1.2086132,silhouette,1 2 3,1,0,141.7159
+occlusion,python,1,1.2721833,silhouette,1 2 3,1,0,186.3114
+occlusion,python,1,1.3504123,silhouette,1 2 3,1,0,178.7988
+occlusion,python,1,1.4124156,silhouette,1 2 3,1,0,176.8345
+occlusion,python,1,1.460617,surface,2 3,1,0,76.091
+occlusion,python,1,1.4917203,surface,1 3,1,0,65.1128
+occlusion,python,1,1.5534417,surface,1 2,1,0,258.441
+occlusion,python,1,1.6166342,silhouette,1 2 3,1,0,204.8884
+occlusion,python,1,1.6806171,surface,1 2,1,0,68.9548
+occlusion,python,1,1.7431472,gap,,0,0,814.5624
+occlusion,python,1,1.7890628,silhouette,2 3,1,0,734.208
+occlusion,python,1,1.8827161,gap,,0,0,1476.3581
+occlusion,python,1,1.9617752,surface,2 3,1,0,137.1291
+occlusion,python,1,2.0555026,surface,2 3,1,0,76.0476
+occlusion,python,1,2.1509195,silhouette,1 2 3,1,0,132.5811
+occlusion,python,1,2.1981797,surface,2 3,1,0,71.0691
+occlusion,python,1,2.2299759,surface,1 3,1,0,71.1274
+occlusion,python,1,2.2926064,silhouette,1 2 3,1,0,117.4994
+occlusion,python,1,2.3538558,silhouette,1 2 3,1,0,150.52
+occlusion,python,1,2.4163771,silhouette,1 2 3,1,0,119.0037
+occlusion,python,1,2.4782432,surface,1 2,1,0,70.6206
+occlusion,python,1,2.5418647,silhouette,1 2 3,1,0,146.4187
+occlusion,python,1,2.5876911,surface,2 3,1,0,79.3297
+occlusion,python,1,2.6191198,silhouette,1 2 3,1,0,141.9001
+occlusion,python,1,2.6818631,prior_edge,1 2 3,1,0,690.799
+occlusion,python,1,2.7451934,surface,1 2 3,1,0,156.883
+occlusion,python,1,2.8397122,surface,2 3,1,0,206.5842
+occlusion,python,1,2.87102,silhouette,1 2,1,0,172.2765
+occlusion,python,1,2.9492303,surface,1 3,1,0,66.6473
+occlusion,python,1,2.9654464,surface,2 3,1,0,77.829
+occlusion,python,1,3.0285712,silhouette,1 2 3,1,0,166.4087
+occlusion,python,1,3.0921848,silhouette,1 2 3,1,0,114.3446
+occlusion,python,1,3.1711881,gap,,0,0,659.0464
+occlusion,python,1,3.2174877,silhouette,1 2,1,0,684.0805
+occlusion,python,1,3.2797757,surface,1 2,1,0,204.664
+occlusion,python,1,3.3431685,silhouette,1 2,1,0,544.6342
+occlusion,python,1,3.4222135,surface,1 2,1,0,154.0137
+occlusion,python,1,3.485037,surface,1 2,1,0,178.0458
+occlusion,python,1,3.5486619,surface,1 2,1,0,167.6091
+occlusion,python,1,3.611877,surface,1 2,1,0,152.8724
+occlusion,python,1,3.6768393,surface,1 2,1,0,157.1296
+occlusion,python,1,3.7366622,surface,1 2,1,0,143.7138
+occlusion,python,1,3.8152598,silhouette,1 2,1,0,527.6059
+occlusion,python,1,3.8935064,silhouette,1 2 3,1,0,213.2779
+occlusion,python,1,3.9567839,silhouette,1 2 3,1,0,153.9819
+occlusion,python,1,4.0193747,silhouette,1 2 3,1,0,145.6425
+occlusion,python,1,4.0981723,silhouette,1 2 3,1,0,138.2527
+occlusion,python,1,4.1613493,silhouette,1 2 3,1,0,135.3306
+occlusion,python,1,4.2248009,silhouette,1 2 3,1,0,128.1813
+occlusion,python,1,4.2878451,surface,1 3,1,0,70.4191
+occlusion,python,1,4.3500871,silhouette,1 2 3,1,0,177.5477
+occlusion,python,1,4.4140057,surface,1 2,1,0,60.6453
+occlusion,python,1,4.4776134,silhouette,1 2 3,1,0,175.35
+occlusion,python,1,4.5413656,silhouette,1 2 3,1,0,133.7321
+occlusion,python,1,4.6195225,silhouette,1 2 3,1,0,167.2422
+occlusion,python,1,4.6826488,silhouette,1 2 3,1,0,173.8456
+occlusion,python,1,4.7449996,silhouette,1 2 3,1,0,202.5248
+occlusion,python,1,4.8070691,silhouette,1 2 3,1,0,182.1673
+occlusion,python,1,4.8852235,silhouette,1 2 3,1,0,141.2091
+occlusion,python,1,4.9477027,silhouette,1 2 3,1,0,167.9978
+occlusion,python,1,5.0253611,silhouette,1 2 3,1,0,177.282
+occlusion,python,1,5.0885943,silhouette,1 2 3,1,0,208.5642
+occlusion,python,1,5.1511823,silhouette,1 2 3,1,0,168.9382
+occlusion,python,1,5.213563,silhouette,1 2 3,1,0,159.5579
+occlusion,python,1,5.2771837,silhouette,1 2 3,1,0,171.4806
+occlusion,python,1,5.3389855,surface,1 3,1,0,71.3997
+occlusion,python,1,5.3695274,surface,2 3,1,0,71.1658
+occlusion,python,1,5.4154961,silhouette,1 2 3,1,0,155.421
+occlusion,python,1,5.4930907,silhouette,1 2 3,1,0,196.9917
+occlusion,python,1,5.5559615,silhouette,1 2 3,1,0,177.88
+occlusion,python,1,5.6181955,silhouette,1 2 3,1,0,163.207
+occlusion,python,1,5.6800505,silhouette,1 2 3,1,0,183.2333
+occlusion,python,1,5.7419785,silhouette,1 2 3,1,0,162.2835
+occlusion,python,1,5.820075,silhouette,1 2 3,1,0,122.9143
+occlusion,python,1,5.8828464,silhouette,1 2 3,1,0,117.3602
+occlusion,python,1,5.9455643,silhouette,1 2 3,1,0,123.9495
+occlusion,python,1,6.0088494,surface,1 2,1,0,61.0917
+occlusion,python,1,6.0712605,surface,1 3,1,0,73.6416
+occlusion,python,1,6.1030799,surface,2 3,1,0,71.9939
+occlusion,python,1,6.1493901,silhouette,1 2 3,1,0,103.4227
+occlusion,python,1,6.2270416,silhouette,1 2 3,1,0,121.7829
+occlusion,python,1,6.2901419,silhouette,1 2 3,1,0,111.8732
+occlusion,python,1,6.3683616,silhouette,1 2 3,1,0,119.6438
+occlusion,python,1,6.4618982,silhouette,1 2 3,1,0,115.5173
+occlusion,python,1,6.5394504,silhouette,1 2 3,1,0,111.1259
+occlusion,python,1,6.6334437,surface,1 2,1,0,57.5788
+occlusion,python,1,6.7164765,surface,2 3,1,0,132.7068
+occlusion,python,1,6.78966,silhouette,1 2 3,1,0,189.4133
+occlusion,python,1,6.8516778,silhouette,1 2 3,1,0,122.0701
+occlusion,python,1,6.914404,silhouette,1 2 3,1,0,130.3636
+occlusion,python,1,6.9932437,silhouette,1 2 3,1,0,122.85
+occlusion,python,1,7.0550338,silhouette,1 2 3,1,0,130.7352
+occlusion,python,1,7.1178329,silhouette,1 2 3,1,0,118.9589
+occlusion,python,1,7.1804451,silhouette,1 2 3,1,0,111.0551
+occlusion,python,1,7.2419455,silhouette,1 2 3,1,0,113.9013
+occlusion,python,1,7.3053979,silhouette,1 2 3,1,0,150.1583
+occlusion,python,1,7.3663847,silhouette,1 2 3,1,0,162.4923
+occlusion,python,1,7.4290741,silhouette,1 2 3,1,0,118.396
+occlusion,python,1,7.4916875,silhouette,1 2 3,1,0,152.532
+occlusion,python,1,7.5543224,silhouette,1 2 3,1,0,134.2276
+occlusion,python,1,7.6164625,silhouette,1 2 3,1,0,120.9795
+occlusion,python,1,7.6785111,silhouette,1 2 3,1,0,155.0569
+occlusion,python,1,7.7581006,silhouette,1 2 3,1,0,127.0285
+occlusion,python,1,7.8198158,silhouette,1 2 3,1,0,102.6373
+occlusion,python,1,7.8824032,silhouette,1 2 3,1,0,104.4726
+occlusion,python,1,7.9452821,silhouette,1 2 3,1,0,146.7866
+occlusion,python,1,8.0077118,silhouette,1 2 3,1,0,148.3721
+occlusion,python,1,8.0862544,silhouette,1 2 3,1,0,106.4251
+occlusion,python,1,8.165489,silhouette,1 2 3,1,0,100.6363
+occlusion,python,1,8.227088,silhouette,1 2 3,1,0,146.6165
+occlusion,python,1,8.2891544,silhouette,1 2 3,1,0,109.8305
+occlusion,python,1,8.3515327,silhouette,1 2 3,1,0,135.2772
+occlusion,python,1,8.4138945,silhouette,1 2 3,1,0,108.1052
+occlusion,python,1,8.4933545,silhouette,1 2 3,1,0,136.3756
+occlusion,python,1,8.5727681,silhouette,1 2 3,1,0,148.6793
+occlusion,python,1,8.6665739,silhouette,1 2 3,1,0,139.0735
+occlusion,python,1,8.7614736,surface,2 3,1,0,71.0126
+occlusion,python,1,8.8547841,surface,1 3,1,0,60.8475
+occlusion,python,1,8.8550102,surface,2 3,1,0,60.8738
+occlusion,python,1,8.9335417,silhouette,1 2 3,1,0,128.9611
+occlusion,python,1,8.9958489,silhouette,1 2 3,1,0,136.6687
+occlusion,python,1,9.058227,silhouette,1 2 3,1,0,121.8951
+occlusion,python,1,9.1207745,silhouette,1 2 3,1,0,125.2018
+occlusion,python,1,9.1836831,silhouette,1 2 3,1,0,137.2774
+occlusion,python,1,9.2475299,silhouette,1 2 3,1,0,131.0806
+occlusion,python,1,9.3245577,silhouette,1 2 3,1,0,129.1546
+occlusion,python,1,9.3870845,silhouette,1 2 3,1,0,144.1989
+occlusion,python,1,9.4492937,silhouette,1 2 3,1,0,139.2747
+occlusion,python,1,9.5119066,silhouette,1 2 3,1,0,143.0156
+occlusion,python,1,9.589648,surface,1 2,1,0,49.8476
+occlusion,python,1,9.6509419,silhouette,1 2 3,1,0,103.6744
+occlusion,python,1,9.6979365,surface,2 3,1,0,55.2227
+occlusion,python,1,9.7285142,surface,1 3,1,0,67.4237
+occlusion,python,1,9.7909793,silhouette,1 2 3,1,0,138.0457
+occlusion,python,1,9.8529133,silhouette,1 2 3,1,0,127.3077
+occlusion,python,1,9.9164598,surface,1 2,1,0,62.4066
+occlusion,python,1,9.9786032,silhouette,1 2 3,1,0,113.7245
+occlusion,python,1,10.0411631,silhouette,1 2 3,1,0,95.4355
+occlusion,python,1,10.1187976,silhouette,1 2 3,1,0,153.106
+occlusion,python,1,10.1814502,surface,2 3,1,0,56.2662
+occlusion,python,1,10.1968207,surface,1 3,1,0,74.1055
+occlusion,python,1,10.2593955,silhouette,1 2 3,1,0,172.3454
+occlusion,python,1,10.3235327,surface,1 2,1,0,65.4847
+occlusion,python,1,10.3816402,silhouette,1 2 3,1,0,146.4573
+occlusion,python,1,10.4437089,silhouette,1 2 3,1,0,119.588
+occlusion,python,1,10.5234268,silhouette,1 2 3,1,0,167.9733
+occlusion,python,1,10.5867537,silhouette,1 2 3,1,0,82.4131
+occlusion,python,1,10.6651665,silhouette,1 2 3,1,0,107.271
+occlusion,python,1,10.7589888,silhouette,1 2 3,1,0,137.483
+occlusion,python,1,10.8215819,silhouette,1 2 3,1,0,127.3161
+occlusion,python,1,10.9149099,silhouette,1 2 3,1,0,86.2776
+occlusion,python,1,10.9920964,silhouette,1 2 3,1,0,122.775
+occlusion,python,1,11.0539359,silhouette,1 2 3,1,0,127.6235
+occlusion,python,1,11.1171139,silhouette,1 2 3,1,0,120.8611
+occlusion,python,1,11.179045,silhouette,1 2 3,1,0,168.4204
+occlusion,python,1,11.2421098,silhouette,1 2 3,1,0,106.2632
+occlusion,python,1,11.3213796,silhouette,1 2 3,1,0,114.1391
+occlusion,python,1,11.3836754,silhouette,1 2 3,1,0,92.7848
+occlusion,python,1,11.4614586,silhouette,1 2 3,1,0,138.4493
+occlusion,python,1,11.5251623,silhouette,1 2 3,1,0,133.2881
+occlusion,python,1,11.5877209,silhouette,1 2 3,1,0,139.4856
+occlusion,python,2,0.0714453,silhouette,1 2 3,1,1,211.3053
+occlusion,python,2,0.1493148,surface,1 2 3,1,0,180.1753
+occlusion,python,2,0.2116959,surface,1 2 3,1,0,177.1428
+occlusion,python,2,0.2892442,surface,1 2 3,1,0,191.8726
+occlusion,python,2,0.3532178,surface,1 2 3,1,0,306.4774
+occlusion,python,2,0.4158116,silhouette,1 2 3,1,0,178.0888
+occlusion,python,2,0.4778634,surface,1 2 3,1,0,209.9301
+occlusion,python,2,0.5396516,silhouette,1 2 3,1,0,112.7829
+occlusion,python,2,0.6013904,surface,2 3,1,0,278.8502
+occlusion,python,2,0.6796474,silhouette,1 2 3,1,0,134.9607
+occlusion,python,2,0.7422938,surface,2 3,1,0,66.7792
+occlusion,python,2,0.7585614,surface,1 3,1,0,60.2147
+occlusion,python,2,0.8213988,silhouette,1 2 3,1,0,147.5849
+occlusion,python,2,0.8827223,surface,1 2,1,0,67.187
+occlusion,python,2,0.9444505,silhouette,1 2 3,1,0,140.8947
+occlusion,python,2,1.0074301,silhouette,1 2 3,1,0,151.9619
+occlusion,python,2,1.0544246,surface,2 3,1,0,64.7711
+occlusion,python,2,1.0861662,surface,1 3,1,0,62.1145
+occlusion,python,2,1.1473596,surface,1 2,1,0,66.7172
+occlusion,python,2,1.2086132,silhouette,1 2 3,1,0,142.4042
+occlusion,python,2,1.2721833,silhouette,1 2 3,1,0,177.1285
+occlusion,python,2,1.3504123,silhouette,1 2 3,1,0,215.6781
+occlusion,python,2,1.4124156,silhouette,1 2 3,1,0,150.5651
+occlusion,python,2,1.460617,surface,2 3,1,0,60.1348
+occlusion,python,2,1.4917203,surface,1 3,1,0,56.8544
+occlusion,python,2,1.5534417,surface,1 2,1,0,198.1725
+occlusion,python,2,1.6166342,silhouette,1 2 3,1,0,154.181
+occlusion,python,2,1.6806171,surface,1 2,1,0,60.8115
+occlusion,python,2,1.7431472,gap,,0,0,691.4211
+occlusion,python,2,1.7890628,silhouette,2 3,1,0,510.0128
+occlusion,python,2,1.8827161,gap,,0,0,1097.951
+occlusion,python,2,1.9617752,surface,2 3,1,0,113.1963
+occlusion,python,2,2.0555026,surface,2 3,1,0,56.1578
+occlusion,python,2,2.1509195,silhouette,1 2 3,1,0,108.1426
+occlusion,python,2,2.1981797,surface,2 3,1,0,59.6592
+occlusion,python,2,2.2299759,surface,1 3,1,0,58.9457
+occlusion,python,2,2.2926064,silhouette,1 2 3,1,0,108.5371
+occlusion,python,2,2.3538558,silhouette,1 2 3,1,0,108.1643
+occlusion,python,2,2.4163771,silhouette,1 2 3,1,0,94.7868
+occlusion,python,2,2.4782432,surface,1 2,1,0,54.6508
+occlusion,python,2,2.5418647,silhouette,1 2 3,1,0,113.8585
+occlusion,python,2,2.5876911,surface,2 3,1,0,57.1736
+occlusion,python,2,2.6191198,silhouette,1 2 3,1,0,118.1029
+occlusion,python,2,2.6818631,prior_edge,1 2 3,1,0,563.7726
+occlusion,python,2,2.7451934,surface,1 2 3,1,0,128.7022
+occlusion,python,2,2.8397122,surface,2 3,1,0,162.5998
+occlusion,python,2,2.87102,silhouette,1 2,1,0,150.8606
+occlusion,python,2,2.9492303,surface,1 3,1,0,51.9909
+occlusion,python,2,2.9654464,surface,2 3,1,0,75.0615
+occlusion,python,2,3.0285712,silhouette,1 2 3,1,0,126.0141
+occlusion,python,2,3.0921848,silhouette,1 2 3,1,0,77.0929
+occlusion,python,2,3.1711881,gap,,0,0,378.9796
+occlusion,python,2,3.2174877,silhouette,1 2,1,0,483.3925
+occlusion,python,2,3.2797757,surface,1 2,1,0,133.0389
+occlusion,python,2,3.3431685,silhouette,1 2,1,0,386.2419
+occlusion,python,2,3.4222135,surface,1 2,1,0,124.541
+occlusion,python,2,3.485037,surface,1 2,1,0,157.6076
+occlusion,python,2,3.5486619,surface,1 2,1,0,185.4585
+occlusion,python,2,3.611877,surface,1 2,1,0,151.9492
+occlusion,python,2,3.6768393,surface,1 2,1,0,144.2201
+occlusion,python,2,3.7366622,surface,1 2,1,0,168.2052
+occlusion,python,2,3.8152598,silhouette,1 2,1,0,497.8475
+occlusion,python,2,3.8935064,silhouette,1 2 3,1,0,182.7008
+occlusion,python,2,3.9567839,silhouette,1 2 3,1,0,138.3589
+occlusion,python,2,4.0193747,silhouette,1 2 3,1,0,99.5421
+occlusion,python,2,4.0981723,silhouette,1 2 3,1,0,103.5839
+occlusion,python,2,4.1613493,silhouette,1 2 3,1,0,127.3114
+occlusion,python,2,4.2248009,silhouette,1 2 3,1,0,152.996
+occlusion,python,2,4.2878451,surface,1 3,1,0,97.0862
+occlusion,python,2,4.3500871,silhouette,1 2 3,1,0,201.2444
+occlusion,python,2,4.4140057,surface,1 2,1,0,66.2039
+occlusion,python,2,4.4776134,silhouette,1 2 3,1,0,234.4039
+occlusion,python,2,4.5413656,silhouette,1 2 3,1,0,149.2813
+occlusion,python,2,4.6195225,silhouette,1 2 3,1,0,177.8192
+occlusion,python,2,4.6826488,silhouette,1 2 3,1,0,179.9376
+occlusion,python,2,4.7449996,silhouette,1 2 3,1,0,189.9948
+occlusion,python,2,4.8070691,silhouette,1 2 3,1,0,201.0957
+occlusion,python,2,4.8852235,silhouette,1 2 3,1,0,140.5948
+occlusion,python,2,4.9477027,silhouette,1 2 3,1,0,203.5401
+occlusion,python,2,5.0253611,silhouette,1 2 3,1,0,196.1849
+occlusion,python,2,5.0885943,silhouette,1 2 3,1,0,235.9634
+occlusion,python,2,5.1511823,silhouette,1 2 3,1,0,188.0368
+occlusion,python,2,5.213563,silhouette,1 2 3,1,0,173.0285
+occlusion,python,2,5.2771837,silhouette,1 2 3,1,0,193.1105
+occlusion,python,2,5.3389855,surface,1 3,1,0,69.492
+occlusion,python,2,5.3695274,surface,2 3,1,0,75.7818
+occlusion,python,2,5.4154961,silhouette,1 2 3,1,0,216.2868
+occlusion,python,2,5.4930907,silhouette,1 2 3,1,0,193.7741
+occlusion,python,2,5.5559615,silhouette,1 2 3,1,0,164.5616
+occlusion,python,2,5.6181955,silhouette,1 2 3,1,0,180.7632
+occlusion,python,2,5.6800505,silhouette,1 2 3,1,0,170.9881
+occlusion,python,2,5.7419785,silhouette,1 2 3,1,0,166.5425
+occlusion,python,2,5.820075,silhouette,1 2 3,1,0,128.3965
+occlusion,python,2,5.8828464,silhouette,1 2 3,1,0,130.553
+occlusion,python,2,5.9455643,silhouette,1 2 3,1,0,119.9627
+occlusion,python,2,6.0088494,surface,1 2,1,0,63.3027
+occlusion,python,2,6.0712605,surface,1 3,1,0,77.6668
+occlusion,python,2,6.1030799,surface,2 3,1,0,75.5981
+occlusion,python,2,6.1493901,silhouette,1 2 3,1,0,109.6684
+occlusion,python,2,6.2270416,silhouette,1 2 3,1,0,123.5044
+occlusion,python,2,6.2901419,silhouette,1 2 3,1,0,124.9488
+occlusion,python,2,6.3683616,silhouette,1 2 3,1,0,115.3548
+occlusion,python,2,6.4618982,silhouette,1 2 3,1,0,114.4518
+occlusion,python,2,6.5394504,silhouette,1 2 3,1,0,117.7537
+occlusion,python,2,6.6334437,surface,1 2,1,0,51.9179
+occlusion,python,2,6.7164765,surface,2 3,1,0,78.0222
+occlusion,python,2,6.78966,silhouette,1 2 3,1,0,110.3514
+occlusion,python,2,6.8516778,silhouette,1 2 3,1,0,123.5774
+occlusion,python,2,6.914404,silhouette,1 2 3,1,0,160.2187
+occlusion,python,2,6.9932437,silhouette,1 2 3,1,0,165.8632
+occlusion,python,2,7.0550338,silhouette,1 2 3,1,0,139.7868
+occlusion,python,2,7.1178329,silhouette,1 2 3,1,0,135.4552
+occlusion,python,2,7.1804451,silhouette,1 2 3,1,0,119.2693
+occlusion,python,2,7.2419455,silhouette,1 2 3,1,0,122.0158
+occlusion,python,2,7.3053979,silhouette,1 2 3,1,0,182.3886
+occlusion,python,2,7.3663847,silhouette,1 2 3,1,0,158.5206
+occlusion,python,2,7.4290741,silhouette,1 2 3,1,0,143.6647
+occlusion,python,2,7.4916875,silhouette,1 2 3,1,0,183.9557
+occlusion,python,2,7.5543224,silhouette,1 2 3,1,0,166.9999
+occlusion,python,2,7.6164625,silhouette,1 2 3,1,0,140.0643
+occlusion,python,2,7.6785111,silhouette,1 2 3,1,0,229.1291
+occlusion,python,2,7.7581006,silhouette,1 2 3,1,0,175.6141
+occlusion,python,2,7.8198158,silhouette,1 2 3,1,0,140.5758
+occlusion,python,2,7.8824032,silhouette,1 2 3,1,0,135.7905
+occlusion,python,2,7.9452821,silhouette,1 2 3,1,0,160.7758
+occlusion,python,2,8.0077118,silhouette,1 2 3,1,0,190.2043
+occlusion,python,2,8.0862544,silhouette,1 2 3,1,0,119.8534
+occlusion,python,2,8.165489,silhouette,1 2 3,1,0,101.6255
+occlusion,python,2,8.227088,silhouette,1 2 3,1,0,159.9298
+occlusion,python,2,8.2891544,silhouette,1 2 3,1,0,111.8788
+occlusion,python,2,8.3515327,silhouette,1 2 3,1,0,161.1391
+occlusion,python,2,8.4138945,silhouette,1 2 3,1,0,141.1647
+occlusion,python,2,8.4933545,silhouette,1 2 3,1,0,155.4549
+occlusion,python,2,8.5727681,silhouette,1 2 3,1,0,171.464
+occlusion,python,2,8.6665739,silhouette,1 2 3,1,0,171.09
+occlusion,python,2,8.7614736,surface,2 3,1,0,73.7784
+occlusion,python,2,8.8547841,surface,1 3,1,0,64.0449
+occlusion,python,2,8.8550102,surface,2 3,1,0,67.6529
+occlusion,python,2,8.9335417,silhouette,1 2 3,1,0,145.2014
+occlusion,python,2,8.9958489,silhouette,1 2 3,1,0,135.0799
+occlusion,python,2,9.058227,silhouette,1 2 3,1,0,137.6199
+occlusion,python,2,9.1207745,silhouette,1 2 3,1,0,145.6276
+occlusion,python,2,9.1836831,silhouette,1 2 3,1,0,182.2021
+occlusion,python,2,9.2475299,silhouette,1 2 3,1,0,148.5423
+occlusion,python,2,9.3245577,silhouette,1 2 3,1,0,154.785
+occlusion,python,2,9.3870845,silhouette,1 2 3,1,0,170.5798
+occlusion,python,2,9.4492937,silhouette,1 2 3,1,0,160.1607
+occlusion,python,2,9.5119066,silhouette,1 2 3,1,0,149.4108
+occlusion,python,2,9.589648,surface,1 2,1,0,62.1155
+occlusion,python,2,9.6509419,silhouette,1 2 3,1,0,124.3852
+occlusion,python,2,9.6979365,surface,2 3,1,0,63.8051
+occlusion,python,2,9.7285142,surface,1 3,1,0,76.3749
+occlusion,python,2,9.7909793,silhouette,1 2 3,1,0,199.4312
+occlusion,python,2,9.8529133,silhouette,1 2 3,1,0,139.4452
+occlusion,python,2,9.9164598,surface,1 2,1,0,65.2571
+occlusion,python,2,9.9786032,silhouette,1 2 3,1,0,123.5946
+occlusion,python,2,10.0411631,silhouette,1 2 3,1,0,104.697
+occlusion,python,2,10.1187976,silhouette,1 2 3,1,0,166.3469
+occlusion,python,2,10.1814502,surface,2 3,1,0,63.8435
+occlusion,python,2,10.1968207,surface,1 3,1,0,71.9921
+occlusion,python,2,10.2593955,silhouette,1 2 3,1,0,238.9758
+occlusion,python,2,10.3235327,surface,1 2,1,0,71.4657
+occlusion,python,2,10.3816402,silhouette,1 2 3,1,0,102.5895
+occlusion,python,2,10.4437089,silhouette,1 2 3,1,0,116.0924
+occlusion,python,2,10.5234268,silhouette,1 2 3,1,0,144.7555
+occlusion,python,2,10.5867537,silhouette,1 2 3,1,0,119.3471
+occlusion,python,2,10.6651665,silhouette,1 2 3,1,0,150.2693
+occlusion,python,2,10.7589888,silhouette,1 2 3,1,0,139.5409
+occlusion,python,2,10.8215819,silhouette,1 2 3,1,0,149.2131
+occlusion,python,2,10.9149099,silhouette,1 2 3,1,0,93.2113
+occlusion,python,2,10.9920964,silhouette,1 2 3,1,0,137.8512
+occlusion,python,2,11.0539359,silhouette,1 2 3,1,0,118.3344
+occlusion,python,2,11.1171139,silhouette,1 2 3,1,0,111.7616
+occlusion,python,2,11.179045,silhouette,1 2 3,1,0,128.5188
+occlusion,python,2,11.2421098,silhouette,1 2 3,1,0,116.5507
+occlusion,python,2,11.3213796,silhouette,1 2 3,1,0,109.5285
+occlusion,python,2,11.3836754,silhouette,1 2 3,1,0,126.3813
+occlusion,python,2,11.4614586,silhouette,1 2 3,1,0,132.613
+occlusion,python,2,11.5251623,silhouette,1 2 3,1,0,134.9672
+occlusion,python,2,11.5877209,silhouette,1 2 3,1,0,142.5398
+occlusion,native,1,0.0714453,silhouette,1 2 3,1,1,260.8789
+occlusion,native,1,0.1493148,surface,1 2 3,1,0,150.3708
+occlusion,native,1,0.2116959,surface,1 2 3,1,0,169.6153
+occlusion,native,1,0.2892442,surface,1 2 3,1,0,133.6091
+occlusion,native,1,0.3532178,surface,1 2 3,1,0,173.9133
+occlusion,native,1,0.4158116,silhouette,1 2 3,1,0,148.8596
+occlusion,native,1,0.4778634,surface,1 2 3,1,0,179.883
+occlusion,native,1,0.5396516,silhouette,1 2 3,1,0,102.5116
+occlusion,native,1,0.6013904,surface,2 3,1,0,204.8463
+occlusion,native,1,0.6796474,silhouette,1 2 3,1,0,97.4906
+occlusion,native,1,0.7422938,surface,2 3,1,0,49.5986
+occlusion,native,1,0.7585614,surface,1 3,1,0,47.2334
+occlusion,native,1,0.8213988,silhouette,1 2 3,1,0,135.8353
+occlusion,native,1,0.8827223,surface,1 2,1,0,46.593
+occlusion,native,1,0.9444505,silhouette,1 2 3,1,0,117.1568
+occlusion,native,1,1.0074301,silhouette,1 2 3,1,0,100.431
+occlusion,native,1,1.0544246,surface,2 3,1,0,48.3939
+occlusion,native,1,1.0861662,surface,1 3,1,0,54.5033
+occlusion,native,1,1.1473596,surface,1 2,1,0,59.0312
+occlusion,native,1,1.2086132,silhouette,1 2 3,1,0,92.9465
+occlusion,native,1,1.2721833,silhouette,1 2 3,1,0,92.5979
+occlusion,native,1,1.3504123,silhouette,1 2 3,1,0,102.5708
+occlusion,native,1,1.4124156,silhouette,1 2 3,1,0,111.9659
+occlusion,native,1,1.460617,surface,2 3,1,0,51.619
+occlusion,native,1,1.4917203,surface,1 3,1,0,50.3325
+occlusion,native,1,1.5534417,surface,1 2,1,0,148.7161
+occlusion,native,1,1.6166342,silhouette,1 2 3,1,0,146.2373
+occlusion,native,1,1.6806171,surface,1 2,1,0,54.0413
+occlusion,native,1,1.7431472,gap,,0,0,536.0449
+occlusion,native,1,1.7890628,silhouette,2 3,1,0,422.0775
+occlusion,native,1,1.8827161,gap,,0,0,990.2765
+occlusion,native,1,1.9617752,surface,2 3,1,0,107.031
+occlusion,native,1,2.0555026,surface,2 3,1,0,54.8023
+occlusion,native,1,2.1509195,silhouette,1 2 3,1,0,98.771
+occlusion,native,1,2.1981797,surface,2 3,1,0,51.0685
+occlusion,native,1,2.2299759,surface,1 3,1,0,54.4604
+occlusion,native,1,2.2926064,silhouette,1 2 3,1,0,88.2597
+occlusion,native,1,2.3538558,silhouette,1 2 3,1,0,89.2307
+occlusion,native,1,2.4163771,silhouette,1 2 3,1,0,103.4032
+occlusion,native,1,2.4782432,surface,1 2,1,0,54.9462
+occlusion,native,1,2.5418647,silhouette,1 2 3,1,0,125.0496
+occlusion,native,1,2.5876911,surface,2 3,1,0,59.0023
+occlusion,native,1,2.6191198,silhouette,1 2 3,1,0,103.1363
+occlusion,native,1,2.6818631,prior_edge,1 2 3,1,0,414.1062
+occlusion,native,1,2.7451934,surface,1 2 3,1,0,116.0583
+occlusion,native,1,2.8397122,surface,2 3,1,0,160.3981
+occlusion,native,1,2.87102,silhouette,1 2,1,0,113.746
+occlusion,native,1,2.9492303,surface,1 3,1,0,51.3512
+occlusion,native,1,2.9654464,surface,2 3,1,0,46.2217
+occlusion,native,1,3.0285712,silhouette,1 2 3,1,0,117.7652
+occlusion,native,1,3.0921848,silhouette,1 2 3,1,0,69.1287
+occlusion,native,1,3.1711881,gap,,0,0,371.9872
+occlusion,native,1,3.2174877,silhouette,1 2,1,0,367.7173
+occlusion,native,1,3.2797757,surface,1 2,1,0,94.7049
+occlusion,native,1,3.3431685,silhouette,1 2,1,0,270.7386
+occlusion,native,1,3.4222135,surface,1 2,1,0,88.4615
+occlusion,native,1,3.485037,surface,1 2,1,0,91.76
+occlusion,native,1,3.5486619,surface,1 2,1,0,119.2872
+occlusion,native,1,3.611877,surface,1 2,1,0,90.121
+occlusion,native,1,3.6768393,surface,1 2,1,0,109.9291
+occlusion,native,1,3.7366622,surface,1 2,1,0,90.5926
+occlusion,native,1,3.8152598,silhouette,1 2,1,0,271.1584
+occlusion,native,1,3.8935064,silhouette,1 2 3,1,0,147.6908
+occlusion,native,1,3.9567839,silhouette,1 2 3,1,0,103.0023
+occlusion,native,1,4.0193747,silhouette,1 2 3,1,0,109.1669
+occlusion,native,1,4.0981723,silhouette,1 2 3,1,0,95.3861
+occlusion,native,1,4.1613493,silhouette,1 2 3,1,0,88.7257
+occlusion,native,1,4.2248009,silhouette,1 2 3,1,0,83.7299
+occlusion,native,1,4.2878451,surface,1 3,1,0,46.7461
+occlusion,native,1,4.3500871,silhouette,1 2 3,1,0,115.3035
+occlusion,native,1,4.4140057,surface,1 2,1,0,46.3053
+occlusion,native,1,4.4776134,silhouette,1 2 3,1,0,100.5564
+occlusion,native,1,4.5413656,silhouette,1 2 3,1,0,76.8045
+occlusion,native,1,4.6195225,silhouette,1 2 3,1,0,105.4915
+occlusion,native,1,4.6826488,silhouette,1 2 3,1,0,112.1999
+occlusion,native,1,4.7449996,silhouette,1 2 3,1,0,108.1566
+occlusion,native,1,4.8070691,silhouette,1 2 3,1,0,147.9848
+occlusion,native,1,4.8852235,silhouette,1 2 3,1,0,95.5043
+occlusion,native,1,4.9477027,silhouette,1 2 3,1,0,113.3156
+occlusion,native,1,5.0253611,silhouette,1 2 3,1,0,108.7756
+occlusion,native,1,5.0885943,silhouette,1 2 3,1,0,122.8244
+occlusion,native,1,5.1511823,silhouette,1 2 3,1,0,108.2073
+occlusion,native,1,5.213563,silhouette,1 2 3,1,0,106.0441
+occlusion,native,1,5.2771837,silhouette,1 2 3,1,0,108.5715
+occlusion,native,1,5.3389855,surface,1 3,1,0,49.4443
+occlusion,native,1,5.3695274,surface,2 3,1,0,53.8895
+occlusion,native,1,5.4154961,silhouette,1 2 3,1,0,124.2725
+occlusion,native,1,5.4930907,silhouette,1 2 3,1,0,106.0341
+occlusion,native,1,5.5559615,silhouette,1 2 3,1,0,136.2183
+occlusion,native,1,5.6181955,silhouette,1 2 3,1,0,128.3672
+occlusion,native,1,5.6800505,silhouette,1 2 3,1,0,136.6583
+occlusion,native,1,5.7419785,silhouette,1 2 3,1,0,119.8188
+occlusion,native,1,5.820075,silhouette,1 2 3,1,0,83.352
+occlusion,native,1,5.8828464,silhouette,1 2 3,1,0,83.0878
+occlusion,native,1,5.9455643,silhouette,1 2 3,1,0,80.4724
+occlusion,native,1,6.0088494,surface,1 2,1,0,44.1789
+occlusion,native,1,6.0712605,surface,1 3,1,0,53.2431
+occlusion,native,1,6.1030799,surface,2 3,1,0,77.2363
+occlusion,native,1,6.1493901,silhouette,1 2 3,1,0,96.5148
+occlusion,native,1,6.2270416,silhouette,1 2 3,1,0,100.639
+occlusion,native,1,6.2901419,silhouette,1 2 3,1,0,93.0658
+occlusion,native,1,6.3683616,silhouette,1 2 3,1,0,103.7025
+occlusion,native,1,6.4618982,silhouette,1 2 3,1,0,80.2334
+occlusion,native,1,6.5394504,silhouette,1 2 3,1,0,71.682
+occlusion,native,1,6.6334437,surface,1 2,1,0,42.7909
+occlusion,native,1,6.7164765,surface,2 3,1,0,55.0185
+occlusion,native,1,6.78966,silhouette,1 2 3,1,0,83.0657
+occlusion,native,1,6.8516778,silhouette,1 2 3,1,0,77.3319
+occlusion,native,1,6.914404,silhouette,1 2 3,1,0,94.4896
+occlusion,native,1,6.9932437,silhouette,1 2 3,1,0,86.3474
+occlusion,native,1,7.0550338,silhouette,1 2 3,1,0,83.2354
+occlusion,native,1,7.1178329,silhouette,1 2 3,1,0,82.9303
+occlusion,native,1,7.1804451,silhouette,1 2 3,1,0,75.0476
+occlusion,native,1,7.2419455,silhouette,1 2 3,1,0,86.8197
+occlusion,native,1,7.3053979,silhouette,1 2 3,1,0,94.2614
+occlusion,native,1,7.3663847,silhouette,1 2 3,1,0,109.7548
+occlusion,native,1,7.4290741,silhouette,1 2 3,1,0,80.1379
+occlusion,native,1,7.4916875,silhouette,1 2 3,1,0,128.7007
+occlusion,native,1,7.5543224,silhouette,1 2 3,1,0,106.6762
+occlusion,native,1,7.6164625,silhouette,1 2 3,1,0,75.1405
+occlusion,native,1,7.6785111,silhouette,1 2 3,1,0,98.1746
+occlusion,native,1,7.7581006,silhouette,1 2 3,1,0,96.9841
+occlusion,native,1,7.8198158,silhouette,1 2 3,1,0,82.2707
+occlusion,native,1,7.8824032,silhouette,1 2 3,1,0,97.0176
+occlusion,native,1,7.9452821,silhouette,1 2 3,1,0,105.9005
+occlusion,native,1,8.0077118,silhouette,1 2 3,1,0,112.4126
+occlusion,native,1,8.0862544,silhouette,1 2 3,1,0,85.1655
+occlusion,native,1,8.165489,silhouette,1 2 3,1,0,88.4415
+occlusion,native,1,8.227088,silhouette,1 2 3,1,0,114.6638
+occlusion,native,1,8.2891544,silhouette,1 2 3,1,0,72.2506
+occlusion,native,1,8.3515327,silhouette,1 2 3,1,0,127.2562
+occlusion,native,1,8.4138945,silhouette,1 2 3,1,0,86.2627
+occlusion,native,1,8.4933545,silhouette,1 2 3,1,0,182.131
+occlusion,native,1,8.5727681,silhouette,1 2 3,1,0,106.5483
+occlusion,native,1,8.6665739,silhouette,1 2 3,1,0,113.4853
+occlusion,native,1,8.7614736,surface,2 3,1,0,48.9365
+occlusion,native,1,8.8547841,surface,1 3,1,0,54.4786
+occlusion,native,1,8.8550102,surface,2 3,1,0,63.1826
+occlusion,native,1,8.9335417,silhouette,1 2 3,1,0,91.098
+occlusion,native,1,8.9958489,silhouette,1 2 3,1,0,94.4038
+occlusion,native,1,9.058227,silhouette,1 2 3,1,0,78.9389
+occlusion,native,1,9.1207745,silhouette,1 2 3,1,0,128.0662
+occlusion,native,1,9.1836831,silhouette,1 2 3,1,0,117.0758
+occlusion,native,1,9.2475299,silhouette,1 2 3,1,0,122.0733
+occlusion,native,1,9.3245577,silhouette,1 2 3,1,0,131.6631
+occlusion,native,1,9.3870845,silhouette,1 2 3,1,0,122.6104
+occlusion,native,1,9.4492937,silhouette,1 2 3,1,0,136.6021
+occlusion,native,1,9.5119066,silhouette,1 2 3,1,0,134.7037
+occlusion,native,1,9.589648,surface,1 2,1,0,51.2135
+occlusion,native,1,9.6509419,silhouette,1 2 3,1,0,94.8592
+occlusion,native,1,9.6979365,surface,2 3,1,0,50.0595
+occlusion,native,1,9.7285142,surface,1 3,1,0,51.0695
+occlusion,native,1,9.7909793,silhouette,1 2 3,1,0,132.9813
+occlusion,native,1,9.8529133,silhouette,1 2 3,1,0,91.5995
+occlusion,native,1,9.9164598,surface,1 2,1,0,87.1829
+occlusion,native,1,9.9786032,silhouette,1 2 3,1,0,91.1777
+occlusion,native,1,10.0411631,silhouette,1 2 3,1,0,77.1728
+occlusion,native,1,10.1187976,silhouette,1 2 3,1,0,126.3736
+occlusion,native,1,10.1814502,surface,2 3,1,0,62.1961
+occlusion,native,1,10.1968207,surface,1 3,1,0,62.7689
+occlusion,native,1,10.2593955,silhouette,1 2 3,1,0,151.9157
+occlusion,native,1,10.3235327,surface,1 2,1,0,51.9784
+occlusion,native,1,10.3816402,silhouette,1 2 3,1,0,91.7564
+occlusion,native,1,10.4437089,silhouette,1 2 3,1,0,93.2339
+occlusion,native,1,10.5234268,silhouette,1 2 3,1,0,121.139
+occlusion,native,1,10.5867537,silhouette,1 2 3,1,0,83.3983
+occlusion,native,1,10.6651665,silhouette,1 2 3,1,0,103.4502
+occlusion,native,1,10.7589888,silhouette,1 2 3,1,0,93.5615
+occlusion,native,1,10.8215819,silhouette,1 2 3,1,0,103.2222
+occlusion,native,1,10.9149099,silhouette,1 2 3,1,0,66.4978
+occlusion,native,1,10.9920964,silhouette,1 2 3,1,0,100.9587
+occlusion,native,1,11.0539359,silhouette,1 2 3,1,0,80.7886
+occlusion,native,1,11.1171139,silhouette,1 2 3,1,0,95.2958
+occlusion,native,1,11.179045,silhouette,1 2 3,1,0,84.7926
+occlusion,native,1,11.2421098,silhouette,1 2 3,1,0,85.8815
+occlusion,native,1,11.3213796,silhouette,1 2 3,1,0,90.6437
+occlusion,native,1,11.3836754,silhouette,1 2 3,1,0,79.4663
+occlusion,native,1,11.4614586,silhouette,1 2 3,1,0,97.0373
+occlusion,native,1,11.5251623,silhouette,1 2 3,1,0,87.6727
+occlusion,native,1,11.5877209,silhouette,1 2 3,1,0,97.4658
+occlusion,native,2,0.0714453,silhouette,1 2 3,1,1,259.3685
+occlusion,native,2,0.1493148,surface,1 2 3,1,0,163.1682
+occlusion,native,2,0.2116959,surface,1 2 3,1,0,212.7215
+occlusion,native,2,0.2892442,surface,1 2 3,1,0,171.3722
+occlusion,native,2,0.3532178,surface,1 2 3,1,0,235.9192
+occlusion,native,2,0.4158116,silhouette,1 2 3,1,0,153.421
+occlusion,native,2,0.4778634,surface,1 2 3,1,0,186.03
+occlusion,native,2,0.5396516,silhouette,1 2 3,1,0,139.8142
+occlusion,native,2,0.6013904,surface,2 3,1,0,216.0857
+occlusion,native,2,0.6796474,silhouette,1 2 3,1,0,121.6666
+occlusion,native,2,0.7422938,surface,2 3,1,0,55.7468
+occlusion,native,2,0.7585614,surface,1 3,1,0,60.1521
+occlusion,native,2,0.8213988,silhouette,1 2 3,1,0,114.3001
+occlusion,native,2,0.8827223,surface,1 2,1,0,55.0737
+occlusion,native,2,0.9444505,silhouette,1 2 3,1,0,129.2519
+occlusion,native,2,1.0074301,silhouette,1 2 3,1,0,128.9883
+occlusion,native,2,1.0544246,surface,2 3,1,0,81.7573
+occlusion,native,2,1.0861662,surface,1 3,1,0,82.3238
+occlusion,native,2,1.1473596,surface,1 2,1,0,86.5828
+occlusion,native,2,1.2086132,silhouette,1 2 3,1,0,153.7243
+occlusion,native,2,1.2721833,silhouette,1 2 3,1,0,174.5594
+occlusion,native,2,1.3504123,silhouette,1 2 3,1,0,179.0417
+occlusion,native,2,1.4124156,silhouette,1 2 3,1,0,187.1134
+occlusion,native,2,1.460617,surface,2 3,1,0,88.0575
+occlusion,native,2,1.4917203,surface,1 3,1,0,81.0798
+occlusion,native,2,1.5534417,surface,1 2,1,0,259.4675
+occlusion,native,2,1.6166342,silhouette,1 2 3,1,0,214.5892
+occlusion,native,2,1.6806171,surface,1 2,1,0,89.2176
+occlusion,native,2,1.7431472,gap,,0,0,850.3385
+occlusion,native,2,1.7890628,silhouette,2 3,1,0,712.3932
+occlusion,native,2,1.8827161,gap,,0,0,1478.5052
+occlusion,native,2,1.9617752,surface,2 3,1,0,179.9693
+occlusion,native,2,2.0555026,surface,2 3,1,0,82.7338
+occlusion,native,2,2.1509195,silhouette,1 2 3,1,0,161.8071
+occlusion,native,2,2.1981797,surface,2 3,1,0,102.0357
+occlusion,native,2,2.2299759,surface,1 3,1,0,79.0723
+occlusion,native,2,2.2926064,silhouette,1 2 3,1,0,134.4879
+occlusion,native,2,2.3538558,silhouette,1 2 3,1,0,152.8968
+occlusion,native,2,2.4163771,silhouette,1 2 3,1,0,136.3219
+occlusion,native,2,2.4782432,surface,1 2,1,0,73.2367
+occlusion,native,2,2.5418647,silhouette,1 2 3,1,0,172.7359
+occlusion,native,2,2.5876911,surface,2 3,1,0,90.871
+occlusion,native,2,2.6191198,silhouette,1 2 3,1,0,164.4797
+occlusion,native,2,2.6818631,prior_edge,1 2 3,1,0,674.5426
+occlusion,native,2,2.7451934,surface,1 2 3,1,0,177.3361
+occlusion,native,2,2.8397122,surface,2 3,1,0,225.4136
+occlusion,native,2,2.87102,silhouette,1 2,1,0,179.3685
+occlusion,native,2,2.9492303,surface,1 3,1,0,73.7247
+occlusion,native,2,2.9654464,surface,2 3,1,0,84.6062
+occlusion,native,2,3.0285712,silhouette,1 2 3,1,0,178.2988
+occlusion,native,2,3.0921848,silhouette,1 2 3,1,0,119.7871
+occlusion,native,2,3.1711881,gap,,0,0,532.5267
+occlusion,native,2,3.2174877,silhouette,1 2,1,0,622.9378
+occlusion,native,2,3.2797757,surface,1 2,1,0,163.8367
+occlusion,native,2,3.3431685,silhouette,1 2,1,0,491.802
+occlusion,native,2,3.4222135,surface,1 2,1,0,153.945
+occlusion,native,2,3.485037,surface,1 2,1,0,168.8815
+occlusion,native,2,3.5486619,surface,1 2,1,0,159.58
+occlusion,native,2,3.611877,surface,1 2,1,0,146.3446
+occlusion,native,2,3.6768393,surface,1 2,1,0,152.5523
+occlusion,native,2,3.7366622,surface,1 2,1,0,134.3556
+occlusion,native,2,3.8152598,silhouette,1 2,1,0,480.679
+occlusion,native,2,3.8935064,silhouette,1 2 3,1,0,235.7247
+occlusion,native,2,3.9567839,silhouette,1 2 3,1,0,160.6417
+occlusion,native,2,4.0193747,silhouette,1 2 3,1,0,158.9826
+occlusion,native,2,4.0981723,silhouette,1 2 3,1,0,163.8328
+occlusion,native,2,4.1613493,silhouette,1 2 3,1,0,149.1349
+occlusion,native,2,4.2248009,silhouette,1 2 3,1,0,155.5772
+occlusion,native,2,4.2878451,surface,1 3,1,0,74.0504
+occlusion,native,2,4.3500871,silhouette,1 2 3,1,0,191.8314
+occlusion,native,2,4.4140057,surface,1 2,1,0,73.7067
+occlusion,native,2,4.4776134,silhouette,1 2 3,1,0,197.8667
+occlusion,native,2,4.5413656,silhouette,1 2 3,1,0,137.5515
+occlusion,native,2,4.6195225,silhouette,1 2 3,1,0,177.6142
+occlusion,native,2,4.6826488,silhouette,1 2 3,1,0,186.847
+occlusion,native,2,4.7449996,silhouette,1 2 3,1,0,185.6609
+occlusion,native,2,4.8070691,silhouette,1 2 3,1,0,184.543
+occlusion,native,2,4.8852235,silhouette,1 2 3,1,0,150.6294
+occlusion,native,2,4.9477027,silhouette,1 2 3,1,0,200.1242
+occlusion,native,2,5.0253611,silhouette,1 2 3,1,0,188.0538
+occlusion,native,2,5.0885943,silhouette,1 2 3,1,0,216.8475
+occlusion,native,2,5.1511823,silhouette,1 2 3,1,0,203.2596
+occlusion,native,2,5.213563,silhouette,1 2 3,1,0,192.0211
+occlusion,native,2,5.2771837,silhouette,1 2 3,1,0,194.8472
+occlusion,native,2,5.3389855,surface,1 3,1,0,83.6261
+occlusion,native,2,5.3695274,surface,2 3,1,0,91.7231
+occlusion,native,2,5.4154961,silhouette,1 2 3,1,0,196.5231
+occlusion,native,2,5.4930907,silhouette,1 2 3,1,0,191.3557
+occlusion,native,2,5.5559615,silhouette,1 2 3,1,0,190.8294
+occlusion,native,2,5.6181955,silhouette,1 2 3,1,0,215.0332
+occlusion,native,2,5.6800505,silhouette,1 2 3,1,0,219.4536
+occlusion,native,2,5.7419785,silhouette,1 2 3,1,0,176.1243
+occlusion,native,2,5.820075,silhouette,1 2 3,1,0,194.7963
+occlusion,native,2,5.8828464,silhouette,1 2 3,1,0,163.6348
+occlusion,native,2,5.9455643,silhouette,1 2 3,1,0,151.1436
+occlusion,native,2,6.0088494,surface,1 2,1,0,86.7367
+occlusion,native,2,6.0712605,surface,1 3,1,0,83.3571
+occlusion,native,2,6.1030799,surface,2 3,1,0,120.2024
+occlusion,native,2,6.1493901,silhouette,1 2 3,1,0,145.6589
+occlusion,native,2,6.2270416,silhouette,1 2 3,1,0,147.4629
+occlusion,native,2,6.2901419,silhouette,1 2 3,1,0,150.8196
+occlusion,native,2,6.3683616,silhouette,1 2 3,1,0,153.4674
+occlusion,native,2,6.4618982,silhouette,1 2 3,1,0,141.7982
+occlusion,native,2,6.5394504,silhouette,1 2 3,1,0,145.8309
+occlusion,native,2,6.6334437,surface,1 2,1,0,65.3296
+occlusion,native,2,6.7164765,surface,2 3,1,0,85.1827
+occlusion,native,2,6.78966,silhouette,1 2 3,1,0,150.2351
+occlusion,native,2,6.8516778,silhouette,1 2 3,1,0,158.5715
+occlusion,native,2,6.914404,silhouette,1 2 3,1,0,159.943
+occlusion,native,2,6.9932437,silhouette,1 2 3,1,0,157.617
+occlusion,native,2,7.0550338,silhouette,1 2 3,1,0,164.5942
+occlusion,native,2,7.1178329,silhouette,1 2 3,1,0,152.4785
+occlusion,native,2,7.1804451,silhouette,1 2 3,1,0,136.9174
+occlusion,native,2,7.2419455,silhouette,1 2 3,1,0,136.3739
+occlusion,native,2,7.3053979,silhouette,1 2 3,1,0,178.0752
+occlusion,native,2,7.3663847,silhouette,1 2 3,1,0,190.5298
+occlusion,native,2,7.4290741,silhouette,1 2 3,1,0,150.4918
+occlusion,native,2,7.4916875,silhouette,1 2 3,1,0,195.2747
+occlusion,native,2,7.5543224,silhouette,1 2 3,1,0,185.4814
+occlusion,native,2,7.6164625,silhouette,1 2 3,1,0,149.2308
+occlusion,native,2,7.6785111,silhouette,1 2 3,1,0,176.2118
+occlusion,native,2,7.7581006,silhouette,1 2 3,1,0,167.5485
+occlusion,native,2,7.8198158,silhouette,1 2 3,1,0,130.972
+occlusion,native,2,7.8824032,silhouette,1 2 3,1,0,144.0345
+occlusion,native,2,7.9452821,silhouette,1 2 3,1,0,164.1845
+occlusion,native,2,8.0077118,silhouette,1 2 3,1,0,164.798
+occlusion,native,2,8.0862544,silhouette,1 2 3,1,0,147.2428
+occlusion,native,2,8.165489,silhouette,1 2 3,1,0,131.1717
+occlusion,native,2,8.227088,silhouette,1 2 3,1,0,182.4504
+occlusion,native,2,8.2891544,silhouette,1 2 3,1,0,135.0663
+occlusion,native,2,8.3515327,silhouette,1 2 3,1,0,182.5366
+occlusion,native,2,8.4138945,silhouette,1 2 3,1,0,138.1241
+occlusion,native,2,8.4933545,silhouette,1 2 3,1,0,176.056
+occlusion,native,2,8.5727681,silhouette,1 2 3,1,0,183.8415
+occlusion,native,2,8.6665739,silhouette,1 2 3,1,0,173.632
+occlusion,native,2,8.7614736,surface,2 3,1,0,85.4863
+occlusion,native,2,8.8547841,surface,1 3,1,0,77.0513
+occlusion,native,2,8.8550102,surface,2 3,1,0,83.2723
+occlusion,native,2,8.9335417,silhouette,1 2 3,1,0,146.6138
+occlusion,native,2,8.9958489,silhouette,1 2 3,1,0,143.7941
+occlusion,native,2,9.058227,silhouette,1 2 3,1,0,152.2645
+occlusion,native,2,9.1207745,silhouette,1 2 3,1,0,150.0365
+occlusion,native,2,9.1836831,silhouette,1 2 3,1,0,201.6707
+occlusion,native,2,9.2475299,silhouette,1 2 3,1,0,164.1663
+occlusion,native,2,9.3245577,silhouette,1 2 3,1,0,159.2023
+occlusion,native,2,9.3870845,silhouette,1 2 3,1,0,173.5059
+occlusion,native,2,9.4492937,silhouette,1 2 3,1,0,172.4918
+occlusion,native,2,9.5119066,silhouette,1 2 3,1,0,176.5006
+occlusion,native,2,9.589648,surface,1 2,1,0,79.5728
+occlusion,native,2,9.6509419,silhouette,1 2 3,1,0,162.9676
+occlusion,native,2,9.6979365,surface,2 3,1,0,82.005
+occlusion,native,2,9.7285142,surface,1 3,1,0,78.8621
+occlusion,native,2,9.7909793,silhouette,1 2 3,1,0,177.879
+occlusion,native,2,9.8529133,silhouette,1 2 3,1,0,159.8975
+occlusion,native,2,9.9164598,surface,1 2,1,0,73.8856
+occlusion,native,2,9.9786032,silhouette,1 2 3,1,0,139.8067
+occlusion,native,2,10.0411631,silhouette,1 2 3,1,0,120.9303
+occlusion,native,2,10.1187976,silhouette,1 2 3,1,0,206.0633
+occlusion,native,2,10.1814502,surface,2 3,1,0,79.2115
+occlusion,native,2,10.1968207,surface,1 3,1,0,93.1823
+occlusion,native,2,10.2593955,silhouette,1 2 3,1,0,176.4177
+occlusion,native,2,10.3235327,surface,1 2,1,0,80.2941
+occlusion,native,2,10.3816402,silhouette,1 2 3,1,0,133.0541
+occlusion,native,2,10.4437089,silhouette,1 2 3,1,0,128.12
+occlusion,native,2,10.5234268,silhouette,1 2 3,1,0,169.2972
+occlusion,native,2,10.5867537,silhouette,1 2 3,1,0,122.4979
+occlusion,native,2,10.6651665,silhouette,1 2 3,1,0,173.872
+occlusion,native,2,10.7589888,silhouette,1 2 3,1,0,174.5246
+occlusion,native,2,10.8215819,silhouette,1 2 3,1,0,203.5667
+occlusion,native,2,10.9149099,silhouette,1 2 3,1,0,119.5291
+occlusion,native,2,10.9920964,silhouette,1 2 3,1,0,155.1032
+occlusion,native,2,11.0539359,silhouette,1 2 3,1,0,152.7419
+occlusion,native,2,11.1171139,silhouette,1 2 3,1,0,148.4442
+occlusion,native,2,11.179045,silhouette,1 2 3,1,0,158.4306
+occlusion,native,2,11.2421098,silhouette,1 2 3,1,0,146.7878
+occlusion,native,2,11.3213796,silhouette,1 2 3,1,0,141.1431
+occlusion,native,2,11.3836754,silhouette,1 2 3,1,0,119.5115
+occlusion,native,2,11.4614586,silhouette,1 2 3,1,0,145.5795
+occlusion,native,2,11.5251623,silhouette,1 2 3,1,0,158.1621
+occlusion,native,2,11.5877209,silhouette,1 2 3,1,0,177.7329
+30fps,python,1,0.020522,silhouette,2 3,1,1,2005.0923
+30fps,python,1,0.0526038,prior_edge,2 3,1,0,794.25
+30fps,python,1,0.085509,surface,2 3,1,0,100.7222
+30fps,python,1,0.1304938,gap,,0,0,1172.2025
+30fps,python,1,0.1629823,gap,,0,0,1221.9748
+30fps,python,1,0.1949252,gap,,0,0,1207.046
+30fps,python,1,0.2289982,surface,2 3,1,0,83.7425
+30fps,python,1,0.2620653,prior_edge,2 3,1,0,1425.8861
+30fps,python,1,0.299893,gap,,0,0,858.7467
+30fps,python,1,0.3248865,prior_edge,2 3,1,0,689.7667
+30fps,python,1,0.3564668,surface,2 3,1,0,89.3568
+30fps,python,1,0.3889925,silhouette,2 3,1,0,554.6289
+30fps,python,1,0.4284633,gap,,0,0,934.6653
+30fps,python,1,0.46053,gap,,0,0,801.514
+30fps,python,1,0.4992957,prior_edge,2 3,1,0,1144.0407
+30fps,python,1,0.530332,gap,,0,0,748.038
+30fps,python,1,0.5628185,surface,2 3,1,0,82.675
+30fps,python,1,0.5948485,prior_edge,2 3,1,0,566.6877
+30fps,python,1,0.6283716,prior_edge,2 3,1,0,535.5459
+30fps,python,1,0.6619526,gap,,0,0,513.0513
+30fps,python,1,0.7001856,gap,,0,0,672.5618
+30fps,python,1,0.7246987,prior_edge,2 3,1,0,1045.4976
+30fps,python,1,0.7567978,surface,2 3,1,0,95.5883
+30fps,python,1,0.7887699,surface,2 3,1,0,97.072
+30fps,python,1,0.8287855,gap,,0,0,573.6781
+30fps,python,1,0.8596782,gap,,0,0,622.6375
+30fps,python,1,0.8991422,prior_edge,2 3,1,0,1207.2779
+30fps,python,1,0.9462929,gap,,0,0,659.376
+30fps,python,1,0.9818019,surface,2 3,1,0,81.6812
+30fps,python,1,1.0129807,gap,,0,0,554.4278
+30fps,python,1,1.0459996,surface,2 3,1,0,100.6678
+30fps,python,1,1.0786738,prior_edge,2 3,1,0,834.5723
+30fps,python,1,1.1205947,gap,,0,0,746.0945
+30fps,python,1,1.1306755,surface,2 3,1,0,71.3406
+30fps,python,1,1.1579365,surface,2 3,1,0,79.9846
+30fps,python,1,1.1956801,gap,,0,0,738.4044
+30fps,python,1,1.2282521,gap,,0,0,610.5865
+30fps,python,1,1.2534454,prior_edge,2 3,1,0,962.1219
+30fps,python,1,1.2977142,gap,,0,0,542.9546
+30fps,python,1,1.3308574,gap,,0,0,557.8184
+30fps,python,1,1.3628618,silhouette,2 3,1,0,324.3934
+30fps,python,1,1.396808,surface,2 3,1,0,78.2806
+30fps,python,1,1.4303316,gap,,0,0,514.9361
+30fps,python,1,1.46135,surface,2 3,1,0,81.7293
+30fps,python,1,1.4928808,surface,2 3,1,0,85.3871
+30fps,python,1,1.5253867,surface,2 3,1,0,76.6723
+30fps,python,1,1.5574043,silhouette,2 3,1,0,371.1828
+30fps,python,1,1.5964708,gap,,0,0,596.3373
+30fps,python,1,1.6209608,surface,2 3,1,0,75.6288
+30fps,python,1,1.6610065,gap,,0,0,748.7387
+30fps,python,1,1.6990227,prior_edge,2 3,1,0,574.5137
+30fps,python,1,1.7305345,gap,,0,0,615.3005
+30fps,python,1,1.7625211,prior_edge,2 3,1,0,690.7864
+30fps,python,1,1.7978282,gap,,0,0,870.2256
+30fps,python,1,1.8288516,silhouette,2 3,1,0,528.645
+30fps,python,1,1.8620608,gap,,0,0,665.3843
+30fps,python,1,1.8998673,gap,,0,0,631.1019
+30fps,python,1,1.9248894,prior_edge,2 3,1,0,1064.0149
+30fps,python,1,1.9620706,gap,,0,0,629.8775
+30fps,python,1,1.996122,gap,,0,0,601.4048
+30fps,python,1,2.0208091,prior_edge,2 3,1,0,1225.2068
+30fps,python,1,2.0534158,silhouette,2 3,1,0,491.5374
+30fps,python,1,2.099466,gap,,0,0,629.8417
+30fps,python,1,2.130923,surface,2 3,1,0,82.9161
+30fps,python,1,2.1623134,gap,,0,0,508.2902
+30fps,python,1,2.196822,prior_edge,2 3,1,0,545.1582
+30fps,python,1,2.2294033,surface,2 3,1,0,80.0801
+30fps,python,1,2.2609097,silhouette,2 3,1,0,456.136
+30fps,python,1,2.2999833,gap,,0,0,570.5178
+30fps,python,1,2.3326435,gap,,0,0,618.7621
+30fps,python,1,2.3565704,surface,2 3,1,0,116.4035
+30fps,python,1,2.3885933,prior_edge,2 3,1,0,528.8771
+30fps,python,1,2.4196294,surface,2 3,1,0,76.0644
+30fps,python,1,2.4671324,gap,,0,0,651.4682
+30fps,python,1,2.4984618,silhouette,2 3,1,0,441.5427
+30fps,python,1,2.5305155,gap,,0,0,550.0763
+30fps,python,1,2.5618915,prior_edge,2 3,1,0,583.3878
+30fps,python,1,2.5985396,gap,,0,0,522.5566
+30fps,python,1,2.6289886,surface,2 3,1,0,71.1677
+30fps,python,1,2.6600348,surface,2 3,1,0,71.0228
+30fps,python,1,2.7000342,gap,,0,0,540.2539
+30fps,python,1,2.732528,gap,,0,0,651.7902
+30fps,python,1,2.7575483,prior_edge,2 3,1,0,1025.9973
+30fps,python,1,2.795605,gap,,0,0,521.9821
+30fps,python,1,2.8290811,gap,,0,0,502.3371
+30fps,python,1,2.8671389,prior_edge,2 3,1,0,1040.9478
+30fps,python,1,2.8991326,gap,,0,0,604.4083
+30fps,python,1,2.9490973,gap,,0,0,604.998
+30fps,python,1,2.9812651,prior_edge,2 3,1,0,1095.6424
+30fps,python,1,3.011064,surface,2 3,1,0,65.7543
+30fps,python,1,3.0518862,gap,,0,0,513.6787
+30fps,python,1,3.0897366,gap,,0,0,520.9566
+30fps,python,1,3.1133521,silhouette,2 3,1,0,363.4429
+30fps,python,1,3.1372222,gap,,0,0,660.1062
+30fps,python,1,3.1567691,surface,2 3,1,0,77.8926
+30fps,python,1,3.1887571,silhouette,2 3,1,0,490.8305
+30fps,python,1,3.2283364,gap,,0,0,612.6161
+30fps,python,1,3.2673349,gap,,0,0,584.7693
+30fps,python,1,3.2993366,prior_edge,2 3,1,0,1597.4257
+30fps,python,1,3.3308877,gap,,0,0,696.9386
+30fps,python,1,3.3624547,gap,,0,0,594.3477
+30fps,python,1,3.3974728,surface,2 3,1,0,84.2188
+30fps,python,1,3.4289939,surface,2 3,1,0,73.7301
+30fps,python,1,3.4676354,gap,,0,0,699.8213
+30fps,python,1,3.5004552,gap,,0,0,695.5485
+30fps,python,1,3.532476,gap,,0,0,1171.7102
+30fps,python,1,3.5568998,prior_edge,2 3,1,0,1329.0435
+30fps,python,1,3.5881537,surface,2 3,1,0,73.7237
+30fps,python,1,3.6197353,prior_edge,2 3,1,0,498.2414
+30fps,python,1,3.6668805,gap,,0,0,542.8664
+30fps,python,1,3.6989479,gap,,0,0,504.4122
+30fps,python,1,3.7309123,surface,2 3,1,0,68.9542
+30fps,python,1,3.7649254,gap,,0,0,467.2043
+30fps,python,1,3.7979859,gap,,0,0,495.7691
+30fps,python,1,3.8304731,gap,,0,0,959.8799
+30fps,python,1,3.8680464,gap,,0,0,1079.0325
+30fps,python,1,3.892981,prior_edge,2 3,1,0,1050.6776
+30fps,python,1,3.931905,gap,,0,0,536.9729
+30fps,python,1,3.95571,prior_edge,2 3,1,0,511.1958
+30fps,python,1,3.9962036,gap,,0,0,884.8993
+30fps,python,2,0.020522,silhouette,2 3,1,1,1572.4752
+30fps,python,2,0.0526038,prior_edge,2 3,1,0,659.102
+30fps,python,2,0.085509,surface,2 3,1,0,85.7321
+30fps,python,2,0.1304938,gap,,0,0,862.8439
+30fps,python,2,0.1629823,gap,,0,0,782.5587
+30fps,python,2,0.1949252,gap,,0,0,916.8654
+30fps,python,2,0.2289982,surface,2 3,1,0,86.5905
+30fps,python,2,0.2620653,prior_edge,2 3,1,0,941.782
+30fps,python,2,0.299893,gap,,0,0,565.7307
+30fps,python,2,0.3248865,prior_edge,2 3,1,0,425.4923
+30fps,python,2,0.3564668,surface,2 3,1,0,83.2208
+30fps,python,2,0.3889925,silhouette,2 3,1,0,332.5025
+30fps,python,2,0.4284633,gap,,0,0,545.176
+30fps,python,2,0.46053,gap,,0,0,459.2975
+30fps,python,2,0.4992957,prior_edge,2 3,1,0,820.0479
+30fps,python,2,0.530332,gap,,0,0,573.259
+30fps,python,2,0.5628185,surface,2 3,1,0,79.6482
+30fps,python,2,0.5948485,prior_edge,2 3,1,0,416.8905
+30fps,python,2,0.6283716,prior_edge,2 3,1,0,432.3443
+30fps,python,2,0.6619526,gap,,0,0,440.0099
+30fps,python,2,0.7001856,gap,,0,0,527.1269
+30fps,python,2,0.7246987,prior_edge,2 3,1,0,826.8513
+30fps,python,2,0.7567978,surface,2 3,1,0,76.713
+30fps,python,2,0.7887699,surface,2 3,1,0,74.8619
+30fps,python,2,0.8287855,gap,,0,0,409.6144
+30fps,python,2,0.8596782,gap,,0,0,503.3104
+30fps,python,2,0.8991422,prior_edge,2 3,1,0,873.1673
+30fps,python,2,0.9462929,gap,,0,0,691.1457
+30fps,python,2,0.9818019,surface,2 3,1,0,86.0006
+30fps,python,2,1.0129807,gap,,0,0,506.5941
+30fps,python,2,1.0459996,surface,2 3,1,0,86.2346
+30fps,python,2,1.0786738,prior_edge,2 3,1,0,708.1473
+30fps,python,2,1.1205947,gap,,0,0,590.3193
+30fps,python,2,1.1306755,surface,2 3,1,0,75.4876
+30fps,python,2,1.1579365,surface,2 3,1,0,68.2202
+30fps,python,2,1.1956801,gap,,0,0,658.4205
+30fps,python,2,1.2282521,gap,,0,0,569.5868
+30fps,python,2,1.2534454,prior_edge,2 3,1,0,806.3593
+30fps,python,2,1.2977142,gap,,0,0,448.7872
+30fps,python,2,1.3308574,gap,,0,0,614.4295
+30fps,python,2,1.3628618,silhouette,2 3,1,0,356.3772
+30fps,python,2,1.396808,surface,2 3,1,0,81.6426
+30fps,python,2,1.4303316,gap,,0,0,436.587
+30fps,python,2,1.46135,surface,2 3,1,0,68.3823
+30fps,python,2,1.4928808,surface,2 3,1,0,71.4652
+30fps,python,2,1.5253867,surface,2 3,1,0,78.734
+30fps,python,2,1.5574043,silhouette,2 3,1,0,370.3115
+30fps,python,2,1.5964708,gap,,0,0,611.6009
+30fps,python,2,1.6209608,surface,2 3,1,0,71.0991
+30fps,python,2,1.6610065,gap,,0,0,675.5008
+30fps,python,2,1.6990227,prior_edge,2 3,1,0,530.4144
+30fps,python,2,1.7305345,gap,,0,0,437.4632
+30fps,python,2,1.7625211,prior_edge,2 3,1,0,427.2747
+30fps,python,2,1.7978282,gap,,0,0,590.7558
+30fps,python,2,1.8288516,silhouette,2 3,1,0,444.3582
+30fps,python,2,1.8620608,gap,,0,0,517.4443
+30fps,python,2,1.8998673,gap,,0,0,528.6643
+30fps,python,2,1.9248894,prior_edge,2 3,1,0,755.4848
+30fps,python,2,1.9620706,gap,,0,0,450.5032
+30fps,python,2,1.996122,gap,,0,0,492.4942
+30fps,python,2,2.0208091,prior_edge,2 3,1,0,801.7141
+30fps,python,2,2.0534158,silhouette,2 3,1,0,348.0385
+30fps,python,2,2.099466,gap,,0,0,461.2389
+30fps,python,2,2.130923,surface,2 3,1,0,71.8607
+30fps,python,2,2.1623134,gap,,0,0,438.7765
+30fps,python,2,2.196822,prior_edge,2 3,1,0,443.8387
+30fps,python,2,2.2294033,surface,2 3,1,0,66.2852
+30fps,python,2,2.2609097,silhouette,2 3,1,0,423.2764
+30fps,python,2,2.2999833,gap,,0,0,425.2584
+30fps,python,2,2.3326435,gap,,0,0,557.5304
+30fps,python,2,2.3565704,surface,2 3,1,0,80.8967
+30fps,python,2,2.3885933,prior_edge,2 3,1,0,484.2798
+30fps,python,2,2.4196294,surface,2 3,1,0,78.2024
+30fps,python,2,2.4671324,gap,,0,0,493.5938
+30fps,python,2,2.4984618,silhouette,2 3,1,0,374.1955
+30fps,python,2,2.5305155,gap,,0,0,407.7128
+30fps,python,2,2.5618915,prior_edge,2 3,1,0,436.281
+30fps,python,2,2.5985396,gap,,0,0,384.6209
+30fps,python,2,2.6289886,surface,2 3,1,0,65.6947
+30fps,python,2,2.6600348,surface,2 3,1,0,68.9709
+30fps,python,2,2.7000342,gap,,0,0,424.7736
+30fps,python,2,2.732528,gap,,0,0,492.6364
+30fps,python,2,2.7575483,prior_edge,2 3,1,0,844.2816
+30fps,python,2,2.795605,gap,,0,0,449.0326
+30fps,python,2,2.8290811,gap,,0,0,393.1659
+30fps,python,2,2.8671389,prior_edge,2 3,1,0,700.2561
+30fps,python,2,2.8991326,gap,,0,0,570.3022
+30fps,python,2,2.9490973,gap,,0,0,479.7445
+30fps,python,2,2.9812651,prior_edge,2 3,1,0,997.0898
+30fps,python,2,3.011064,surface,2 3,1,0,61.4996
+30fps,python,2,3.0518862,gap,,0,0,397.862
+30fps,python,2,3.0897366,gap,,0,0,409.7628
+30fps,python,2,3.1133521,silhouette,2 3,1,0,336.0606
+30fps,python,2,3.1372222,gap,,0,0,520.5074
+30fps,python,2,3.1567691,surface,2 3,1,0,72.3898
+30fps,python,2,3.1887571,silhouette,2 3,1,0,382.0344
+30fps,python,2,3.2283364,gap,,0,0,406.9931
+30fps,python,2,3.2673349,gap,,0,0,434.6133
+30fps,python,2,3.2993366,prior_edge,2 3,1,0,807.1968
+30fps,python,2,3.3308877,gap,,0,0,561.8467
+30fps,python,2,3.3624547,gap,,0,0,477.6762
+30fps,python,2,3.3974728,surface,2 3,1,0,99.844
+30fps,python,2,3.4289939,surface,2 3,1,0,79.6453
+30fps,python,2,3.4676354,gap,,0,0,616.2649
+30fps,python,2,3.5004552,gap,,0,0,567.5703
+30fps,python,2,3.532476,gap,,0,0,746.3278
+30fps,python,2,3.5568998,prior_edge,2 3,1,0,750.4112
+30fps,python,2,3.5881537,surface,2 3,1,0,71.4668
+30fps,python,2,3.6197353,prior_edge,2 3,1,0,383.8414
+30fps,python,2,3.6668805,gap,,0,0,428.0272
+30fps,python,2,3.6989479,gap,,0,0,432.6949
+30fps,python,2,3.7309123,surface,2 3,1,0,78.8992
+30fps,python,2,3.7649254,gap,,0,0,430.9019
+30fps,python,2,3.7979859,gap,,0,0,427.3658
+30fps,python,2,3.8304731,gap,,0,0,758.448
+30fps,python,2,3.8680464,gap,,0,0,815.2151
+30fps,python,2,3.892981,prior_edge,2 3,1,0,718.078
+30fps,python,2,3.931905,gap,,0,0,393.6409
+30fps,python,2,3.95571,prior_edge,2 3,1,0,369.7352
+30fps,python,2,3.9962036,gap,,0,0,463.12
+30fps,native,1,0.020522,silhouette,2 3,1,1,1355.0187
+30fps,native,1,0.0526038,prior_edge,2 3,1,0,888.0817
+30fps,native,1,0.085509,surface,2 3,1,0,111.0285
+30fps,native,1,0.1304938,gap,,0,0,1212.0407
+30fps,native,1,0.1629823,gap,,0,0,1149.4167
+30fps,native,1,0.1949252,gap,,0,0,1225.1808
+30fps,native,1,0.2289982,surface,2 3,1,0,125.8313
+30fps,native,1,0.2620653,prior_edge,2 3,1,0,1270.0737
+30fps,native,1,0.299893,gap,,0,0,760.6552
+30fps,native,1,0.3248865,prior_edge,2 3,1,0,604.6743
+30fps,native,1,0.3564668,surface,2 3,1,0,108.2176
+30fps,native,1,0.3889925,silhouette,2 3,1,0,437.903
+30fps,native,1,0.4284633,gap,,0,0,722.7681
+30fps,native,1,0.46053,gap,,0,0,607.1349
+30fps,native,1,0.4992957,prior_edge,2 3,1,0,1071.8993
+30fps,native,1,0.530332,gap,,0,0,785.7457
+30fps,native,1,0.5628185,surface,2 3,1,0,114.203
+30fps,native,1,0.5948485,prior_edge,2 3,1,0,670.64
+30fps,native,1,0.6283716,prior_edge,2 3,1,0,723.3246
+30fps,native,1,0.6619526,gap,,0,0,692.4754
+30fps,native,1,0.7001856,gap,,0,0,853.2967
+30fps,native,1,0.7246987,prior_edge,2 3,1,0,1453.1706
+30fps,native,1,0.7567978,surface,2 3,1,0,140.2456
+30fps,native,1,0.7887699,surface,2 3,1,0,138.5115
+30fps,native,1,0.8287855,gap,,0,0,820.6182
+30fps,native,1,0.8596782,gap,,0,0,1089.2012
+30fps,native,1,0.8991422,prior_edge,2 3,1,0,1639.1617
+30fps,native,1,0.9462929,gap,,0,0,890.9224
+30fps,native,1,0.9818019,surface,2 3,1,0,113.7647
+30fps,native,1,1.0129807,gap,,0,0,681.5851
+30fps,native,1,1.0459996,surface,2 3,1,0,121.4515
+30fps,native,1,1.0786738,prior_edge,2 3,1,0,1066.3612
+30fps,native,1,1.1205947,gap,,0,0,866.2722
+30fps,native,1,1.1306755,surface,2 3,1,0,109.8964
+30fps,native,1,1.1579365,surface,2 3,1,0,107.1713
+30fps,native,1,1.1956801,gap,,0,0,1098.9499
+30fps,native,1,1.2282521,gap,,0,0,990.643
+30fps,native,1,1.2534454,prior_edge,2 3,1,0,1510.925
+30fps,native,1,1.2977142,gap,,0,0,835.6416
+30fps,native,1,1.3308574,gap,,0,0,888.4472
+30fps,native,1,1.3628618,silhouette,2 3,1,0,546.214
+30fps,native,1,1.396808,surface,2 3,1,0,132.4465
+30fps,native,1,1.4303316,gap,,0,0,728.5068
+30fps,native,1,1.46135,surface,2 3,1,0,136.5707
+30fps,native,1,1.4928808,surface,2 3,1,0,131.2695
+30fps,native,1,1.5253867,surface,2 3,1,0,121.0286
+30fps,native,1,1.5574043,silhouette,2 3,1,0,563.5275
+30fps,native,1,1.5964708,gap,,0,0,875.0284
+30fps,native,1,1.6209608,surface,2 3,1,0,118.231
+30fps,native,1,1.6610065,gap,,0,0,990.7302
+30fps,native,1,1.6990227,prior_edge,2 3,1,0,708.2309
+30fps,native,1,1.7305345,gap,,0,0,728.6469
+30fps,native,1,1.7625211,prior_edge,2 3,1,0,709.7638
+30fps,native,1,1.7978282,gap,,0,0,912.8261
+30fps,native,1,1.8288516,silhouette,2 3,1,0,631.2233
+30fps,native,1,1.8620608,gap,,0,0,828.7815
+30fps,native,1,1.8998673,gap,,0,0,880.5906
+30fps,native,1,1.9248894,prior_edge,2 3,1,0,1272.5672
+30fps,native,1,1.9620706,gap,,0,0,708.7037
+30fps,native,1,1.996122,gap,,0,0,797.046
+30fps,native,1,2.0208091,prior_edge,2 3,1,0,1293.2649
+30fps,native,1,2.0534158,silhouette,2 3,1,0,493.2684
+30fps,native,1,2.099466,gap,,0,0,639.768
+30fps,native,1,2.130923,surface,2 3,1,0,107.6612
+30fps,native,1,2.1623134,gap,,0,0,671.9571
+30fps,native,1,2.196822,prior_edge,2 3,1,0,713.2498
+30fps,native,1,2.2294033,surface,2 3,1,0,105.6992
+30fps,native,1,2.2609097,silhouette,2 3,1,0,613.3819
+30fps,native,1,2.2999833,gap,,0,0,659.8425
+30fps,native,1,2.3326435,gap,,0,0,753.1577
+30fps,native,1,2.3565704,surface,2 3,1,0,117.951
+30fps,native,1,2.3885933,prior_edge,2 3,1,0,739.4361
+30fps,native,1,2.4196294,surface,2 3,1,0,110.5895
+30fps,native,1,2.4671324,gap,,0,0,780.4335
+30fps,native,1,2.4984618,silhouette,2 3,1,0,518.0342
+30fps,native,1,2.5305155,gap,,0,0,668.8261
+30fps,native,1,2.5618915,prior_edge,2 3,1,0,663.2106
+30fps,native,1,2.5985396,gap,,0,0,591.7281
+30fps,native,1,2.6289886,surface,2 3,1,0,92.4951
+30fps,native,1,2.6600348,surface,2 3,1,0,103.0926
+30fps,native,1,2.7000342,gap,,0,0,633.4927
+30fps,native,1,2.732528,gap,,0,0,784.0036
+30fps,native,1,2.7575483,prior_edge,2 3,1,0,1114.047
+30fps,native,1,2.795605,gap,,0,0,582.5083
+30fps,native,1,2.8290811,gap,,0,0,604.1244
+30fps,native,1,2.8671389,prior_edge,2 3,1,0,1135.3803
+30fps,native,1,2.8991326,gap,,0,0,810.2536
+30fps,native,1,2.9490973,gap,,0,0,828.054
+30fps,native,1,2.9812651,prior_edge,2 3,1,0,1433.2585
+30fps,native,1,3.011064,surface,2 3,1,0,99.1026
+30fps,native,1,3.0518862,gap,,0,0,640.9436
+30fps,native,1,3.0897366,gap,,0,0,619.0153
+30fps,native,1,3.1133521,silhouette,2 3,1,0,445.4435
+30fps,native,1,3.1372222,gap,,0,0,708.1521
+30fps,native,1,3.1567691,surface,2 3,1,0,108.3399
+30fps,native,1,3.1887571,silhouette,2 3,1,0,502.8441
+30fps,native,1,3.2283364,gap,,0,0,625.8233
+30fps,native,1,3.2673349,gap,,0,0,664.8739
+30fps,native,1,3.2993366,prior_edge,2 3,1,0,1282.9026
+30fps,native,1,3.3308877,gap,,0,0,819.2164
+30fps,native,1,3.3624547,gap,,0,0,734.1976
+30fps,native,1,3.3974728,surface,2 3,1,0,110.4316
+30fps,native,1,3.4289939,surface,2 3,1,0,114.845
+30fps,native,1,3.4676354,gap,,0,0,753.2015
+30fps,native,1,3.5004552,gap,,0,0,750.3687
+30fps,native,1,3.532476,gap,,0,0,1084.8702
+30fps,native,1,3.5568998,prior_edge,2 3,1,0,1217.232
+30fps,native,1,3.5881537,surface,2 3,1,0,103.8459
+30fps,native,1,3.6197353,prior_edge,2 3,1,0,619.1745
+30fps,native,1,3.6668805,gap,,0,0,594.9087
+30fps,native,1,3.6989479,gap,,0,0,529.9464
+30fps,native,1,3.7309123,surface,2 3,1,0,75.8908
+30fps,native,1,3.7649254,gap,,0,0,581.9841
+30fps,native,1,3.7979859,gap,,0,0,390.9695
+30fps,native,1,3.8304731,gap,,0,0,733.9744
+30fps,native,1,3.8680464,gap,,0,0,733.843
+30fps,native,1,3.892981,prior_edge,2 3,1,0,642.1978
+30fps,native,1,3.931905,gap,,0,0,369.3998
+30fps,native,1,3.95571,prior_edge,2 3,1,0,370.2354
+30fps,native,1,3.9962036,gap,,0,0,501.1045
+30fps,native,2,0.020522,silhouette,2 3,1,1,1742.0632
+30fps,native,2,0.0526038,prior_edge,2 3,1,0,564.3705
+30fps,native,2,0.085509,surface,2 3,1,0,74.5874
+30fps,native,2,0.1304938,gap,,0,0,810.6631
+30fps,native,2,0.1629823,gap,,0,0,671.3319
+30fps,native,2,0.1949252,gap,,0,0,684.5636
+30fps,native,2,0.2289982,surface,2 3,1,0,68.8933
+30fps,native,2,0.2620653,prior_edge,2 3,1,0,741.8359
+30fps,native,2,0.299893,gap,,0,0,474.7081
+30fps,native,2,0.3248865,prior_edge,2 3,1,0,458.816
+30fps,native,2,0.3564668,surface,2 3,1,0,90.1051
+30fps,native,2,0.3889925,silhouette,2 3,1,0,347.068
+30fps,native,2,0.4284633,gap,,0,0,527.009
+30fps,native,2,0.46053,gap,,0,0,554.8664
+30fps,native,2,0.4992957,prior_edge,2 3,1,0,765.2035
+30fps,native,2,0.530332,gap,,0,0,501.0309
+30fps,native,2,0.5628185,surface,2 3,1,0,69.9567
+30fps,native,2,0.5948485,prior_edge,2 3,1,0,405.4622
+30fps,native,2,0.6283716,prior_edge,2 3,1,0,422.1003
+30fps,native,2,0.6619526,gap,,0,0,409.3117
+30fps,native,2,0.7001856,gap,,0,0,490.5868
+30fps,native,2,0.7246987,prior_edge,2 3,1,0,720.2943
+30fps,native,2,0.7567978,surface,2 3,1,0,64.4249
+30fps,native,2,0.7887699,surface,2 3,1,0,71.8418
+30fps,native,2,0.8287855,gap,,0,0,370.4491
+30fps,native,2,0.8596782,gap,,0,0,465.8398
+30fps,native,2,0.8991422,prior_edge,2 3,1,0,796.6616
+30fps,native,2,0.9462929,gap,,0,0,521.4248
+30fps,native,2,0.9818019,surface,2 3,1,0,73.6011
+30fps,native,2,1.0129807,gap,,0,0,391.0586
+30fps,native,2,1.0459996,surface,2 3,1,0,72.2473
+30fps,native,2,1.0786738,prior_edge,2 3,1,0,566.0161
+30fps,native,2,1.1205947,gap,,0,0,567.3554
+30fps,native,2,1.1306755,surface,2 3,1,0,79.6493
+30fps,native,2,1.1579365,surface,2 3,1,0,65.6475
+30fps,native,2,1.1956801,gap,,0,0,579.4649
+30fps,native,2,1.2282521,gap,,0,0,491.2022
+30fps,native,2,1.2534454,prior_edge,2 3,1,0,1074.9031
+30fps,native,2,1.2977142,gap,,0,0,512.401
+30fps,native,2,1.3308574,gap,,0,0,546.948
+30fps,native,2,1.3628618,silhouette,2 3,1,0,316.7759
+30fps,native,2,1.396808,surface,2 3,1,0,77.4134
+30fps,native,2,1.4303316,gap,,0,0,425.1419
+30fps,native,2,1.46135,surface,2 3,1,0,72.3063
+30fps,native,2,1.4928808,surface,2 3,1,0,72.9803
+30fps,native,2,1.5253867,surface,2 3,1,0,88.1104
+30fps,native,2,1.5574043,silhouette,2 3,1,0,295.6738
+30fps,native,2,1.5964708,gap,,0,0,493.722
+30fps,native,2,1.6209608,surface,2 3,1,0,66.7855
+30fps,native,2,1.6610065,gap,,0,0,551.6507
+30fps,native,2,1.6990227,prior_edge,2 3,1,0,581.5484
+30fps,native,2,1.7305345,gap,,0,0,422.7786
+30fps,native,2,1.7625211,prior_edge,2 3,1,0,415.2981
+30fps,native,2,1.7978282,gap,,0,0,545.6621
+30fps,native,2,1.8288516,silhouette,2 3,1,0,439.3287
+30fps,native,2,1.8620608,gap,,0,0,479.9062
+30fps,native,2,1.8998673,gap,,0,0,445.9642
+30fps,native,2,1.9248894,prior_edge,2 3,1,0,638.5272
+30fps,native,2,1.9620706,gap,,0,0,347.61
+30fps,native,2,1.996122,gap,,0,0,416.6844
+30fps,native,2,2.0208091,prior_edge,2 3,1,0,711.5847
+30fps,native,2,2.0534158,silhouette,2 3,1,0,299.5577
+30fps,native,2,2.099466,gap,,0,0,406.507
+30fps,native,2,2.130923,surface,2 3,1,0,72.5803
+30fps,native,2,2.1623134,gap,,0,0,416.9069
+30fps,native,2,2.196822,prior_edge,2 3,1,0,391.2338
+30fps,native,2,2.2294033,surface,2 3,1,0,67.0115
+30fps,native,2,2.2609097,silhouette,2 3,1,0,359.7454
+30fps,native,2,2.2999833,gap,,0,0,395.7036
+30fps,native,2,2.3326435,gap,,0,0,509.3473
+30fps,native,2,2.3565704,surface,2 3,1,0,65.5105
+30fps,native,2,2.3885933,prior_edge,2 3,1,0,396.3044
+30fps,native,2,2.4196294,surface,2 3,1,0,64.5475
+30fps,native,2,2.4671324,gap,,0,0,441.4012
+30fps,native,2,2.4984618,silhouette,2 3,1,0,292.9941
+30fps,native,2,2.5305155,gap,,0,0,373.109
+30fps,native,2,2.5618915,prior_edge,2 3,1,0,380.738
+30fps,native,2,2.5985396,gap,,0,0,356.0615
+30fps,native,2,2.6289886,surface,2 3,1,0,58.8095
+30fps,native,2,2.6600348,surface,2 3,1,0,64.4112
+30fps,native,2,2.7000342,gap,,0,0,367.1954
+30fps,native,2,2.732528,gap,,0,0,437.075
+30fps,native,2,2.7575483,prior_edge,2 3,1,0,707.1538
+30fps,native,2,2.795605,gap,,0,0,388.4353
+30fps,native,2,2.8290811,gap,,0,0,353.6968
+30fps,native,2,2.8671389,prior_edge,2 3,1,0,664.4684
+30fps,native,2,2.8991326,gap,,0,0,470.2544
+30fps,native,2,2.9490973,gap,,0,0,444.1075
+30fps,native,2,2.9812651,prior_edge,2 3,1,0,762.254
+30fps,native,2,3.011064,surface,2 3,1,0,62.2845
+30fps,native,2,3.0518862,gap,,0,0,385.2227
+30fps,native,2,3.0897366,gap,,0,0,361.3632
+30fps,native,2,3.1133521,silhouette,2 3,1,0,272.8448
+30fps,native,2,3.1372222,gap,,0,0,452.3491
+30fps,native,2,3.1567691,surface,2 3,1,0,64.2575
+30fps,native,2,3.1887571,silhouette,2 3,1,0,297.436
+30fps,native,2,3.2283364,gap,,0,0,432.7137
+30fps,native,2,3.2673349,gap,,0,0,433.8908
+30fps,native,2,3.2993366,prior_edge,2 3,1,0,774.1596
+30fps,native,2,3.3308877,gap,,0,0,492.3367
+30fps,native,2,3.3624547,gap,,0,0,419.0146
+30fps,native,2,3.3974728,surface,2 3,1,0,66.766
+30fps,native,2,3.4289939,surface,2 3,1,0,69.3164
+30fps,native,2,3.4676354,gap,,0,0,421.0208
+30fps,native,2,3.5004552,gap,,0,0,470.547
+30fps,native,2,3.532476,gap,,0,0,621.9435
+30fps,native,2,3.5568998,prior_edge,2 3,1,0,711.2701
+30fps,native,2,3.5881537,surface,2 3,1,0,77.3967
+30fps,native,2,3.6197353,prior_edge,2 3,1,0,477.3177
+30fps,native,2,3.6668805,gap,,0,0,407.8514
+30fps,native,2,3.6989479,gap,,0,0,377.9877
+30fps,native,2,3.7309123,surface,2 3,1,0,69.2183
+30fps,native,2,3.7649254,gap,,0,0,362.7341
+30fps,native,2,3.7979859,gap,,0,0,452.4777
+30fps,native,2,3.8304731,gap,,0,0,715.3821
+30fps,native,2,3.8680464,gap,,0,0,822.4335
+30fps,native,2,3.892981,prior_edge,2 3,1,0,742.0033
+30fps,native,2,3.931905,gap,,0,0,453.6212
+30fps,native,2,3.95571,prior_edge,2 3,1,0,439.2184
+30fps,native,2,3.9962036,gap,,0,0,495.498

@@ -1,0 +1,1 @@
+include rig/native/edge_kernels.cpp

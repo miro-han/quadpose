@@ -4,7 +4,7 @@ import json
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from time import perf_counter
+from time import perf_counter, process_time
 from unittest.mock import patch
 import cv2
 import numpy as np
@@ -18,25 +18,31 @@ from rig.box_motion import TrackingGap
 from rig.common import load_json
 from rig.frame_flow import CameraFlow
 from rig.frame_motion import FrameMotion
+from rig.native import backend
 from rig.offline_mocap import reconstruct_take
 from rig.pose_handover import PoseHandover
 from rig.take_coordinates import camera_quaternion, frd_attitude, frd_vector, relative_angles
 from capture.replay import ReplayCamera, timestamps
 
 
-def evaluate_online_stream(take_path: Path, *, hardware_aware: bool, use_assist: bool = True, max_seconds: float | None = None):
+def evaluate_online_stream(take_path: Path, *, hardware_aware: bool, use_assist: bool = True,
+                           max_seconds: float | None = None, start_seconds: float = 0,
+                           samples: list | None = None):
     cal = load_json(take_path / "calibration.json")
     sess = load_json(take_path / "session.json")
     rig = cal["rig"]
-    origin_ns = sess["start_monotonic_ns"]
+    origin_ns = sess["start_monotonic_ns"] + round(start_seconds * 1e9)
     end_ns = sess["stop_monotonic_ns"] if max_seconds is None else min(
         sess["stop_monotonic_ns"], origin_ns + int(max_seconds * 1e9))
 
     slots = (1, 2, 3)
     workers = {s: ReplayCamera(sess["cameras"][str(s)]) for s in slots}
     ts = {s: timestamps(take_path, s) for s in slots}
+    arrivals = sorted((int(ts[s][i]), s, i) for s in slots for i in range(len(ts[s]))
+                      if origin_ns <= int(ts[s][i]) <= end_ns)
+    if not arrivals:
+        raise ValueError("The selected interval contains no frames")
     caps = {s: cv2.VideoCapture(str(take_path / f"camera_{s}.avi")) for s in slots}
-    arrivals = sorted((int(ts[s][i]), s, i) for s in slots for i in range(len(ts[s])) if int(ts[s][i]) <= end_ns)
 
     flows = {s - 1: CameraFlow() for s in slots}
     pool = ThreadPoolExecutor(max_workers=3)
@@ -58,15 +64,27 @@ def evaluate_online_stream(take_path: Path, *, hardware_aware: bool, use_assist:
 
     records = []
     total_bundles = 0
+    decoded = Counter()
+    decode_s = feed_s = output_s = 0.
+    wall_start, cpu_start = perf_counter(), process_time()
 
     try:
+        for s, cap in caps.items():
+            first_index = int(np.searchsorted(ts[s], origin_ns))
+            if first_index and first_index < len(ts[s]) and not cap.set(cv2.CAP_PROP_POS_FRAMES, first_index):
+                raise ValueError(f"Cannot seek CAM {s} to frame {first_index}")
         for now_ns, slot, idx in arrivals:
+            stage_start = perf_counter()
             ok, frame_im = caps[slot].read()
+            decode_s += perf_counter() - stage_start
             if not ok:
                 continue
+            decoded[slot] += 1
+            stage_start = perf_counter()
             workers[slot].append(now_ns, idx, 0, frame_im)
             flows[slot - 1].observe(now_ns, frame_im)
             if not all(workers[s].frames for s in slots):
+                feed_s += perf_counter() - stage_start
                 continue
 
             if use_assist:
@@ -78,11 +96,13 @@ def evaluate_online_stream(take_path: Path, *, hardware_aware: bool, use_assist:
                     assist_gate.observe(f_res, primary=False)
 
             choices = tracking_view_sets(workers, consumed, now_ns, last_primary_stamp)
+            feed_s += perf_counter() - stage_start
             if not choices:
                 continue
             total_bundles += 1
             consumed.update({i: v.data[2] for i, v in choices[0].items()})
             t0_cpu = perf_counter()
+            cold_start = tracker.last is None
             published = None
             for candidate in choices:
                 c_frames = [candidate[s].data[0] if s in candidate else None for s in slots]
@@ -111,13 +131,14 @@ def evaluate_online_stream(take_path: Path, *, hardware_aware: bool, use_assist:
                     break
                 except TrackingGap:
                     continue
-            lat_ms = (perf_counter() - t0_cpu) * 1000.0
             if (published is None and use_assist and latest_assist is not None
                     and assist_gate.allows(latest_assist, now_ns, last_published_stamp)):
                 aligned_f = assist_gate._aligned_fusion(latest_assist)
                 published = (aligned_f.stamp, aligned_f.pose, True, "assist", len(aligned_f.slots), aligned_f.slots)
                 assist_published += 1
 
+            stage_start = perf_counter()
+            lat_ms = (stage_start - t0_cpu) * 1000.0
             if published is not None and published[0] > last_published_stamp:
                 stamp, pose, has_rot, src, n_cams, used_slots = published
                 last_published_stamp = stamp
@@ -133,10 +154,13 @@ def evaluate_online_stream(take_path: Path, *, hardware_aware: bool, use_assist:
                         plot_attitude = att.copy()
                     frd_ext = relative_angles(plot_attitude, att)[0] if plot_attitude is not None else np.zeros(3)
                 records.append(dict(t=t_s, pose=pose, has_rot=has_rot, src=src, n_cams=n_cams,
-                                    lat_ms=lat_ms, frd_d=frd_d, frd_ext=frd_ext))
+                                    slots=tuple(sorted(used_slots)), lat_ms=lat_ms, cold_start=cold_start,
+                                    frd_d=frd_d, frd_ext=frd_ext))
             else:
                 records.append(dict(t=(now_ns - origin_ns) / 1e9, pose=None, has_rot=False, src="gap",
-                                    n_cams=0, lat_ms=lat_ms, frd_d=None, frd_ext=None))
+                                    n_cams=0, slots=(), lat_ms=lat_ms, cold_start=cold_start,
+                                    frd_d=None, frd_ext=None))
+            output_s += perf_counter() - stage_start
     finally:
         for cap in caps.values():
             cap.release()
@@ -151,7 +175,15 @@ def evaluate_online_stream(take_path: Path, *, hardware_aware: bool, use_assist:
     rot_recs = [r for r in records if r["has_rot"]]
     jumps_25 = sum(1 for a, b in zip(rot_recs, rot_recs[1:])
                    if b["t"] - a["t"] < 0.15 and angle(a["pose"].rotation, b["pose"].rotation) > 25.0)
+    if samples is not None:
+        samples.extend(records)
+    latencies = [r["lat_ms"] for r in records]
+    if not latencies:
+        raise ValueError("The selected interval contains no tracking bundles")
+    wall_s = perf_counter() - wall_start
+    cpu_s = process_time() - cpu_start
     return dict(
+        backend=backend,
         dur_s=round(dur_s, 2),
         bundles=total_bundles,
         full_6dof=full_6dof,
@@ -162,8 +194,16 @@ def evaluate_online_stream(take_path: Path, *, hardware_aware: bool, use_assist:
         jumps_gt25_deg=jumps_25,
         assist_published=assist_published,
         assist_agree=assist_gate.agreements if assist_gate else 0,
-        lat_p50_ms=round(float(np.median([r["lat_ms"] for r in records])), 2),
-        lat_p95_ms=round(float(np.percentile([r["lat_ms"] for r in records], 95)), 2),
+        lat_p50_ms=round(float(np.median(latencies)), 2),
+        lat_p95_ms=round(float(np.percentile(latencies, 95)), 2),
+        lat_p99_ms=round(float(np.percentile(latencies, 99)), 2),
+        lat_max_ms=round(max(latencies), 2),
+        estimate_hz=total_bundles * 1000 / sum(latencies),
+        replay_hz=total_bundles / wall_s,
+        decoded=dict(decoded),
+        stage_s=dict(decode=decode_s, feed=feed_s, estimate=sum(latencies) / 1000, output=output_s),
+        wall_s=wall_s,
+        cpu_s=cpu_s,
         sources=dict(Counter(r["src"] for r in records)),
     )
 
@@ -172,6 +212,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("take", type=Path, help="Recording directory path")
     parser.add_argument("--max-seconds", type=float, default=None, help="Optional cap on duration (s)")
+    parser.add_argument("--start-seconds", type=float, default=0, help="Start of the selected interval (s)")
     parser.add_argument("--skip-offline", action="store_true", help="Skip offline trajectory reconstruction")
     args = parser.parse_args()
 
@@ -181,11 +222,13 @@ def main():
                lambda det, pose, i, g, s, **kw: orig_obs(det, pose, i, g, s, subpixel=False)), \
          patch("rig.async_pose.tracker.supported",
                lambda tr, res, rad, **kw: orig_sup(tr, res, rad, allow_wireframe=False)):
-        stock = evaluate_online_stream(args.take, hardware_aware=False, use_assist=True, max_seconds=args.max_seconds)
+        stock = evaluate_online_stream(args.take, hardware_aware=False, use_assist=True,
+                                       max_seconds=args.max_seconds, start_seconds=args.start_seconds)
 
-    improved = evaluate_online_stream(args.take, hardware_aware=True, use_assist=True, max_seconds=args.max_seconds)
+    improved = evaluate_online_stream(args.take, hardware_aware=True, use_assist=True,
+                                      max_seconds=args.max_seconds, start_seconds=args.start_seconds)
     offline = None
-    if not args.skip_offline and args.max_seconds is None:
+    if not args.skip_offline and args.max_seconds is None and not args.start_seconds:
         _, offline = reconstruct_take(args.take, interpolate_gaps=True)
 
     print(json.dumps(dict(take=args.take.name, stock=stock, improved=improved, offline=offline),

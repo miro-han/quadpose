@@ -9,7 +9,7 @@ QuadPose는 보정된 범용 RGB 카메라로 강체의 3차원 위치와 자세
 - **Related commit** · `6dd9155813fe82b4975e237c3b694c2686343f55`
 - **first_committed_at** · 2026-11-26T12:52:58+09:00
 
-현재 작업 버전은 **v0.9.2 Tracking Core Consolidation**입니다. [변경 이력](CHANGELOG.md) · [연구 및 개발 마일스톤](docs/INDEX.md)
+현재 작업 버전은 **v0.9.3 Native Performance Optimization**입니다. [변경 이력](CHANGELOG.md) · [연구 및 개발 마일스톤](docs/INDEX.md)
 
 ## 지원 장비와 운용 범위
 
@@ -24,6 +24,19 @@ QuadPose는 보정된 범용 RGB 카메라로 강체의 3차원 위치와 자세
 3. SAM 2.1 영상 분할이 필요하면 `Setup_Project.cmd --sam`을 실행합니다. 설치 후 **고급 도구 → 녹화 영상 분할**에서 영상 구간과 포함·제외 프롬프트를 지정하고 마스크를 확인합니다. CPU에서는 짧은 구간으로 시작합니다.
 
 배포본에는 프론트엔드 빌드가 포함됩니다. 프론트엔드 소스를 변경했다면 `studio/frontend/`에서 `npm ci`와 `npm run build`를 실행합니다.
+
+### Windows 네이티브 빌드
+
+`Setup_Project.cmd`로 설치한 Python 경로는 컴파일러 없이 실행됩니다. 네이티브 wheel을 빌드하려면 Windows용 CPython 개발 헤더·라이브러리, Visual Studio 2022 Build Tools의 C++ 데스크톱 개발 워크로드, Windows SDK가 필요합니다. setuptools가 빌드 환경에 pybind11을 설치합니다.
+
+```powershell
+$env:QUADPOSE_BUILD_NATIVE = '1'
+.\.venv\Scripts\python.exe -m pip wheel . --no-deps -w dist
+Remove-Item Env:QUADPOSE_BUILD_NATIVE
+.\.venv\Scripts\python.exe -m pip install --force-reinstall --no-deps (Get-ChildItem dist\quadpose-0.9.3-cp*-win_amd64.whl | Select-Object -First 1).FullName
+```
+
+`QUADPOSE_NATIVE=auto`가 기본값입니다. 확장을 찾으면 C++ 모서리 커널을 사용합니다. `QUADPOSE_NATIVE=0`은 Python 구현을 선택하고, `QUADPOSE_NATIVE=1`은 네이티브 모듈을 요구합니다. 실제 백엔드는 설치 환경에서 `python -c "from rig.native import backend; print(backend)"`로 확인할 수 있습니다. 저장소 루트에서 직접 실행하는 Studio에도 적용하려면 빌드 환경에 pybind11을 설치한 뒤 `QUADPOSE_BUILD_NATIVE=1`로 `python setup.py build_ext --inplace`를 실행합니다. [빌드 및 재생 검증](docs/development/v0.9/2026-12-05_v0.9.3_native_performance_KO.md)
 
 ## 카메라 연결부터 녹화까지
 
