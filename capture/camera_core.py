@@ -35,7 +35,7 @@ def write_json(path, data):
 
 
 class CameraWorker(threading.Thread):
-    def __init__(self, slot, device, size, fps, publish):
+    def __init__(self, slot, device, size, fps, publish, history_size=0):
         super().__init__(daemon=True, name=f'capture-{slot}')
         self.slot, self.device = slot, device
         self.size, self.requested_fps, self.publish = size, fps, publish
@@ -44,7 +44,9 @@ class CameraWorker(threading.Thread):
         self.frame = None
         self.sequence = 0
         self.last_ns = 0
+        self.last_wall_ns = 0
         self.times = deque(maxlen=60)
+        self.history = deque(maxlen=history_size)
         self.status, self.error = '연결 중', ''
         self.actual = {}
 
@@ -53,6 +55,10 @@ class CameraWorker(threading.Thread):
             rate = ((len(self.times)-1)*1e9/(self.times[-1]-self.times[0])
                     if len(self.times) > 1 and self.times[-1] > self.times[0] else 0)
             return self.frame, self.sequence, self.last_ns, rate, self.status, self.error
+
+    def recent_frames(self):
+        with self.lock:
+            return tuple(self.history)
 
     def run(self):
         cap = None
@@ -85,10 +91,13 @@ class CameraWorker(threading.Thread):
                 self.actual['size_px'] = [frame.shape[1], frame.shape[0]]
                 with self.lock:
                     self.frame, self.last_ns = frame, received_ns
+                    self.last_wall_ns = wall_ns
                     self.sequence += 1
                     sequence = self.sequence
                     self.times.append(received_ns)
                     self.status = '연결됨'
+                    if self.history.maxlen:
+                        self.history.append((received_ns,sequence,wall_ns,frame))
                 self.publish(self.slot, sequence, received_ns, wall_ns, frame)
         except Exception as exc:
             with self.lock:
@@ -220,7 +229,8 @@ class Recording:
 
 
 class CaptureGroup:
-    def __init__(self):
+    def __init__(self, history_size=0):
+        self.history_size = history_size
         self.workers = {}
         self.lock = threading.Lock()
         self.recording = None
@@ -232,7 +242,7 @@ class CaptureGroup:
         if not 1 <= len(ids) <= 4 or len(ids) != len(set(ids)):
             raise ValueError('서로 다른 카메라를 1~4대 선택하세요.')
         for slot, device in selected.items():
-            self.workers[slot] = CameraWorker(slot, device, size, fps, self.publish)
+            self.workers[slot] = CameraWorker(slot, device, size, fps, self.publish, self.history_size)
         for worker in self.workers.values():
             worker.start()
 
@@ -241,18 +251,21 @@ class CaptureGroup:
             if self.recording:
                 self.recording.push(*args)
 
-    def ready(self):
+    def ready(self, minimum=None):
         now = time.perf_counter_ns()
-        return bool(self.workers) and all(
-            w.snapshot()[0] is not None and w.snapshot()[4] == '연결됨'
-            and now-w.snapshot()[2] < 2_000_000_000 for w in self.workers.values())
+        if not self.workers:
+            return False
+        snapshots = [w.snapshot() for w in self.workers.values()]
+        receiving = sum(frame is not None and status == '연결됨' and now-stamp < 2_000_000_000
+                        for frame, _, stamp, _, status, _ in snapshots)
+        return receiving >= (minimum or len(self.workers))
 
-    def start_recording(self, directory, fps, note=''):
+    def start_recording(self, directory, fps, note='', *, minimum=None):
         with self.lock:
             if self.recording:
                 raise RuntimeError('이미 녹화 중입니다.')
-            if not self.ready():
-                raise RuntimeError('선택한 모든 카메라의 영상 수신을 먼저 확인하세요.')
+            if not self.ready(minimum):
+                raise RuntimeError('녹화에 필요한 카메라의 영상 수신을 확인하세요.')
             cameras = {slot: dict(device=w.device, actual=dict(w.actual),
                                   requested_size_px=list(w.size), requested_fps=w.requested_fps)
                        for slot, w in self.workers.items()}

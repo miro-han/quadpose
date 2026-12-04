@@ -209,7 +209,7 @@ export function PipelineView() {
             <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
               <Terminal size={14} style={{ color: "var(--miro-muted)", flexShrink: 0 }} />
               <strong style={{ fontSize: "var(--miro-type-ui)", whiteSpace: "nowrap" }}>
-                엔드투엔드 파이프라인 실행
+                오프라인 분석·검증
               </strong>
               <StatusPill
                 label={

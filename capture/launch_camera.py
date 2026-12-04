@@ -25,8 +25,10 @@ def main():
             subprocess.run([str(python), '-m', 'pip', 'install', '-r', str(HERE / 'requirements.txt')], check=True)
             subprocess.run([str(python), '-c', CHECK], check=True)
         print(f'Using: {python}', flush=True)
-        args = ['--help'] if '--check' in sys.argv else ['--preview']
-        result = subprocess.run([str(python), '-m', 'capture.camera_recorder', *args], cwd=HERE.parent, stdout=log, stderr=log)
+        studio = '--studio' in sys.argv and '--check' not in sys.argv
+        module = 'capture.box_studio' if studio else 'capture.camera_recorder'
+        args = [] if studio else (['--help'] if '--check' in sys.argv else ['--preview'])
+        result = subprocess.run([str(python), '-m', module, *args], cwd=HERE.parent, stdout=log, stderr=log)
         if result.returncode:
             raise RuntimeError('Camera UI failed; see capture/launcher.log')
 

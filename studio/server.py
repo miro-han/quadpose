@@ -8,9 +8,12 @@ from __future__ import annotations
 
 import argparse
 import csv
+import errno
 import json
 import mimetypes
 import os
+import re
+import socket
 import subprocess
 import sys
 import threading
@@ -28,6 +31,8 @@ import numpy as np
 
 from capture.camera_core import CaptureGroup, discover
 from perception.segmentation.sam_session import ROOT, SamSession, visualize
+from studio.stereo import StereoSession
+from studio.motion_library import MotionLibrary
 
 STUDIO_DIR = Path(__file__).resolve().parent
 DIST_DIR = STUDIO_DIR / "frontend" / "dist"
@@ -66,6 +71,8 @@ class StudioState:
     def __init__(self) -> None:
         self.lock = threading.RLock()
         self.group = CaptureGroup()
+        self.motion = MotionLibrary(ROOT)
+        self.stereo: StereoSession | None = None
         self.devices: dict[str, dict[str, Any]] = {}
         self.last_recording: Any = None
         self.recording_start_wall: float | None = None
@@ -269,11 +276,8 @@ class StudioState:
         self, slots: dict[str, str], resolution: str = "1280x720", fps: int = 30
     ) -> dict[str, Any]:
         with self.lock:
-            if self.group.workers:
-                self.group.disconnect()
-                deadline = time.monotonic() + 3.0
-                while not self.group.clear_stopped() and time.monotonic() < deadline:
-                    time.sleep(0.05)
+            if self.group.recording:
+                raise RuntimeError("녹화를 마친 후 카메라 연결을 변경하세요.")
             selected: dict[int, dict[str, Any]] = {}
             for slot_str, dev_key in slots.items():
                 if not dev_key or dev_key == "none":
@@ -282,11 +286,26 @@ class StudioState:
                     raise ValueError(f"알 수 없는 카메라 장치입니다: {dev_key}")
                 selected[int(slot_str)] = self.devices[dev_key]
             w, h = map(int, resolution.split("x"))
+            if not selected or not set(selected).issubset(range(1, 5)):
+                raise ValueError("1~4번 슬롯에 카메라를 선택하세요.")
+            if len({d["path"] for d in selected.values()}) != len(selected):
+                raise ValueError("각 슬롯에 서로 다른 카메라를 선택하세요.")
+            if self.group.workers:
+                self.camera_disconnect()
+            track_three = {1, 2, 3}.issubset(selected)
+            self.group.history_size = 6 if track_three else 0
             self.group.connect(selected, (w, h), int(fps))
+            if track_three:
+                self.stereo = StereoSession(self.group.workers, ROOT / "outputs" / "pair_calibration")
         return self.camera_status()
 
     def camera_disconnect(self) -> dict[str, Any]:
         with self.lock:
+            if self.group.recording:
+                self.camera_record_stop()
+            if self.stereo:
+                self.stereo.closed.set()
+                self.stereo = None
             self.group.disconnect()
             deadline = time.monotonic() + 4.0
             while not self.group.clear_stopped() and time.monotonic() < deadline:
@@ -297,7 +316,15 @@ class StudioState:
     def camera_record_start(self, directory: str, fps: int = 30, note: str = "") -> dict[str, Any]:
         target_dir = directory.strip() or str(ROOT / "recordings")
         with self.lock:
-            rec = self.group.start_recording(target_dir, int(fps), note)
+            minimum = self.stereo.recording_minimum() if self.stereo else None
+            rec = self.group.start_recording(target_dir, int(fps), note, minimum=minimum)
+            self.motion.add_root(rec.folder.parent)
+            try:
+                if self.stereo:
+                    self.stereo.attach_take(rec)
+            except Exception:
+                self.group.stop_recording()
+                raise
             self.last_recording = rec
             self.recording_start_wall = time.monotonic()
         return self.camera_status()
@@ -305,6 +332,8 @@ class StudioState:
     def camera_record_stop(self) -> dict[str, Any]:
         with self.lock:
             rec = self.group.stop_recording()
+            if self.stereo:
+                self.stereo.detach_take()
             if rec is not None:
                 self.last_recording = rec
             self.recording_start_wall = None
@@ -313,10 +342,11 @@ class StudioState:
     def camera_status(self) -> dict[str, Any]:
         now_ns = time.perf_counter_ns()
         with self.lock:
-            self.group.clear_stopped()
             rec = self.group.recording
             if rec is not None and rec.done.is_set():
                 self.group.stop_recording()
+                if self.stereo:
+                    self.stereo.detach_take()
                 self.last_recording = rec
                 rec = None
                 self.recording_start_wall = None
@@ -351,11 +381,14 @@ class StudioState:
                             "status": "수신 지연" if stalled else state,
                             "error": err,
                             "fps": round(float(rate), 1),
+                            "capture_backend": worker.actual.get("backend"),
+                            "requested_fps": worker.requested_fps,
                             "size_px": worker.actual.get("size_px"),
                             "stalled": stalled,
                             "written": rec.counts.get(slot, 0) if rec else 0,
                             "dropped": rec.dropped.get(slot, 0) if rec else 0,
                             "device_name": worker.device.get("name", ""),
+                            "device_key": f"[{worker.device['index']}] {worker.device['name']}",
                         }
                     )
 
@@ -363,7 +396,7 @@ class StudioState:
             last = rec or self.last_recording
             rec_info = {
                 "active": active_rec,
-                "ready": self.group.ready(),
+                "ready": self.group.ready(self.stereo.recording_minimum() if self.stereo else None),
                 "elapsed_s": round(time.monotonic() - self.recording_start_wall, 1)
                 if active_rec and self.recording_start_wall
                 else 0.0,
@@ -373,12 +406,47 @@ class StudioState:
                 "total_dropped": sum(last.dropped.values()) if last else 0,
                 "error": last.error if last else "",
                 "done": bool(last.done.is_set()) if last else False,
+                "motion_status": getattr(last, "motion_status", ""),
+                "has_motion": bool(last and last.done.is_set() and
+                                   (last.folder / "motion_pose.csv").is_file() and
+                                   "저장 중" not in getattr(last, "motion_status", "")),
             }
             return {
                 "connected": bool(self.group.workers),
                 "slots": slots,
+                "stereo": self.stereo.status() if self.stereo else None,
                 "recording": rec_info,
             }
+
+    def stereo_action(self, action, params):
+        with self.lock:
+            stereo = self.stereo
+            if stereo is None:
+                raise ValueError("CAM 01·02·03에 서로 다른 카메라를 연결하세요.")
+            if action == "scene":
+                return stereo.scene(params.get('trail_id'), params.get('trail_cursor', 0), params.get('known_calibration'),
+                                    params.get('known_shape'), params.get('preview_model'))
+            if action == "segment_reference":
+                stereo.start_rotation_segment()
+                return stereo.status()
+            if self.group.recording:
+                raise ValueError("녹화를 마친 후 보정이나 추적 설정을 변경하세요.")
+            if action == "freeze":
+                return stereo.freeze()
+            if action == "recognize":
+                return stereo.freeze(recognize=True)
+            if action == "calibrate":
+                stereo.calibrate()
+            elif action == "autotrack":
+                stereo.start_automatic(assist=params.get('assist', True) is True, model=params.get('model','cuboid'))
+            elif action == "rotation_reference":
+                stereo.reset_rotation_reference()
+            elif action == "start":
+                stereo.start(params.get("token"), params.get("points"), params.get("use_sam") is True,
+                             int(params.get("source_slot", 1)))
+            elif action == "stop":
+                stereo.reset()
+            return stereo.status()
 
     # ---- SAM 2.1 Interactive Tracking ----
 
@@ -915,6 +983,21 @@ class StudioState:
             ),
             "camera.disconnect": lambda p: self.camera_disconnect(),
             "camera.status": lambda p: self.camera_status(),
+            "motion.list": lambda p: self.motion.list(),
+            "motion.samples": lambda p: self.motion.samples(str(p.get("id", "")), p.get("segment_start")),
+            "motion.replay": lambda p: self.motion.build_replay(str(p.get("id", ""))),
+            "motion.replay_status": lambda p: self.motion.replay_status(str(p.get("id", ""))),
+            "motion.generate_variant": lambda p: self.motion.generate_variant(str(p.get("id", "")), str(p.get("variant", ""))),
+            "motion.variant_status": lambda p: self.motion.variant_status(str(p.get("id", "")), str(p.get("variant", ""))),
+            "stereo.calibrate": lambda p: self.stereo_action("calibrate", p),
+            "stereo.autotrack": lambda p: self.stereo_action("autotrack", p),
+            "stereo.scene": lambda p: self.stereo_action("scene", p),
+            "stereo.rotation_reference": lambda p: self.stereo_action("rotation_reference", p),
+            "stereo.segment_reference": lambda p: self.stereo_action("segment_reference", p),
+            "stereo.freeze": lambda p: self.stereo_action("freeze", p),
+            "stereo.recognize": lambda p: self.stereo_action("recognize", p),
+            "stereo.start": lambda p: self.stereo_action("start", p),
+            "stereo.stop": lambda p: self.stereo_action("stop", p),
             "camera.record_start": lambda p: self.camera_record_start(
                 str(p.get("directory", "")),
                 int(p.get("fps", 30)),
@@ -941,7 +1024,9 @@ class StudioState:
         return handlers[method](params)
 
 
-STATE = StudioState()
+# A spawned camera-analysis process imports the launcher under __mp_main__.
+# Only the serving process needs Studio devices and the CUDA availability check.
+STATE = None if __name__ == '__mp_main__' else StudioState()
 
 
 class StudioHandler(BaseHTTPRequestHandler):
@@ -1047,6 +1132,32 @@ class StudioHandler(BaseHTTPRequestHandler):
             self._send_json({"ok": True, "compute": STATE.device_info})
             return
 
+        if path == "/api/stereo/preview.jpg":
+            session = STATE.stereo
+            frame = session.preview() if session else None
+            if frame is None:
+                self.send_response(HTTPStatus.NO_CONTENT)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            jpeg = _encode_jpeg(frame)
+            self.send_response(HTTPStatus.OK)
+            self._send_cors()
+            self.send_header("Content-Type", "image/jpeg")
+            self.send_header("Content-Length", str(len(jpeg)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(jpeg)
+            return
+
+        if path == "/api/stereo/stream":
+            self._serve_mjpeg(None)
+            return
+
+        if path.startswith("/api/motion/"):
+            self._serve_motion(path)
+            return
+
         if path.startswith("/api/cameras/") and path.endswith("/stream"):
             parts = path.strip("/").split("/")
             if len(parts) == 4 and parts[2].isdigit():
@@ -1091,7 +1202,86 @@ class StudioHandler(BaseHTTPRequestHandler):
 
         self._serve_static(path)
 
-    def _serve_mjpeg(self, slot: int) -> None:
+    def _serve_motion(self, path: str) -> None:
+        parts = path.strip("/").split("/")
+        try:
+            if len(parts) < 4:
+                raise ValueError
+            key = parts[2]
+            _, folder, _ = STATE.motion.entry(key)
+            if len(parts) == 4 and parts[3] == "motion_frd.csv":
+                body = STATE.motion.frd_csv(key)
+                self.send_response(HTTPStatus.OK)
+                self._send_cors()
+                self.send_header("Content-Type", "text/csv; charset=utf-8")
+                self.send_header("Content-Disposition", 'attachment; filename="motion_frd.csv"')
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            if len(parts) == 4 and parts[3] in ("motion_replay.mp4", "motion_pose.csv"):
+                target = folder / parts[3]
+                if not target.is_file():
+                    raise ValueError
+                self._send_motion_file(target)
+                return
+            if len(parts) == 6 and parts[3] == "frame" and parts[5].endswith(".jpg"):
+                frame = STATE.motion.frame(key, int(parts[4]), int(parts[5][:-4]))
+                if frame is not None:
+                    jpeg = _encode_jpeg(frame, max_width=720)
+                    self.send_response(200)
+                    self._send_cors()
+                    self.send_header("Content-Type", "image/jpeg")
+                    self.send_header("Content-Length", str(len(jpeg)))
+                    self.end_headers()
+                    self.wfile.write(jpeg)
+                    return
+        except (ValueError, FileNotFoundError):
+            pass
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            return
+        self._send_json({"error": "촬영 파일을 찾을 수 없습니다."}, 404)
+
+    def _send_motion_file(self, path: Path) -> None:
+        with path.open("rb") as src:
+            size = os.fstat(src.fileno()).st_size
+            start, end = 0, size - 1
+            requested = self.headers.get("Range")
+            if requested:
+                match = re.fullmatch(r"bytes=(\d*)-(\d*)", requested)
+                if match:
+                    left, right = match.groups()
+                    if left:
+                        start = int(left)
+                        end = min(end, int(right)) if right else end
+                    elif right:
+                        start = max(0, size - int(right))
+                if not match or not any(match.groups()) or start > end:
+                    self.send_response(416)
+                    self.send_header("Content-Range", f"bytes */{size}")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+            self.send_response(206 if requested else 200)
+            self._send_cors()
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Content-Type", "video/mp4" if path.suffix == ".mp4" else "text/csv; charset=utf-8")
+            if path.suffix == ".csv":
+                self.send_header("Content-Disposition", 'attachment; filename="motion_pose.csv"')
+            if requested:
+                self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+            remaining = end - start + 1
+            self.send_header("Content-Length", str(remaining))
+            self.end_headers()
+            src.seek(start)
+            while remaining:
+                chunk = src.read(min(remaining, 128 * 1024))
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+                remaining -= len(chunk)
+
+    def _serve_mjpeg(self, slot: int | None) -> None:
         boundary = b"frame"
         self.send_response(HTTPStatus.OK)
         self._send_cors()
@@ -1103,15 +1293,21 @@ class StudioHandler(BaseHTTPRequestHandler):
         self.close_connection = True
 
         last_seq = -1
+        session = STATE.stereo
         try:
             while True:
-                worker = STATE.group.workers.get(slot)
-                if worker is None:
-                    break
-                frame, seq, _, _, _, _ = worker.snapshot()
+                if slot is None:
+                    if session is None or session.closed.is_set():
+                        break
+                    frame, seq = session.preview_update(last_seq)
+                else:
+                    worker = STATE.group.workers.get(slot)
+                    if worker is None:
+                        break
+                    frame, seq, _, _, _, _ = worker.snapshot()
                 if frame is not None and seq != last_seq:
                     last_seq = seq
-                    jpeg = _encode_jpeg(frame, max_width=640, quality=78)
+                    jpeg = _encode_jpeg(frame, max_width=1080 if slot is None else 640, quality=78)
                     header = (
                         b"--"
                         + boundary
@@ -1161,6 +1357,16 @@ class StudioHandler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
 
+class StudioHTTPServer(ThreadingHTTPServer):
+    # On Windows SO_REUSEADDR can let two listeners split requests for one port.
+    allow_reuse_address = os.name != "nt"
+
+    def server_bind(self):
+        if os.name == "nt":
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Team 7 Studio local server")
     parser.add_argument("--host", default="127.0.0.1")
@@ -1169,7 +1375,13 @@ def main() -> None:
     args = parser.parse_args()
 
     cv2.setNumThreads(2)
-    server = ThreadingHTTPServer((args.host, args.port), StudioHandler)
+    try:
+        server = StudioHTTPServer((args.host, args.port), StudioHandler)
+    except OSError as exc:
+        if exc.errno == errno.EADDRINUSE or getattr(exc, "winerror", None) in (10013, 10048):
+            parser.exit(1, f"{args.host}:{args.port}에서 서버를 시작할 수 없습니다. "
+                           "같은 포트에서 실행 중인 Studio가 있는지 확인하세요.\n")
+        raise
     server.daemon_threads = True
     url = f"http://{args.host}:{args.port}"
     print(f"Team 7 Studio running at {url} (Compute: {STATE.device_info['name']})")
@@ -1180,7 +1392,7 @@ def main() -> None:
     except KeyboardInterrupt:
         pass
     finally:
-        STATE.group.disconnect()
+        STATE.camera_disconnect()
         server.server_close()
 
 

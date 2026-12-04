@@ -14,6 +14,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+replay = ["matplotlib", "Pillow", "imageio-ffmpeg"]
 capture = [
     "cv2-enumerate-cameras",
 ]
