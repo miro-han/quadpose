@@ -1,1 +1,1 @@
-include rig/native/edge_kernels.cpp
+include rig/native/edge_kernels.cpp rig/native/fit_edges.cpp rig/native/edge_kernels.h

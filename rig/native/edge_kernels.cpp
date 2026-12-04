@@ -5,12 +5,11 @@
 #include <limits>
 #include <string>
 
-#include <pybind11/numpy.h>
+#include "edge_kernels.h"
 
 namespace py = pybind11;
 
 namespace {
-constexpr int samples_per_edge = 11;
 constexpr int scan_radius = 9;
 constexpr int minimum_support = 6;
 
@@ -49,6 +48,7 @@ Pixel scan_pixel(Pixel origin, Pixel normal, int offset) {
     return {round_to_even(origin.x + normal.x * offset),
             round_to_even(origin.y + normal.y * offset)};
 }
+}  // namespace
 
 py::tuple edge_scan(const py::array& uv_array, const py::array& normal_array,
                     const py::array& gx_array, const py::array& gy_array,
@@ -159,10 +159,9 @@ py::tuple edge_scan(const py::array& uv_array, const py::array& normal_array,
     }
     return py::make_tuple(residual_array, matched_array, supported_array);
 }
-}  // namespace
-
 PYBIND11_MODULE(_edge_kernels, module) {
     module.def("edge_scan", &edge_scan, py::arg("uv").noconvert(), py::arg("normals").noconvert(),
                py::arg("gx").noconvert(), py::arg("gy").noconvert(), py::arg("canny").noconvert(),
                py::arg("scale"), py::arg("subpixel"));
+    bind_fit_edges(module);
 }

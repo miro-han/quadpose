@@ -1,0 +1,690 @@
+{
+  "reference_commit": "51af0b0",
+  "reference": "v0.9.3 native pixel scan and Python fit loop",
+  "environment": {
+    "OPENBLAS_NUM_THREADS": 1,
+    "primary_opencv_threads": 2,
+    "assist_opencv_threads": 1
+  },
+  "replay_and_paced_runs": {
+    "normal": {
+      "hybrid": [
+        {
+          "backend": "native",
+          "dur_s": 3.0,
+          "bundles": 48,
+          "full_6dof": 48,
+          "full_pct": 100.0,
+          "pos_only": 0,
+          "three_cam_pct": 77.08,
+          "max_rot_gap_s": 0.139,
+          "jumps_gt25_deg": 0,
+          "assist_published": 0,
+          "assist_agree": 0,
+          "lat_p50_ms": 96.99,
+          "lat_p95_ms": 118.72,
+          "lat_p99_ms": 161.05,
+          "lat_max_ms": 185.64,
+          "estimate_hz": 10.775558957980207,
+          "replay_hz": 5.836418823020433,
+          "decoded": {
+            "1": 46,
+            "3": 45,
+            "2": 45
+          },
+          "stage_s": {
+            "decode": 0.6779188999134931,
+            "feed": 2.881333600023936,
+            "estimate": 4.454525300003297,
+            "output": 0.021696699972380884
+          },
+          "wall_s": 8.224221299999044,
+          "cpu_s": 11.171875,
+          "sources": {
+            "silhouette": 37,
+            "surface": 11
+          }
+        },
+        {
+          "backend": "native",
+          "dur_s": 3.0,
+          "bundles": 48,
+          "full_6dof": 48,
+          "full_pct": 100.0,
+          "pos_only": 0,
+          "three_cam_pct": 77.08,
+          "max_rot_gap_s": 0.139,
+          "jumps_gt25_deg": 0,
+          "assist_published": 0,
+          "assist_agree": 0,
+          "lat_p50_ms": 127.91,
+          "lat_p95_ms": 150.91,
+          "lat_p99_ms": 152.48,
+          "lat_max_ms": 153.18,
+          "estimate_hz": 8.721352989981336,
+          "replay_hz": 4.840515306737342,
+          "decoded": {
+            "1": 46,
+            "3": 45,
+            "2": 45
+          },
+          "stage_s": {
+            "decode": 0.7128539999830537,
+            "feed": 3.5609345999764628,
+            "estimate": 5.503733200013812,
+            "output": 0.02655870000307914
+          },
+          "wall_s": 9.916299600001366,
+          "cpu_s": 14.21875,
+          "sources": {
+            "silhouette": 37,
+            "surface": 11
+          }
+        }
+      ],
+      "fused": [
+        {
+          "backend": "native",
+          "dur_s": 3.0,
+          "bundles": 48,
+          "full_6dof": 48,
+          "full_pct": 100.0,
+          "pos_only": 0,
+          "three_cam_pct": 77.08,
+          "max_rot_gap_s": 0.139,
+          "jumps_gt25_deg": 0,
+          "assist_published": 0,
+          "assist_agree": 0,
+          "lat_p50_ms": 75.51,
+          "lat_p95_ms": 96.92,
+          "lat_p99_ms": 113.7,
+          "lat_max_ms": 117.52,
+          "estimate_hz": 13.786411492408945,
+          "replay_hz": 7.060439747138607,
+          "decoded": {
+            "1": 46,
+            "3": 45,
+            "2": 45
+          },
+          "stage_s": {
+            "decode": 0.5834248999744887,
+            "feed": 2.5773631000047317,
+            "estimate": 3.4816892000089865,
+            "output": 0.01955810001527425
+          },
+          "wall_s": 6.798443399995449,
+          "cpu_s": 10.234375,
+          "sources": {
+            "silhouette": 37,
+            "surface": 11
+          }
+        },
+        {
+          "backend": "native",
+          "dur_s": 3.0,
+          "bundles": 48,
+          "full_6dof": 48,
+          "full_pct": 100.0,
+          "pos_only": 0,
+          "three_cam_pct": 77.08,
+          "max_rot_gap_s": 0.139,
+          "jumps_gt25_deg": 0,
+          "assist_published": 0,
+          "assist_agree": 0,
+          "lat_p50_ms": 100.42,
+          "lat_p95_ms": 116.98,
+          "lat_p99_ms": 119.4,
+          "lat_max_ms": 120.81,
+          "estimate_hz": 11.200796824820587,
+          "replay_hz": 5.805424872013892,
+          "decoded": {
+            "1": 46,
+            "3": 45,
+            "2": 45
+          },
+          "stage_s": {
+            "decode": 0.6952810999719077,
+            "feed": 3.1338083000082406,
+            "estimate": 4.2854093999485485,
+            "output": 0.026781500018842053
+          },
+          "wall_s": 8.268128700001398,
+          "cpu_s": 12.625,
+          "sources": {
+            "silhouette": 37,
+            "surface": 11
+          }
+        }
+      ]
+    },
+    "compound": {
+      "hybrid": [
+        {
+          "backend": "native",
+          "dur_s": 5.0,
+          "bundles": 80,
+          "full_6dof": 71,
+          "full_pct": 88.75,
+          "pos_only": 0,
+          "three_cam_pct": 42.25,
+          "max_rot_gap_s": 0.217,
+          "jumps_gt25_deg": 0,
+          "assist_published": 0,
+          "assist_agree": 0,
+          "lat_p50_ms": 99.85,
+          "lat_p95_ms": 546.34,
+          "lat_p99_ms": 897.25,
+          "lat_max_ms": 900.91,
+          "estimate_hz": 5.443304412376787,
+          "replay_hz": 3.813822495985273,
+          "decoded": {
+            "3": 74,
+            "2": 75,
+            "1": 75
+          },
+          "stage_s": {
+            "decode": 1.0471745000322699,
+            "feed": 5.066189699980896,
+            "estimate": 14.696954999999434,
+            "output": 0.03273830003308831
+          },
+          "wall_s": 20.976330200006487,
+          "cpu_s": 27.015625,
+          "sources": {
+            "silhouette": 24,
+            "prior_edge": 9,
+            "surface": 38,
+            "gap": 9
+          }
+        },
+        {
+          "backend": "native",
+          "dur_s": 5.0,
+          "bundles": 80,
+          "full_6dof": 71,
+          "full_pct": 88.75,
+          "pos_only": 0,
+          "three_cam_pct": 42.25,
+          "max_rot_gap_s": 0.217,
+          "jumps_gt25_deg": 0,
+          "assist_published": 0,
+          "assist_agree": 0,
+          "lat_p50_ms": 131.95,
+          "lat_p95_ms": 801.04,
+          "lat_p99_ms": 1276.98,
+          "lat_max_ms": 1280.85,
+          "estimate_hz": 4.083301827683973,
+          "replay_hz": 2.974126445714339,
+          "decoded": {
+            "3": 74,
+            "2": 75,
+            "1": 75
+          },
+          "stage_s": {
+            "decode": 1.2532039000361692,
+            "feed": 5.894224999945436,
+            "estimate": 19.59198789999209,
+            "output": 0.041705300034664106
+          },
+          "wall_s": 26.898654600001464,
+          "cpu_s": 33.921875,
+          "sources": {
+            "silhouette": 24,
+            "prior_edge": 9,
+            "surface": 38,
+            "gap": 9
+          }
+        }
+      ],
+      "fused": [
+        {
+          "backend": "native",
+          "dur_s": 5.0,
+          "bundles": 80,
+          "full_6dof": 71,
+          "full_pct": 88.75,
+          "pos_only": 0,
+          "three_cam_pct": 42.25,
+          "max_rot_gap_s": 0.217,
+          "jumps_gt25_deg": 0,
+          "assist_published": 0,
+          "assist_agree": 0,
+          "lat_p50_ms": 98.15,
+          "lat_p95_ms": 432.49,
+          "lat_p99_ms": 693.79,
+          "lat_max_ms": 749.62,
+          "estimate_hz": 6.3121001175856595,
+          "replay_hz": 4.037830168388756,
+          "decoded": {
+            "3": 74,
+            "2": 75,
+            "1": 75
+          },
+          "stage_s": {
+            "decode": 1.3166448000702076,
+            "feed": 5.653933500005223,
+            "estimate": 12.674070200046117,
+            "output": 0.04386159995192429
+          },
+          "wall_s": 19.81262129999959,
+          "cpu_s": 27.59375,
+          "sources": {
+            "silhouette": 24,
+            "prior_edge": 9,
+            "surface": 38,
+            "gap": 9
+          }
+        },
+        {
+          "backend": "native",
+          "dur_s": 5.0,
+          "bundles": 80,
+          "full_6dof": 71,
+          "full_pct": 88.75,
+          "pos_only": 0,
+          "three_cam_pct": 42.25,
+          "max_rot_gap_s": 0.217,
+          "jumps_gt25_deg": 0,
+          "assist_published": 0,
+          "assist_agree": 0,
+          "lat_p50_ms": 93.32,
+          "lat_p95_ms": 392.95,
+          "lat_p99_ms": 626.42,
+          "lat_max_ms": 630.87,
+          "estimate_hz": 6.8629964636670575,
+          "replay_hz": 4.327216682735695,
+          "decoded": {
+            "3": 74,
+            "2": 75,
+            "1": 75
+          },
+          "stage_s": {
+            "decode": 1.266561200049182,
+            "feed": 5.390857800077356,
+            "estimate": 11.656715900047857,
+            "output": 0.03790020000451477
+          },
+          "wall_s": 18.48763440000039,
+          "cpu_s": 25.5,
+          "sources": {
+            "silhouette": 24,
+            "prior_edge": 9,
+            "surface": 38,
+            "gap": 9
+          }
+        }
+      ]
+    },
+    "occlusion": {
+      "hybrid": [
+        {
+          "backend": "native",
+          "dur_s": 11.61,
+          "bundles": 180,
+          "full_6dof": 177,
+          "full_pct": 98.33,
+          "pos_only": 0,
+          "three_cam_pct": 71.19,
+          "max_rot_gap_s": 0.173,
+          "jumps_gt25_deg": 0,
+          "assist_published": 0,
+          "assist_agree": 41,
+          "lat_p50_ms": 143.78,
+          "lat_p95_ms": 283.17,
+          "lat_p99_ms": 756.4,
+          "lat_max_ms": 1380.76,
+          "estimate_hz": 6.066773129543003,
+          "replay_hz": 3.7285740907737193,
+          "decoded": {
+            "2": 172,
+            "3": 171,
+            "1": 169
+          },
+          "stage_s": {
+            "decode": 3.0097676999648684,
+            "feed": 15.344180900036008,
+            "estimate": 29.669809000020905,
+            "output": 0.111634199936816
+          },
+          "wall_s": 48.275827599994955,
+          "cpu_s": 65.71875,
+          "sources": {
+            "silhouette": 124,
+            "surface": 52,
+            "gap": 3,
+            "prior_edge": 1
+          }
+        }
+      ],
+      "fused": [
+        {
+          "backend": "native",
+          "dur_s": 11.61,
+          "bundles": 180,
+          "full_6dof": 177,
+          "full_pct": 98.33,
+          "pos_only": 0,
+          "three_cam_pct": 71.19,
+          "max_rot_gap_s": 0.173,
+          "jumps_gt25_deg": 0,
+          "assist_published": 0,
+          "assist_agree": 41,
+          "lat_p50_ms": 108.61,
+          "lat_p95_ms": 161.66,
+          "lat_p99_ms": 419.0,
+          "lat_max_ms": 601.02,
+          "estimate_hz": 8.46287363900508,
+          "replay_hz": 4.816462643627667,
+          "decoded": {
+            "2": 172,
+            "3": 171,
+            "1": 169
+          },
+          "stage_s": {
+            "decode": 2.7400514000692056,
+            "feed": 13.140072099908139,
+            "estimate": 21.269371099951968,
+            "output": 0.09814110002480447
+          },
+          "wall_s": 37.371825200003514,
+          "cpu_s": 54.609375,
+          "sources": {
+            "silhouette": 124,
+            "surface": 52,
+            "gap": 3,
+            "prior_edge": 1
+          }
+        }
+      ]
+    },
+    "pace": {
+      "hybrid": [
+        {
+          "assist_enabled": true,
+          "duration_s": 6.503,
+          "primary": 16,
+          "assist": 0,
+          "position_only": 0,
+          "longest_rotation_gap_s": {
+            "primary": 1.243,
+            "published": 1.243
+          },
+          "age_p50_p95_ms": {
+            "primary": [
+              218.9,
+              288.6
+            ],
+            "assist": []
+          },
+          "input": "20261203_050140_e753f6",
+          "interval": [
+            5,
+            11
+          ],
+          "backend": "native",
+          "opencv_threads": 2,
+          "input_frames": {
+            "2": 180,
+            "1": 180,
+            "3": 180
+          },
+          "processed_bundles": 29,
+          "selected_frames": 87,
+          "unselected_frames": 453,
+          "completed_after_last_input": 2,
+          "drain_s": 0.5,
+          "predecoded": true,
+          "arrival_lag_p50_p95_ms": [
+            0.48,
+            1.69
+          ],
+          "compute_p50_p95_ms": [
+            197.26,
+            290.2
+          ],
+          "compute_p99_ms": 381.5,
+          "full_pose_hz": 2.46,
+          "forced_gap_ms": 0,
+          "assist_during_gap": 0,
+          "primary_after_gap": false
+        },
+        {
+          "assist_enabled": true,
+          "duration_s": 6.504,
+          "primary": 21,
+          "assist": 0,
+          "position_only": 0,
+          "longest_rotation_gap_s": {
+            "primary": 1.295,
+            "published": 1.295
+          },
+          "age_p50_p95_ms": {
+            "primary": [
+              225.3,
+              317.9
+            ],
+            "assist": []
+          },
+          "input": "20261203_050140_e753f6",
+          "interval": [
+            5,
+            11
+          ],
+          "backend": "native",
+          "opencv_threads": 2,
+          "input_frames": {
+            "2": 180,
+            "1": 180,
+            "3": 180
+          },
+          "processed_bundles": 31,
+          "selected_frames": 93,
+          "unselected_frames": 447,
+          "completed_after_last_input": 2,
+          "drain_s": 0.5,
+          "predecoded": true,
+          "arrival_lag_p50_p95_ms": [
+            0.47,
+            1.4
+          ],
+          "compute_p50_p95_ms": [
+            197.96,
+            241.27
+          ],
+          "compute_p99_ms": 282.98,
+          "full_pose_hz": 3.23,
+          "forced_gap_ms": 0,
+          "assist_during_gap": 0,
+          "primary_after_gap": false
+        }
+      ],
+      "fused": [
+        {
+          "assist_enabled": true,
+          "duration_s": 6.504,
+          "primary": 20,
+          "assist": 0,
+          "position_only": 0,
+          "longest_rotation_gap_s": {
+            "primary": 1.472,
+            "published": 1.472
+          },
+          "age_p50_p95_ms": {
+            "primary": [
+              200.7,
+              247.4
+            ],
+            "assist": []
+          },
+          "input": "20261203_050140_e753f6",
+          "interval": [
+            5,
+            11
+          ],
+          "backend": "native",
+          "opencv_threads": 2,
+          "input_frames": {
+            "2": 180,
+            "1": 180,
+            "3": 180
+          },
+          "processed_bundles": 36,
+          "selected_frames": 108,
+          "unselected_frames": 432,
+          "completed_after_last_input": 2,
+          "drain_s": 0.5,
+          "predecoded": true,
+          "arrival_lag_p50_p95_ms": [
+            0.46,
+            1.66
+          ],
+          "compute_p50_p95_ms": [
+            167.67,
+            200.78
+          ],
+          "compute_p99_ms": 204.47,
+          "full_pose_hz": 3.08,
+          "forced_gap_ms": 0,
+          "assist_during_gap": 0,
+          "primary_after_gap": false
+        },
+        {
+          "assist_enabled": true,
+          "duration_s": 6.502,
+          "primary": 18,
+          "assist": 0,
+          "position_only": 0,
+          "longest_rotation_gap_s": {
+            "primary": 1.451,
+            "published": 1.451
+          },
+          "age_p50_p95_ms": {
+            "primary": [
+              184.5,
+              223.4
+            ],
+            "assist": []
+          },
+          "input": "20261203_050140_e753f6",
+          "interval": [
+            5,
+            11
+          ],
+          "backend": "native",
+          "opencv_threads": 2,
+          "input_frames": {
+            "2": 180,
+            "1": 180,
+            "3": 180
+          },
+          "processed_bundles": 35,
+          "selected_frames": 105,
+          "unselected_frames": 435,
+          "completed_after_last_input": 2,
+          "drain_s": 0.5,
+          "predecoded": true,
+          "arrival_lag_p50_p95_ms": [
+            0.45,
+            1.68
+          ],
+          "compute_p50_p95_ms": [
+            172.74,
+            209.58
+          ],
+          "compute_p99_ms": 261.01,
+          "full_pose_hz": 2.77,
+          "forced_gap_ms": 0,
+          "assist_during_gap": 0,
+          "primary_after_gap": false
+        }
+      ]
+    }
+  },
+  "pose_parity": {
+    "normal": {
+      "rows": 48,
+      "full_6dof": 48,
+      "exact_discrete_output": true,
+      "max_translation_mm": 1.1102230246251565e-13,
+      "max_rotation_deg": 1.7696218240776206e-13
+    },
+    "compound": {
+      "rows": 80,
+      "full_6dof": 71,
+      "exact_discrete_output": true,
+      "max_translation_mm": 1.1274368112207334e-13,
+      "max_rotation_deg": 1.358574467014685e-13
+    },
+    "occlusion": {
+      "rows": 180,
+      "full_6dof": 177,
+      "exact_discrete_output": true,
+      "max_translation_mm": 2.412700407616002e-13,
+      "max_rotation_deg": 4.4583401834714853e-13
+    }
+  },
+  "paired_prototype": {
+    "normal": {
+      "calls": 178,
+      "successes": 138,
+      "max_mm": 4.121492704044909e-13,
+      "max_deg": 5.786119229347068e-13,
+      "micro": {
+        "baseline": {
+          "n": 178,
+          "total_s": 1.5757155,
+          "median_ms": 7.9912
+        },
+        "prototype": {
+          "n": 178,
+          "total_s": 0.4377988,
+          "median_ms": 2.49245
+        }
+      }
+    },
+    "compound": {
+      "calls": 722,
+      "successes": 407,
+      "max_mm": 2.618455766672135e-13,
+      "max_deg": 2.5447167887453937e-13,
+      "micro": {
+        "baseline": {
+          "n": 722,
+          "total_s": 7.5457576,
+          "median_ms": 11.48515
+        },
+        "prototype": {
+          "n": 722,
+          "total_s": 2.083447,
+          "median_ms": 3.17165
+        }
+      }
+    }
+  },
+  "studio_variant_parity": {
+    "online_hw": {
+      "rows": 81,
+      "exact": true,
+      "diagnostics": 0
+    },
+    "partial_geometric": {
+      "rows": 81,
+      "exact": true,
+      "diagnostics": 21
+    }
+  },
+  "wheel_sha256": {
+    "quadpose-0.9.3-cp312-cp312-win_amd64.whl": "b23de28bb34085121fb4591cd15223532e2b4d98ad25713c16d38ef8eaa25407",
+    "quadpose-0.9.3-py3-none-any.whl": "51145030d13de46a8d7e7c80dd2a8a44d910c1cf860d6680719c14e37146d682"
+  },
+  "unittest": {
+    "python": {
+      "passed": 150,
+      "skipped": 1
+    },
+    "native": {
+      "passed": 150,
+      "skipped": 1
+    }
+  }
+}

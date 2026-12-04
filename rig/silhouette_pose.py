@@ -7,13 +7,15 @@ import numpy as np
 
 from pose.fusion import EDGES, EDGE_AXES, Pose, visible
 from rig.box_motion import TrackingGap
-from rig.native import edge_scan
+from rig.native import edge_scan, fit_edge_pose
 
 
 angles = np.arange(24) * np.pi / 12
 DIRECTIONS = np.stack((np.cos(angles), np.sin(angles)))
 EDGE_FRACTIONS = np.linspace(.12, .88, 11)[None, :, None]
 NORMAL_OFFSETS = np.arange(-9, 10)
+EDGE_LAYOUT = np.column_stack((EDGES, EDGE_AXES)).astype(np.float64)
+MONOCULAR_REGULARIZER = np.diag([18., 18., 18., 80., 80., 80.])
 OPEN_KERNEL = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
 
 
@@ -303,7 +305,32 @@ def observed_edges(detector, pose, i, gradient, scale, *, subpixel=True, matches
     return error, jacobian, (segments, supported), verified
 
 
+def _edge_step(jacobian, residual, monocular):
+    if np.linalg.matrix_rank(jacobian) < 6:
+        return None
+    if monocular:
+        # A single view weakly constrains range and out-of-plane rotation.
+        jacobian = np.vstack((jacobian, MONOCULAR_REGULARIZER))
+        residual = np.r_[residual, np.zeros(6)]
+    return solve_step(jacobian, residual)
+
+
 def fit_edges(detector, pose, gradients, scale, *, first_views=None, view_dt=None, lin_vel=None, ang_vel=None, subpixel=True):
+    if fit_edge_pose is not None:
+        cameras = tuple((cam.rotation, cam.center, cam.intrinsic, detector.geometry.dist[i],
+                         cam.image_size or (-1, -1))
+                        for i, cam in enumerate(detector.cameras[:len(gradients)]))
+        fit = fit_edge_pose(
+            pose.rotation, pose.translation, detector.vertices, EDGE_LAYOUT, EDGE_FRACTIONS.ravel(),
+            cameras, tuple(gradients), scale, first_views,
+            () if view_dt is None else tuple(float(dt) for dt in view_dt),
+            lin_vel, ang_vel, subpixel, cv2.projectPoints, cv2.Rodrigues, _edge_step,
+        )
+        if fit is None:
+            return None
+        rotation, translation, overlays = fit
+        return Pose(rotation, translation), overlays
+
     use_async = view_dt is not None and (lin_vel is not None or ang_vel is not None)
     for iteration in range(6):
         if iteration == 0 and first_views is not None and not use_async:
@@ -325,15 +352,9 @@ def fit_edges(detector, pose, gradients, scale, *, first_views=None, view_dt=Non
         if len(residual) < 18:
             return None
         jacobian = np.concatenate([v[1] for v in views])
-        if np.linalg.matrix_rank(jacobian) < 6:
+        step = _edge_step(jacobian, residual, len(gradients) == 1)
+        if step is None:
             return None
-        if len(gradients) == 1:
-            # Monocular edge normals constrain out-of-plane rotation and range weakly;
-            # lightly regularize so steps stay near the PnP seed.
-            reg = np.diag([18., 18., 18., 80., 80., 80.])
-            step = solve_step(np.vstack((jacobian, reg)), np.r_[residual, np.zeros(6)])
-        else:
-            step = solve_step(jacobian, residual)
         if iteration == 5 or (np.linalg.norm(step[:3]) < .001 and np.linalg.norm(step[3:]) < .0001):
             return (pose, [v[2] for v in views]) if all(v[3] for v in views) else None
         if np.linalg.norm(step[:3]) > .14 or np.linalg.norm(step[3:]) > .015:

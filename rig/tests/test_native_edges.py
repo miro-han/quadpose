@@ -15,9 +15,10 @@ from tools.evaluate_partial_observation import gradient, render, rig_config
 class NativeEdgeTests(unittest.TestCase):
     def setUp(self):
         # Exercise the compiled module even when the process selects Python.
-        from rig.native._edge_kernels import edge_scan
+        from rig.native._edge_kernels import edge_scan, fit_edge_pose
 
         self.scan = edge_scan
+        self.fit = fit_edge_pose
 
     def compare(self, uv, normals, gx, gy, canny, scale):
         for subpixel in (False, True):
@@ -81,8 +82,10 @@ class NativeEdgeTests(unittest.TestCase):
     def test_production_dispatch(self):
         if native.backend == "native":
             self.assertIs(silhouette_pose.edge_scan, self.scan)
+            self.assertIs(silhouette_pose.fit_edge_pose, self.fit)
         else:
             self.assertIsNone(silhouette_pose.edge_scan)
+            self.assertIsNone(silhouette_pose.fit_edge_pose)
 
     def test_observation_jacobian_and_fit(self):
         detector = FrameDetector(rig_config())
@@ -90,9 +93,9 @@ class NativeEdgeTests(unittest.TestCase):
         seed = silhouette_pose.pose_step(truth, np.array([.003, -.001, -.009, -.001, 0., .002]))
         gradients = [gradient(detector.prepare(render(detector, truth, i)[0])) for i in range(3)]
 
-        def evaluate(scan):
+        def evaluate(scan, fit_pose):
             matches = []
-            with patch.object(silhouette_pose, "edge_scan", scan):
+            with patch.multiple(silhouette_pose, edge_scan=scan, fit_edge_pose=fit_pose):
                 error, jacobian, (segments, supported), verified = silhouette_pose.observed_edges(
                     detector, seed, 0, gradients[0], SCALE, matches=matches
                 )
@@ -105,8 +108,8 @@ class NativeEdgeTests(unittest.TestCase):
             step = silhouette_pose.solve_step(jacobian, error)
             return error, jacobian, segments, supported, matches[0], step, fit[0]
 
-        expected = evaluate(None)
-        actual = evaluate(self.scan)
+        expected = evaluate(None, None)
+        actual = evaluate(self.scan, self.fit)
         for reference, result in zip(expected[:3], actual[:3]):
             np.testing.assert_allclose(result, reference, atol=1e-12, rtol=0)
         np.testing.assert_array_equal(actual[3], expected[3])
@@ -115,3 +118,41 @@ class NativeEdgeTests(unittest.TestCase):
         np.testing.assert_allclose(actual[5], expected[5], atol=1e-12, rtol=0)
         np.testing.assert_allclose(actual[6].rotation, expected[6].rotation, atol=1e-12, rtol=0)
         np.testing.assert_allclose(actual[6].translation, expected[6].translation, atol=1e-12, rtol=0)
+
+    def test_fused_fit_with_cached_views_skew_and_degeneracy(self):
+        config = rig_config()
+        config["D"] = [np.array([.02, -.004, .0005, -.0002, 0.])] * 3
+        detector = FrameDetector(config)
+        truth = Pose(cv2.Rodrigues(np.array([.30, .34, .07]))[0], np.array([-.025, -.017, .62]))
+        seed = silhouette_pose.pose_step(truth, np.array([.003, -.001, -.009, -.001, 0., .002]))
+        offsets = (0., .012, .029)
+        linear = np.array([.02, .03, -.005])
+        angular = np.array([.02, 0., .12])
+        frames = [render(detector, silhouette_pose.shift_pose(truth, dt, linear, angular), i)[0]
+                  for i, dt in enumerate(offsets)]
+        gradients = [gradient(detector.prepare(frame)) for frame in frames]
+        cached = [silhouette_pose.observed_edges(detector, seed, i, g, SCALE) for i, g in enumerate(gradients)]
+        degenerate = [(np.zeros(20), np.zeros((20, 6)), cached[i][2], True) for i in range(3)]
+        scenarios = (
+            (gradients, {"view_dt": offsets, "lin_vel": linear, "ang_vel": angular}),
+            (gradients, {"first_views": cached}),
+            (gradients[:1], {"subpixel": False}),
+            (gradients, {"first_views": degenerate}),
+        )
+        for i, (views, kwargs) in enumerate(scenarios):
+            with self.subTest(scenario=i):
+                with patch.multiple(silhouette_pose, edge_scan=None, fit_edge_pose=None):
+                    expected = silhouette_pose.fit_edges(detector, seed, views, SCALE, **kwargs)
+                with patch.multiple(silhouette_pose, edge_scan=self.scan, fit_edge_pose=self.fit):
+                    actual = silhouette_pose.fit_edges(detector, seed, views, SCALE, **kwargs)
+                if i == 3:
+                    self.assertIsNone(expected)
+                    self.assertIsNone(actual)
+                    continue
+                self.assertIsNotNone(expected)
+                self.assertIsNotNone(actual)
+                np.testing.assert_allclose(actual[0].rotation, expected[0].rotation, atol=1e-12, rtol=0)
+                np.testing.assert_allclose(actual[0].translation, expected[0].translation, atol=1e-12, rtol=0)
+                for (segments, keep), (expected_segments, expected_keep) in zip(actual[1], expected[1], strict=True):
+                    np.testing.assert_array_equal(keep, expected_keep)
+                    np.testing.assert_allclose(segments, expected_segments, atol=1e-9, rtol=0)
