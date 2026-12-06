@@ -22,6 +22,22 @@ from studio.motion_library import MotionLibrary
 
 
 class StudioListenerTests(unittest.TestCase):
+    def test_mjpeg_subscribers_share_encodes_and_can_skip_obsolete_frames(self):
+        from studio.server import MonitorPreview
+        seq = 1
+        frame = np.zeros((12, 16, 3), np.uint8)
+        preview = MonitorPreview(lambda _: (frame, seq), 640)
+        with patch('studio.server.time.monotonic', side_effect=[1., 1.01, 1.02, 2., 2.01]), \
+             patch('studio.server._encode_jpeg', side_effect=[b'one', b'three']) as encode:
+            self.assertEqual(preview.read(None), (1, b'one'))
+            seq = 2
+            self.assertEqual(preview.read(None), (1, b'one'))
+            self.assertEqual(preview.read(1), (1, None))
+            seq = 3
+            self.assertEqual(preview.read(1), (3, b'three'))
+            self.assertEqual(preview.read(None), (3, b'three'))
+            self.assertEqual(encode.call_count, 2)
+
     def test_second_server_cannot_share_the_active_port(self):
         from studio.server import StudioHTTPServer
         with StudioHTTPServer(('127.0.0.1', 0), BaseHTTPRequestHandler) as first:

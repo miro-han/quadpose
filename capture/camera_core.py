@@ -13,6 +13,7 @@ import threading
 import time
 import uuid
 from collections import deque
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 
@@ -111,7 +112,7 @@ class CameraWorker(threading.Thread):
 
 
 class Recording:
-    """Bounded, nonblocking acquisition queue; video and CSV share frame order."""
+    """Each camera has a bounded FIFO and one owner for its AVI and timestamp CSV."""
     def __init__(self, directory, cameras, fps, note='', queue_size=48):
         directory = Path(directory)
         directory.mkdir(parents=True, exist_ok=True)
@@ -119,7 +120,8 @@ class Recording:
             raise RuntimeError('저장 공간이 300 MB 미만입니다.')
         self.folder = directory / (datetime.now(KST).strftime('%Y%m%d_%H%M%S') + '_' + uuid.uuid4().hex[:6])
         self.folder.mkdir()
-        self.queue = queue.Queue(maxsize=queue_size)
+        per_camera = math.ceil(queue_size / len(cameras))
+        self.queues = {slot: queue.Queue(maxsize=per_camera) for slot in cameras}
         self.stop_event, self.done = threading.Event(), threading.Event()
         self.error = ''
         self.start_ns = self.stop_ns = None
@@ -174,7 +176,7 @@ class Recording:
         if self.start_ns is None or stamp < self.start_ns or self.stop_event.is_set() or self.error:
             return
         try:
-            self.queue.put_nowait((slot, sequence, stamp, wall, frame))
+            self.queues[slot].put_nowait((sequence, stamp, wall, frame))
         except queue.Full:
             self.dropped[slot] += 1
 
@@ -182,32 +184,43 @@ class Recording:
         self.stop_ns = time.perf_counter_ns()
         self.stop_event.set()
 
-    def _write_loop(self):
+    def _write_camera(self, slot):
+        frames = self.queues[slot]
+        writer, file, csv_writer = self.resources[slot]
+        expected = self.metadata['cameras'][slot]['actual']['size_px']
         next_disk_check = 0
+        while not self.stop_event.is_set() or not frames.empty():
+            try:
+                sequence, stamp, wall, frame = frames.get(timeout=.1)
+            except queue.Empty:
+                continue
+            now = time.monotonic()
+            if now >= next_disk_check:
+                if shutil.disk_usage(self.folder).free < 100*1024*1024:
+                    raise RuntimeError('남은 디스크 공간이 100 MB 미만으로 녹화를 중단했습니다.')
+                next_disk_check = now + 1
+            if [frame.shape[1], frame.shape[0]] != expected:
+                raise RuntimeError(f'카메라 {slot}의 해상도가 녹화 중 변경되었습니다.')
+            if stamp <= self.last_written.get(slot, -1):
+                raise RuntimeError(f'카메라 {slot} 타임스탬프 순서 오류')
+            writer.write(frame)
+            csv_writer.writerow([self.counts[slot], sequence, stamp, wall,
+                                 f'{(stamp-self.start_ns)/1e9:.9f}'])
+            self.counts[slot] += 1
+            self.last_written[slot] = stamp
+            if self.counts[slot] % 30 == 0:
+                file.flush()
+
+    def _write_loop(self):
         try:
-            while not self.stop_event.is_set() or not self.queue.empty():
+            with ThreadPoolExecutor(max_workers=len(self.resources), thread_name_prefix='avi-writer') as pool:
                 try:
-                    slot, sequence, stamp, wall, frame = self.queue.get(timeout=.1)
-                except queue.Empty:
-                    continue
-                now = time.monotonic()
-                if now >= next_disk_check:
-                    if shutil.disk_usage(self.folder).free < 100*1024*1024:
-                        raise RuntimeError('남은 디스크 공간이 100 MB 미만으로 녹화를 중단했습니다.')
-                    next_disk_check = now + 1
-                expected = self.metadata['cameras'][slot]['actual']['size_px']
-                if [frame.shape[1], frame.shape[0]] != expected:
-                    raise RuntimeError(f'카메라 {slot}의 해상도가 녹화 중 변경되었습니다.')
-                if stamp <= self.last_written.get(slot, -1):
-                    raise RuntimeError(f'카메라 {slot} 타임스탬프 순서 오류')
-                writer, file, csv_writer = self.resources[slot]
-                writer.write(frame)
-                csv_writer.writerow([self.counts[slot], sequence, stamp, wall,
-                                     f'{(stamp-self.start_ns)/1e9:.9f}'])
-                self.counts[slot] += 1
-                self.last_written[slot] = stamp
-                if self.counts[slot] % 30 == 0:
-                    file.flush()
+                    writers = [pool.submit(self._write_camera, slot) for slot in self.resources]
+                    for completed in as_completed(writers):
+                        completed.result()
+                finally:
+                    # Wake the other writers on failure before joining the pool.
+                    self.stop_event.set()
         except Exception as exc:
             self.error = str(exc)
         finally:
