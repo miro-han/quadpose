@@ -1,13 +1,6 @@
-# 문헌과 구현 출처
+# 문헌과 구현 출처 (v0.2 기록)
 
-- **Created** · 2026-11-25 (Asia/Seoul, 시각 미확인)
-- **Updated** · 2026-12-04T20:51:46+09:00
-- **Type** · guide
-- **Status** · active
-- **Related commit** · `1f8d65d4abe5f528d4320c46fdf8aa24a52e1357`
-- **first_committed_at** · 2026-11-26T12:52:58+09:00
-
-2026-11-25 확인. 아래 번호는 연구 메모와 비교표에 공통으로 사용한다.
+> 기록 기준: 2026-11-25 · 커밋 `1f8d65d` · 프로젝트 전체의 통합 참고문헌은 [통합 참고문헌](../../guide/REFERENCES.md)에 정리되어 있다. 이 문서는 초기 v0.2 연구 메모와 비교표에서 사용한 번호 목록을 보존한다.
 
 1. Hartley & Zisserman, *Multiple View Geometry in Computer Vision*, 2판, 2004. 에피폴라 기하, 점과 직선의 투영, 삼각측량의 근거. [저자 자료](https://www.robots.ox.ac.uk/~vgg/hzbook/)
 2. OpenCV, *Camera Calibration and 3D Reconstruction*. 구현 후보는 undistortPoints, triangulatePoints, projectPoints, solvePnPGeneric이다. 좌표 정규화 여부에 따라 투영행렬의 K 포함 여부를 맞춘다. [공식 문서](https://docs.opencv.org/4.x/d9/d0c/group__calib3d.html)

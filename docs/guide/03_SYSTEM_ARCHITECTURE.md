@@ -1,36 +1,62 @@
-# QuadPose 시스템 구조와 측정 흐름
+# 03. 시스템 구조와 측정 흐름
 
-- **Created** · 최초 작성 일시 미확인
-- **Updated** · 2026-12-04T20:34:08+09:00
-- **Type** · guide
-- **Status** · active
-- **Related commit** · `1f8d65d4abe5f528d4320c46fdf8aa24a52e1357`
-- **first_committed_at** · 2026-11-26T12:52:58+09:00
+QuadPose는 실시간 추적·녹화·촬영 후 분석을 하나의 웹 UI로 통합한 **QuadPose Studio**와, 오프라인 연구·벤치마크를 위한 **독립 기하 파이프라인**으로 구성된다.
 
-QuadPose Studio의 실시간 화면은 RPC로 장치 연결, 보정과 추적을 제어한다. `capture/live_board.py`는 수신 시각이 가까운 프레임을 고른다. `studio/stereo.py`는 모드에 맞는 추적기를 호출하고 필요하면 두 카메라 조합을 사용한다. 녹화 시 원본 프레임을 저장한 뒤 수신 시각을 기준으로 자세를 연결한다. [Studio RPC](../../studio/server.py) · [실시간 추적](../../studio/stereo.py) · [녹화 결합](../../capture/motion_take.py)
+---
 
-촬영 결과 화면은 원본 AVI와 타임스탬프 및 CSV에서 영상과 자세를 함께 재생한다. 재계산은 별도 경로에 결과를 쓰고 MP4 내보내기는 원본 영상과 선택한 알고리즘의 자세를 합성한다. 분할 화면은 SAM 세션을 호출하며 오프라인 분석·검증은 별도의 분석 단계를 실행한다. [촬영 결과](../../studio/motion_library.py) · [MP4 내보내기](../../tools/motion_replay.py) · [SAM 세션](../../perception/segmentation/sam_session.py)
+## 1. 현재 운영 구조 (QuadPose Studio · 3-카메라)
 
-실시간과 촬영 결과의 회전 분석은 CAM 01 FRD에서 같은 시계열 계산을 사용한다. 원본 자세를 3D에 전달하고 분석 필드는 그래프와 수치, 파생 CSV에 전달한다. PNG와 MP4에는 축별 누적과 구간 경계를 표시한다. [회전 시계열 구현](../../rig/rotation_history.py) · [분석 필드 규약](13_IMPLEMENTATION_GUIDE.md#회전-분석과-데이터-형식)
-
-아래는 **네 카메라 오프라인 분석의 개념도**다. 화살표는 녹화 이후 점멸 정렬, 시점별 관측, 자세 추정 사이의 데이터 의존 관계를 표시한다. 네 대 실시간 운용은 별도 현장 검증 항목이다.
+Studio 백엔드([studio/server.py](../../studio/server.py))는 JSON-RPC와 MJPEG 스트림으로 프론트엔드와 통신한다. 실시간 측정과 저장된 녹화의 재분석은 동일한 인과적 프레임 선택 및 후보 검증 코어([rig/tracking_core.py](../../rig/tracking_core.py))를 공유한다.
 
 ```mermaid
 flowchart LR
-  A["4개 RGB AVI + 수신 시각 CSV"] --> B["점멸 오프셋 및 동기 그룹"]
-  A --> C["카메라별 마스크 · 선분 · 교점"]
-  K["내부 · 외부 보정"] --> D["왜곡 보정 픽셀 관측"]
+  A["USB RGB 3대<br/>(camera_core.py)"] --> B["프레임 묶음 선택<br/>(live_board.py)"]
+  A --> R["원본 AVI + 수신 시각 CSV<br/>(motion_take.py)"]
+  B --> C{"시편별 추적기<br/>(studio/stereo.py)"}
+  C --> D["직육면체<br/>(frame_motion.py)"]
+  C --> E["CAD + Track B<br/>(cad_motion.py / cad_keypoint_assist.py)"]
+  C --> F["Vision<br/>(vision_motion.py)"]
+  D --> G["자세 게시 · FRD 회전 분석<br/>(rotation_history.py)"]
+  E --> G
+  F --> G
+  R --> H["촬영 결과 재분석 / 오프라인 복원<br/>(algorithm_variants.py / offline_mocap.py)"]
+  G --> I["Studio UI · CSV · PNG · MP4<br/>(motion_library.py / motion_replay.py)"]
+  H --> I
+```
+
+### 주요 단계별 역할
+
+1. **카메라 수신 및 녹화** ([capture/camera_core.py](../../capture/camera_core.py), [capture/motion_take.py](../../capture/motion_take.py))
+   각 카메라는 별도 스레드에서 프레임을 읽고 호스트 단조 시계(`host_monotonic_ns`)를 함께 기록한다. 녹화 시 원본 AVI와 타임스탬프 CSV를 분리 저장해 인코더 FPS와 실제 측정 시각을 섞지 않는다.
+2. **인과적 프레임 선택** ([capture/live_board.py](../../capture/live_board.py))
+   최근 350 ms 이내의 미소비 프레임 중 묶음 내 시차가 40 ms 이내인 조합을 고른다. 세 카메라를 우선 시도하고, 한 대가 지연되거나 가려지면 검증 가능한 두 카메라 쌍으로 fallback한다.
+3. **시편별 6DoF 추정** ([studio/stereo.py](../../studio/stereo.py))
+   - **직육면체**: 모서리 법선 에지 적합, 비동기 속도 보정, KLT 표면점 기반 대칭 유지, 선택형 단기 보조 융합([rig/async_pose/](../../rig/async_pose/)).
+   - **CAD**: STEP 삼각형 메시 경계 적합 + 추적 실패 시 ResNet-18 물리 꼭짓점 PnP 재획득([rig/cad_keypoint_assist.py](../../rig/cad_keypoint_assist.py)).
+   - **Vision**: 초기 3-시점 전경 마스크의 Visual Hull을 고정한 뒤 32방향 실루엣 지지함수로 추적([rig/vision_motion.py](../../rig/vision_motion.py)).
+4. **촬영 결과 분석 및 출력** ([studio/motion_library.py](../../studio/motion_library.py), [rig/rotation_history.py](../../rig/rotation_history.py), [tools/motion_replay.py](../../tools/motion_replay.py))
+   실시간과 촬영 결과 모두 CAM 01 FRD 좌표계에서 동일한 회전 시계열 계산을 사용한다. 원본 자세 CSV는 보존하고, 재계산한 알고리즘 변형은 `outputs/studio/variants/`에 별도 저장한다.
+
+---
+
+## 2. 오프라인 연구 경로 (4-카메라 합성·어댑터 파이프라인)
+
+초기 연구 단계(`v0.1`–`v0.3`)에서는 가림과 오대응의 영향을 통제하기 위해 4-카메라 오프라인 파이프라인을 구축했다. 현재는 Studio의 **고급 도구 → 오프라인 분석·검증**과 회귀 벤치마크에서 사용한다.
+
+```mermaid
+flowchart LR
+  A["4개 RGB AVI + 수신 시각 CSV"] --> B["점멸 오프셋 및 동기 그룹<br/>(rig/synchronize.py)"]
+  A --> C["카메라별 SAM 2.1 마스크 · LSD 선분<br/>(perception/)"]
+  K["Intrinsic · Extrinsic 보정<br/>(rig/calibrate.py)"] --> D["Undistorted-K 픽셀 관측<br/>(observations/adapter.py)"]
   C --> D
   D --> F["가시 모델 특징과 할당"]
   B --> F
   M["실측 상자 + 이전 자세"] --> F
-  F --> H["네 시점 또는 3대 가설로 자세 적합"]
-  H --> J["잔차 · 모서리 ID · 관측 가능성"]
-  J --> R["재할당 및 재적합 후보"]
+  F --> H["4시점 또는 3-of-4 가설 적합<br/>(pose/fusion.py, hypotheses.py)"]
+  H --> J["잔차 · 모서리 ID · 관측 가능성 검증"]
+  J --> R["재할당 및 재적합<br/>(pose/refinement.py)"]
   R --> J
-  J --> V["측정 자세 또는 실패 상태"]
+  J --> V["유효 자세 또는 보류 상태"]
 ```
 
-한 시점의 입력에는 카메라 ID, 원본 프레임 번호, 픽셀 좌표계, 보정 버전과 유효 시간이 필요하다. 동일 번호 프레임이라도 실제 촬영 시각이 다를 수 있다. group에서 카메라 하나가 누락되면 해당 슬롯을 비워 두고 동기화되지 않은 프레임으로 채우지 않는다. 신뢰할 만한 출력에는 자세와 함께 **언제, 어떤 시점, 어떤 특징에서 계산했는지**를 남긴다. [프레임 정렬](../../rig/synchronize.py) · [녹화 그룹용 어댑터](../../perception/observations/fuse_group.py)
-
-**오프라인 연구 경로.** 합성 생성기는 보정·치수·픽셀 관측을 추정기로 전달하고 정답 자세와 물리 ID는 별도 평가 경로로 보낸다. Oracle 실험만 명시적으로 ID를 받는다. 실제 영상 경로는 마스크와 LSD 산출물에서 후보를 만든다. Phase IV의 실험용 추정기는 독립 모듈에서 비교하므로 Hardware-aware Online을 기본으로 운용하고 부분 관측 융합은 명시적으로 선택해 비교한다. [입력 분리 감사](../research/v0.2/2026-11-26_phase1_independent_audit_KO.md) · [Phase IV 실행](../research/v0.3/2026-11-26_phase4_benchmark_protocol_KO.md)
+한 시점의 관측 계약에는 카메라 ID, 원본 프레임 번호, 픽셀 좌표계(원본 왜곡 vs undistorted-K), 보정 버전, 시각 정보가 함께 포함된다. 합성 벤치마크에서는 추정기에 픽셀 관측과 보정 정보만 전달하고, 정답 자세와 물리 ID는 평가 모듈로 분리해 정보 누수를 막는다. [Phase I 입력 분리 감사](../research/v0.2/2026-11-26_phase1_independent_audit_KO.md) · [Phase IV 벤치마크 프로토콜](../research/v0.3/2026-11-26_phase4_benchmark_protocol_KO.md)

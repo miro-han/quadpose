@@ -1,11 +1,6 @@
 # 합성 다중 시점 직육면체 추적 실험
 
-- **Created** · 최초 작성 일시 미확인
-- **Updated** · 2026-12-04T20:51:46+09:00
-- **Type** · experiment
-- **Status** · archived
-- **Related commit** · `1f8d65d4abe5f528d4320c46fdf8aa24a52e1357`
-- **first_committed_at** · 2026-11-26T12:52:58+09:00
+> 기록 기준: 2026-11-26 · 커밋 `1f8d65d`
 
 This experiment fits one rigid 6-DoF pose per frame for a 190 × 120 × 85 mm box. It compares corner-only, edge-only, and hybrid projection fitting on the same synthetic detections. Each method runs with a diagonal camera alone and with four calibrated cameras. Both view counts run with estimated and oracle feature associations.
 

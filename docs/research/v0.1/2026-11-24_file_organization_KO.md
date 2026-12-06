@@ -1,11 +1,6 @@
 # 초기 인계 파일 구성과 변경 이력
 
-- **Created** · 2026-11-24 (Asia/Seoul, 시각 미확인)
-- **Updated** · 2026-12-04T20:51:46+09:00
-- **Type** · history
-- **Status** · archived
-- **Related commit** · `1f8d65d4abe5f528d4320c46fdf8aa24a52e1357`
-- **first_committed_at** · 2026-11-26T12:52:58+09:00
+> 기록 기준: 2026-11-24 · 커밋 `1f8d65d`
 
 1. 읽기 시작점은 루트 README.md, 현재 기술 상태는 PROJECT_CONTEXT.txt로 통일했다.
 2. NOTION_SUMMARY.txt는 노션에 붙여 넣을 공유용 글이다. 계정에 게시한 것은 아니다.

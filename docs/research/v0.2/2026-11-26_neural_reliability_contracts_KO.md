@@ -1,11 +1,6 @@
 # 신뢰도 학습용 계약
 
-- **Created** · 최초 작성 일시 미확인
-- **Updated** · 2026-12-04T20:51:46+09:00
-- **Type** · research
-- **Status** · archived
-- **Related commit** · `1f8d65d4abe5f528d4320c46fdf8aa24a52e1357`
-- **first_committed_at** · 2026-11-26T12:52:58+09:00
+> 기록 기준: 2026-11-26 · 커밋 `1f8d65d`
 
 `contracts.inference_packet(evidence)`는 추정 대응으로 만든 Evidence를 입력받는다. 관측 세트는 오른손 Z-up 세계, 미터, undistorted-K 픽셀이다. 실물 그룹 실행기가 쓰는 이름 있는 배열은 아래와 같다.
 

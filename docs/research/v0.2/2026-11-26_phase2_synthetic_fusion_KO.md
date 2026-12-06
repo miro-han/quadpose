@@ -1,11 +1,6 @@
 # Phase II 합성 다중 시점 융합 벤치마크
 
-- **Created** · 최초 작성 일시 미확인
-- **Updated** · 2026-12-04T20:51:46+09:00
-- **Type** · experiment
-- **Status** · archived
-- **Related commit** · `1f8d65d4abe5f528d4320c46fdf8aa24a52e1357`
-- **first_committed_at** · 2026-11-26T12:52:58+09:00
+> 기록 기준: 2026-11-26 · 커밋 `1f8d65d`
 
 The benchmark compares four-view projection fitting with three-of-four fusion on synthetic cuboid sequences. It also produces disjoint development and held-out data for evaluating a reliability model. The camera inputs are undistorted 2D corner candidates and line segments.
 

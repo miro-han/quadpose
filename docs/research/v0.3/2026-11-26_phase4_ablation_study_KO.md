@@ -1,11 +1,6 @@
 # Phase IV 대응과 반복의 개발용 절제 실험
 
-- **Created** · 최초 작성 일시 미확인
-- **Updated** · 2026-12-04T20:51:46+09:00
-- **Type** · experiment
-- **Status** · archived
-- **Related commit** · `1f8d65d4abe5f528d4320c46fdf8aa24a52e1357`
-- **first_committed_at** · 2026-11-26T12:52:58+09:00
+> 기록 기준: 2026-11-26 · 커밋 `1f8d65d`
 
 상단 뒤 `x-y+z+`, 개발 시드 41011·41039를 사용했다. 분절, 유령 선분, 복합 결함 각각의 활성 창 7프레임을 모아 방법당 42프레임을 비교했다. 각 단계는 검출과 첫 자세를 공유하고 이후 자체 추적 이력을 갖는다. 아래 비교는 한 단계씩 요소를 추가한 경로를 측정하므로 요소 간 모든 상호작용을 추정하지는 않는다. [설정](../../../evaluation/pose_benchmark/benchmark_config.json) · [개발 집계](../../../evaluation/pose_benchmark/results/assignment/summary.csv) · [프레임별 목적함수·변경률·중단 이유](../../../evaluation/pose_benchmark/results/assignment/frames.csv)
 

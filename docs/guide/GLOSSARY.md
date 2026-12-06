@@ -1,24 +1,20 @@
 # QuadPose 기술 용어집
 
-- **Created** · 최초 작성 일시 미확인
-- **Updated** · 2026-12-04T20:34:08+09:00
-- **Type** · guide
-- **Status** · active
-- **Related commit** · `1f8d65d4abe5f528d4320c46fdf8aa24a52e1357`
-- **first_committed_at** · 2026-11-26T12:52:58+09:00
-
-| 용어 | 이 프로젝트에서 쓰는 뜻 |
+| 용어 | 프로젝트에서의 의미 |
 |---|---|
-| Local detection ID / physical ID | 전자는 한 영상 프레임의 선분·교점 식별자, 후자는 물체 모델에 고정된 코너·에지 번호 |
-| Occlusion / visibility | 손 등의 외부 가림과 상자 자체 가림. 가시성은 주어진 카메라에서 모델 특징을 기하적으로 볼 수 있는지의 예상 |
-| Correspondence / assignment | 특정 픽셀 관측이 어느 물리 특징의 관측인지에 대한 가설, 미할당 가능 |
-| Oracle / estimated | 시뮬레이터가 참 ID를 주는 비교 상한 조건과 픽셀·보정·근사 자세로 ID를 추정하는 실제 알고리즘 입력 |
-| Extrinsics / intrinsics | 세계→카메라 회전·이동과 렌즈의 초점거리·주점·왜곡 |
-| Reprojection residual | 모델을 영상에 투영한 위치와 관측 사이의 차이. 독립 3D 정확도의 대리값으로만 사용 |
-| SE(3) / 6DoF | 강체의 3차원 회전과 이동을 합성·역변환할 수 있는 군, 세 회전과 세 이동의 자유도 |
-| In-fit / held-out view | 가설 적합에 쓴 시점과 그 가설에서 제외한 시점. 공통 prior 때문에 완전 독립은 아님 |
-| Observability / rank | 현재 관측 잔차가 각 자세 변화에 반응하는지, 선형화한 독립 제약 차원의 수 |
-| Precision / recall / F1 | 주장 중 정답, 기회 중 회수, 두 비율의 조화평균. 점·에지·카메라 쌍 중 집계 단위를 함께 읽는다 |
-| False-valid / lost | 틀린데 유효라고 출력한 사건과 유효 측정을 낼 수 없는 상태. 센서 건강 정책 위반을 셀 때는 별도 명시 |
-| Reacquisition | 실패 후 측정 정확도·연속성 조건을 다시 충족하는 사건. 정상 추적에서 다음 프레임을 맞힌 횟수와 구분 |
-| Symmetry branch | 기하 투영으로 구분하기 어려운 회전 중 현재 추적 중인 자세 후보 |
+| **Intrinsic / Extrinsic** | 카메라 내부 파라미터(초점거리·주점·렌즈 왜곡)와 기준 좌표계→카메라 좌표계 변환($R_i^c, b_i$) |
+| **$SE(3)$ / 6DoF** | 강체의 3차원 회전($SO(3)$, 3자유도)과 병진($\mathbb{R}^3$, 3자유도)을 묶은 강체 변환 군 |
+| **FRD 좌표계** | CAM 01 기준 전방(Forward, +X), 오른쪽(Right, +Y), 아래(Down, +Z) 오른손 좌표계. Studio 그래프와 회전 분석의 표준 축 |
+| **Local ID / Physical ID** | 전자는 단일 프레임에서 검출된 선분·교점의 임시 번호, 후자는 물체 모델에 고정된 꼭짓점·모서리 번호($e_0 \dots e_{11}$) |
+| **Occlusion / Self-occlusion** | 손 등 외부 물체에 의한 가림과 물체 자체의 뒷면 가림 |
+| **Correspondence / Assignment** | 2D 영상 관측이 모델의 어느 물리 특징에 대응하는지 정하는 매칭(미할당 포함) |
+| **Reprojection Residual** | 모델 3D 점을 카메라에 투영한 위치와 실제 영상 관측 사이의 픽셀 차이 |
+| **IRLS (Huber Loss)** | 큰 잔차(이상치)의 가중치를 줄여 가며 최소제곱을 반복 풀이하는 강건 최적화 방식 |
+| **Observability / Condition Number** | 현재 관측이 6DoF 모든 방향을 얼마나 잘 제약하는지(Jacobian rank 및 특이값 비율 $\kappa_2$) |
+| **In-fit / Held-out View** | 자세 적합에 사용한 카메라와 검증을 위해 제외한 카메라 |
+| **False-valid / Lost** | 오차 문턱을 넘겼는데 유효하다고 게시한 오답 사건과, 근거 부족으로 측정을 보류한 공백 상태 |
+| **Reacquisition** | 추적 공백 이후 정확도와 연속성 조건을 다시 만족하며 자세를 회복하는 과정 |
+| **Symmetry Branch** | 정사각형 면 등 대칭 구조로 인해 동일한 외곽 투영을 만드는 회전 후보 중 하나 |
+| **Visual Hull** | 여러 시점의 전경 실루엣을 3D 공간으로 역투영해 구한 교집합 형상(오목부를 과대 복원하는 특성) |
+| **Handover (보조 인계)** | 주 추정기가 공백일 때, 최근 합의된 비동기 보조 추정 결과를 대칭·시각 검증 후 단기 게시하는 절차 |
+| **Oracle / Estimated** | 시뮬레이터가 참 물리 ID를 직접 주는 상한 조건과, 픽셀·보정만으로 ID를 추정하는 실제 조건 |

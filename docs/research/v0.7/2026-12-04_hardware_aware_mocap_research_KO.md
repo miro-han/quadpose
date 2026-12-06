@@ -1,24 +1,14 @@
 # 하드웨어 인지형 다중 시점 모션 캡처 연구
 
-- **Created** · 최초 작성 일시 미확인
-- **Updated** · 2026-12-04T20:51:46+09:00
-- **Type** · research
-- **Status** · final
-- **Related commit** · `11f93b212ee48465fcc161d5080b5853d74cff42`
-- **first_committed_at** · 2026-12-04T03:40:39+09:00
+> 기록 기준: 2026-12-04 · 커밋 `11f93b2`
 
 ---
 
 두 시점 fallback에 제3시점 부분 관측을 추가한 후속 평가에서 기본 적용을 기각했다. Studio 변형과 재현 자료는 [부분 관측 융합 최종 보고서](../v0.8/2026-12-04_partial_observation_fusion_KO.md)에 있다.
 
-## 1. 연구 목적 및 핵심 연구 질문 (Research Mission & Central Question)
+## 1. 연구 목적과 핵심 질문
 
-본 연구는 전통적인 고가의 적외선 반사 기반 광학 모션 캡처 시스템(예: OptiTrack)의 물리적·경제적 한계를 극복하고, 범용성 높은 상용 저가형 RGB 카메라(USB 웹캠) 네트워크를 활용하여 신뢰성 있는 강체(Rigid Body) 3차원 위치 및 자세(Pose) 추적을 달성하는 것을 목적으로 합니다. 초기 OptiTrack 환경 모사에서 출발하여, 본 연구는 로봇 Perception 검증, 외부 궤적 및 제어 평가, 실시간 추적 및 고정밀 사후 복원(Offline Reconstruction)을 아우르는 **범용 강체 모션캡처 시스템**으로 재정립되었습니다.
-
-### **Central Research Question**
-> *"Can we overcome the physical limitations of commodity RGB cameras through multi-view geometry and spatiotemporal estimation, enabling reliable and practically useful low-cost motion capture?"*
-
-저가형 USB 카메라가 내재한 하드웨어 비동기성(Hardware Asynchrony), 가변 프레임레이트(Variable Framerate, VFR), 롤링셔터 왜곡, 자동 노출 및 초점에 따른 광학적 변동성을 다중 시점 기하학과 엄격한 시공간 추정 모델로 보정함으로써, 전문 장비 대비 경제적이면서도 공학적 신뢰성을 갖춘 모션 캡처가 가능한가에 대한 해답을 탐구합니다.
+OptiTrack 같은 상용 적외선 모션 캡처 장비는 매우 정확하지만 고가이며 전용 마커와 하드웨어 동기화가 필요하다. 본 연구는 하드웨어 동기화가 없는 범용 USB RGB 웹캠(SILUNA Q-26-1080P 3대)에서 발생하는 비동기 시차, 가변 프레임레이트(VFR), 롤링 셔터 왜곡, 자동 노출·초점 변동을 다중 시점 기하학과 시공간 추정 모델로 어디까지 보정할 수 있는지 검증한다. ([통합 참고문헌](../../guide/REFERENCES.md))
 
 ---
 

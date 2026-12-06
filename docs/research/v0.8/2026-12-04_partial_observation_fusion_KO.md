@@ -1,11 +1,6 @@
 # QuadPose 제3시점 부분 관측 융합 연구
 
-- **Created** · 최초 작성 일시 미확인
-- **Updated** · 2026-12-04T20:51:46+09:00
-- **Type** · research
-- **Status** · final
-- **Related commit** · `efb40dc4a23ade9adb154ad14baccb7890ce9ebb`
-- **first_committed_at** · 2026-12-04T19:19:09+09:00
+> 기록 기준: 2026-12-04 · 커밋 `efb40dc`
 
 **판정 · C. Reject as default.** 가려진 제3시점에서도 자세 보정에 쓸 수 있는 모서리가 남았다. 합성 GT의 일부 조건에서 병진 오차가 줄었지만, 오대응, 보정·시각 편향, 회전 및 깊이 분산의 악화, 계산 비용이 관측됐다. 하드웨어 인지 온라인 추정을 기본으로 유지하고 Studio에서 융합 세 방식을 연구용으로 제공한다.
 
@@ -27,9 +22,9 @@ QuadPose는 보정된 세 웹캠으로 공칭 100 × 100 × 50 mm 직육면체�
 
 ## 3. 수학적 모델과 채택 안전장치
 
-기존 자세 갱신을 사용한다. 카메라 좌표가 X = R_c(Rp + t − C_c)일 때 R′ = exp([δω]×)R, t′ = t + δt다. δω는 세계축 rad, δt는 세계축 m다. 기준 시각은 정상 두 입력의 빠른 수신 시각이다. 시각 차 Δt_i의 자세는 R_i = Q_i R, t_i = t + vΔt_i이고 Q_i = exp([ωΔt_i]×)다. 제3시점은 |Δt_i| > 45 ms이면 거부한다. Studio 후보 묶음에는 기존 40 ms 선택 제약도 적용된다. 재생 CSV는 비교 결과 전반에서 기존과 같이 가장 번호가 작은 참여 슬롯의 수신 시각으로 행을 표기한다.
+기존 자세 갱신을 사용한다. 카메라 좌표 $X_i = R_i^c(Rp + t - C_i)$에 대해 물체 중심 기준 회전 증분 $R' = \exp([\delta\omega]_\times)R$, 병진 증분 $t' = t + \delta t$를 적용한다($\delta\omega$: 기준계 rad, $\delta t$: 기준계 m). 기준 시각은 정상 두 입력 중 빠른 수신 시각이며, 시차 $\Delta t_i$에서의 자세는 $Q_i = \exp([\omega \Delta t_i]_\times)$에 대해 $R_i = Q_i R$, $t_i = t + v\Delta t_i$다. 제3시점은 $|\Delta t_i| > 45\text{ ms}$이면 거부한다.
 
-법선 n과 왜곡 투영 미분 Dπ에 대해 A = nᵀDπR_c다. 카메라 i에서 각도 열은 (R_i p) × Aᵀ이고 기준 시각으로 변환할 때 오른쪽에 Q_i를 곱한다. 병진 열은 A다. 잔차는 고정 영상 대응에서 투영을 뺀 값이므로 투영 Jacobian J로 Jδ ≈ r을 푼다. 음의 시차, 비항등 외부 회전, 왜곡을 함께 넣어 중앙 finite difference와 비교했다. [자세 갱신과 Jacobian](../../../rig/silhouette_pose.py) · [회귀 테스트](https://github.com/miro-han/quadpose/blob/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb/rig/test_partial_observation.py)
+법선 $n$과 왜곡 투영 미분 $D\pi$에 대해 $A = n^\top D\pi R_i^c$라 하면, 카메라 $i$에서 회전 열은 $(R_i p) \times A^\top$이고 기준 시각으로 변환할 때 오른쪽에 $Q_i$를 곱한다. 병진 열은 $A$다. 잔차는 고정 영상 대응에서 투영을 뺀 값이므로 투영 Jacobian $J$로 $J\delta \approx r$를 푼다([자세 갱신과 Jacobian](../../../rig/silhouette_pose.py), [07. 6DoF 자세 추정](../../guide/07_POSE_ESTIMATION.md)).
 
 Huber IRLS와 damping을 적용한 가중 최소제곱으로 한 번의 Gauss–Newton 증분을 구한다. 조건수를 검사할 때는 rad와 m를 같은 척도에서 비교하도록 물체 대각 길이로 회전 열을 정규화한다. 비유한 입력과 퇴화한 시스템은 기존 자세를 반환한다. 병진 3 mm와 회전 2° 한도를 같은 비율로 적용하고, 필요하면 스텝을 줄여 평가한다.
 
@@ -37,9 +32,15 @@ Huber IRLS와 damping을 적용한 가중 최소제곱으로 한 번의 Gauss–
 
 회전 라벨이 검증된 채택 프레임에서는 가시 면 KLT 후보를 재시딩하거나 기존 후보를 LK 전후방 검사로 연장한다. 후보는 개별 수신 시각 기준으로 만료된다. 어둡고 낮은 채도의 면 검사는 가림 여부의 대리값이다. 연구 경로의 후보를 정상 카메라의 검증된 anchor나 회전 증거로 승격하지 않는다. [자세와 추적 상태](../../../rig/frame_motion.py) · [LK 수명 관리](../../../rig/frame_flow.py)
 
-## 4. Marginal translational information
+## 4. Marginal Translational Information
 
-가중 설계행렬을 회전 A_r, 병진 A_t로 나누면 병진 marginal information은 S = A_tᵀ(I − A_r A_r⁺)A_t다. 이는 H_tt − H_tr H_rr⁺ H_rt와 같다. SVD 최소제곱으로 회전 열공간을 제거하고 Gram 행렬을 얻는다. 두 시점 S의 최소 고유벡터 u에서 (uᵀS_joint u)/(uᵀS_pair u)를 비교한다. 정규화 Hessian condition과 Schur 고유값도 기록한다. 이 비율은 초기 국소 선형화에서 계산된다. 잘못 고른 대응, 상관된 에지 표본, 보정 편향은 정보량이 커져도 empirical GT 오차와 분산을 악화시킬 수 있다.
+가중 설계행렬을 회전 $A_r$, 병진 $A_t$로 나누면 병진의 Schur complement(marginal information)는 다음과 같다.
+
+$$
+S = A_t^\top (I - A_r A_r^{+}) A_t = H_{tt} - H_{tr} H_{rr}^{+} H_{rt}
+$$
+
+SVD 최소제곱으로 회전 열공간을 제거하고 Gram 행렬을 얻는다. 두 시점 $S$의 최소 고유벡터 $u$에서 정보비 $(u^\top S_{\text{joint}} u)/(u^\top S_{\text{pair}} u)$를 비교한다. 정규화 Hessian 조건수와 Schur 고유값도 함께 기록한다. 이 비율은 초기 국소 선형화에서 계산되므로, 잘못 고른 대응·상관된 에지 표본·보정 편향이 있으면 정보량이 커져도 실제 GT 오차와 분산이 악화될 수 있다.
 
 ## 5. 실험 설계와 평가 지표
 

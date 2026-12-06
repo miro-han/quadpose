@@ -1,11 +1,6 @@
 # Canny와 LSD 선분 비교 실험
 
-- **Created** · 최초 작성 일시 미확인
-- **Updated** · 2026-12-04T20:51:46+09:00
-- **Type** · experiment
-- **Status** · archived
-- **Related commit** · `1f8d65d4abe5f528d4320c46fdf8aa24a52e1357`
-- **first_committed_at** · 2026-11-26T12:52:58+09:00
+> 기록 기준: 2026-11-26 · 커밋 `1f8d65d`
 
 프로젝트 최상위 폴더에서 실행:
   .\.venv\Scripts\python.exe perception/edges\check_segments.py --video "영상 경로.mp4" --camera-id camera_1 --output outputs\perception/edges\camera_1

@@ -1,11 +1,6 @@
 # 실험 장치 선택과 자원 격리 기록
 
-- **Created** · 최초 작성 일시 미확인
-- **Updated** · 2026-12-04T20:51:46+09:00
-- **Type** · experiment
-- **Status** · archived
-- **Related commit** · `1f8d65d4abe5f528d4320c46fdf8aa24a52e1357`
-- **first_committed_at** · 2026-11-26T12:52:58+09:00
+> 기록 기준: 2026-11-26 · 커밋 `1f8d65d`
 
 배치·관측 시뮬레이션, 모델 대응과 SE(3) 적합은 NumPy CPU 경로에서 실행한다. 실험 명령은 [기하 스윕](2026-11-26_diagonal_camera_geometry_KO.md)과 [자세 스윕](2026-11-26_diagonal_camera_pose_KO.md)에 있다. 관리 대상은 이 프로젝트의 프로세스다. Windows Job Object의 per-process commit 한도와 BLAS/OMP 스레드 환경변수를 Python 수치 라이브러리 import 전에 적용한다. Windows 전체 메모리나 OS/드라이버가 생성하는 모든 스레드를 고정한다는 뜻은 아니다. 실행 예:
 

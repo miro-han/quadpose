@@ -1,11 +1,6 @@
 # Track B 물리 특징점 검출과 다중 시점 대응 실험
 
-- **Created** · 최초 작성 일시 미확인
-- **Updated** · 2026-12-04T20:51:46+09:00
-- **Type** · experiment
-- **Status** · final
-- **Related commit** · `efc61894b687c226990b469964d8a78d99ebf27d`
-- **first_committed_at** · 2026-12-03T19:35:02+09:00
+> 기록 기준: 2026-12-03 · 커밋 `efc6189`
 
 > 브랜치: `research/cad-tracking-cv` (기준 커밋: `dev/stereo-motion-tracking` `a060ed2`)  
 > 관련 구현: [keypoints.py](../../../learning/keypoints.py) · [pose_solver.py](../../../learning/pose_solver.py) · [synth_data.py](https://github.com/miro-han/quadpose/blob/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb/learning/track_b/synth_data.py) · [detector.py](../../../learning/detector.py) · [train.py](https://github.com/miro-han/quadpose/blob/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb/learning/track_b/train.py) · [cad_keypoint_assist.py](../../../rig/cad_keypoint_assist.py)
@@ -36,8 +31,8 @@
 
 | 연구 구성 요소 | 적용한 강의 개념 | 해당 강의자료 |
 |---|---|---|
-| **물리 특징점 선별 및 다중 시점 기하 추정** | 카메라 투영 방정식, **RANSAC PnP**, **Weighted Least Squares (Huber M-estimator)**, 재투영 오차 검증 | `L07_CV_Image Correspondence.pptx` |
-| **비학습 대조군 (`KLT_L07`)** | **Lucas-Kanade Optical Flow (KLT)** 전후방 추적 + 동일 RANSAC PnP 추정기 | `L07_CV_Image Correspondence.pptx` |
+| **물리 특징점 선별 및 다중 시점 기하 추정** | 카메라 투영 방정식, **RANSAC PnP**, **Weighted Least Squares (Huber M-estimator)**, 재투영 오차 검증 | `L07_CV_Image Correspondence.pptx` (RANSAC 48–55쪽) |
+| **비학습 대조군 (`KLT_L07`)** | **Lucas-Kanade Optical Flow (KLT)** 전후방 추적 + 동일 RANSAC PnP 추정기 | `L07_CV_Image Correspondence.pptx` (LK 44–46쪽) |
 | **특징점 검출기 학습** | CNN, **Transfer Learning (`ResNet-18` 사전 학습 가중치)**, Data Augmentation, Weight Decay, Early Stopping | `L09_CV_Deep Learning Refresh.pdf`, `L09_CV_Image Classification.pdf` |
 | **공간 히트맵 디코더 및 실루엣 검증** | **FCN/U-Net 형태 Skip-connection 업샘플링**, **Segmentation IoU** 기반 독립 기하 검증 | `L10_CV_Image Segmentation.pdf` |
 | **Multi-task Keypoint Localization** | **ROI 기반 Keypoint Detection**, Classification(가시성 BCE) + Localization(Spatial Cross-Entropy & Smooth-L1) 결합 | `L11_CV_Object Detection.pdf` |

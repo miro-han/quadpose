@@ -1,11 +1,6 @@
-# Phase IV 기하학 참고 자료
+# Phase IV 기하학 참고 자료 (v0.3 기록)
 
-- **Created** · 최초 작성 일시 미확인
-- **Updated** · 2026-12-04T20:51:46+09:00
-- **Type** · research
-- **Status** · archived
-- **Related commit** · `1f8d65d4abe5f528d4320c46fdf8aa24a52e1357`
-- **first_committed_at** · 2026-11-26T12:52:58+09:00
+> 기록 기준: 2026-11-26 · 커밋 `1f8d65d` · 프로젝트 전체의 통합 참고문헌은 [통합 참고문헌](../../guide/REFERENCES.md)을 참고한다.
 
 | 출처 | 팀 코드와의 관계 |
 |---|---|

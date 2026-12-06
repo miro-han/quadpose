@@ -1,11 +1,6 @@
 # 대응과 자세 추정 후보 비교
 
-- **Created** · 최초 작성 일시 미확인
-- **Updated** · 2026-12-04T20:51:46+09:00
-- **Type** · research
-- **Status** · archived
-- **Related commit** · `1f8d65d4abe5f528d4320c46fdf8aa24a52e1357`
-- **first_committed_at** · 2026-11-26T12:52:58+09:00
+> 기록 기준: 2026-11-26 · 커밋 `1f8d65d`
 
 **현재 측정한 계산 비용**은 네 시점의 추정 대응 코너+선 추적에서 프레임당 중앙값 16.65 ms(A), 19.77 ms(B), p95 23.99 ms(A), 27.51 ms(B)였다. Ryzen 7 6800H에서 배치별 75프레임 준비 후 225프레임의 모델 투영·대응·자세 갱신을 측정했다. 입력은 합성 특징 좌표이고, 촬영·시간 정렬·RGB 디코딩·SAM·코너와 모서리 검출은 별도 비용이다. 실행 순서와 시스템 부하를 바꾼 반복이 필요하므로 이 수치로 두 배치의 속도 순위를 정하지 않는다. [시간 측정 원본](https://github.com/miro-han/quadpose/blob/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb/experiments/fusion/results/latency.json)
 

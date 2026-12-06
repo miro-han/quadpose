@@ -1,11 +1,6 @@
 # 초기 QuadPose 코드베이스 감사
 
-- **Created** · 2026-11-25 (Asia/Seoul, 시각 미확인)
-- **Updated** · 2026-12-04T20:51:46+09:00
-- **Type** · history
-- **Status** · archived
-- **Related commit** · `1f8d65d4abe5f528d4320c46fdf8aa24a52e1357`
-- **first_committed_at** · 2026-11-26T12:52:58+09:00
+> 기록 기준: 2026-11-25 · 커밋 `1f8d65d`
 
 감사일 2026-11-25 KST. 현재 프로젝트 목표는 여러 RGB 카메라에서 동일 상자를 관측해 공통 좌표계에서 직육면체 구조와 위치·회전(6DoF)을 추정하는 것이다. 초기 인계 문서의 평면 판과 네 꼭짓점 설계는 당시 범위를 기록한다. [현재 상태 및 인계](2026-11-24_project_context_KO.md)
 

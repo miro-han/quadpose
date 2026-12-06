@@ -1,11 +1,6 @@
 # 연구 진행 체크포인트 — 실패 시점 부분 픽셀 융합 및 Studio 알고리즘 전환기
 
-- **Created** · 2026-12-04T18:04:00+09:00
-- **Updated** · 2026-12-04T20:51:46+09:00
-- **Type** · checkpoint
-- **Status** · superseded
-- **Related commit** · `b31072977d4d6920846ee5114c5cb137588dd51a`
-- **first_committed_at** · 2026-12-04T18:25:28+09:00
+> 기록 기준: 2026-12-04 · 커밋 `b310729`
 
 - **기준 브랜치**: `research/hardware-aware-mocap`
 - **기록 시각**: 2026-12-04 18:04 KST (주간 쿼터 잔여 약 3% 시점 안전 중단)

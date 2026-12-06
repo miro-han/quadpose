@@ -1,11 +1,6 @@
 # Phase II 합성 융합 백엔드 CPU 시간
 
-- **Created** · 최초 작성 일시 미확인
-- **Updated** · 2026-12-04T20:51:46+09:00
-- **Type** · experiment
-- **Status** · archived
-- **Related commit** · `1f8d65d4abe5f528d4320c46fdf8aa24a52e1357`
-- **first_committed_at** · 2026-11-26T12:52:58+09:00
+> 기록 기준: 2026-11-26 · 커밋 `1f8d65d`
 
 AMD Ryzen 7 6800H, Windows 11, Python 3.12.10, NumPy 2.5.4에서 프레임당 벽시계 시간을 측정했다. OpenBLAS·OpenMP·MKL 환경 변수의 스레드 상한은 1로 설정했다. 공유 데스크톱의 동시 작업·백그라운드 부하는 통제하지 않았다.
 

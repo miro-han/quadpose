@@ -1,11 +1,6 @@
 # SAM 2.1 처리 시간과 LK 추적 비교
 
-- **Created** · 최초 작성 일시 미확인
-- **Updated** · 2026-12-04T20:51:46+09:00
-- **Type** · experiment
-- **Status** · archived
-- **Related commit** · `1f8d65d4abe5f528d4320c46fdf8aa24a52e1357`
-- **first_committed_at** · 2026-11-26T12:52:58+09:00
+> 기록 기준: 2026-11-26 · 커밋 `1f8d65d`
 
 기존 CUDA `.venv`, SAM 2.1 Hiera Tiny 가중치, 동봉 영상으로 실행합니다. Phase I 코드와 결과는 그대로 사용했습니다. 이 스크립트의 임시 JPEG·PNG·MP4와 CUDA 트레이스는 결과 폴더 옆의 임시 디렉터리에서 생성 후 정리합니다.
 

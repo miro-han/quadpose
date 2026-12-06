@@ -1,11 +1,6 @@
 # 기존 4슬롯 다중 카메라 오프라인 재생
 
-- **Created** · 최초 작성 일시 미확인
-- **Updated** · 2026-12-04T20:51:46+09:00
-- **Type** · guide
-- **Status** · active
-- **Related commit** · `3cc84872c6832492131f6bffb31e95fc23401f4a`
-- **first_committed_at** · 2026-11-28T20:58:14+09:00
+> 기록 기준: 2026-11-28 · 커밋 `3cc8487`
 
 이 문서는 최초 복제본 `0c514ee` 이후 추가한 **4슬롯 녹화 세션의 오프라인 3D 재생**을 다룬다. 점멸로 검증한 시각과 최소 세 시점의 관측을 사용한다. 두 카메라로 상자를 실시간 측정하거나 촬영 결과를 MP4로 보려면 통합 UI 실행 가이드를 따른다. [최초 복제본](https://github.com/miro-han/quadpose/tree/0c514ee1c26b0165de798f3789ebf46be608b556) · [두 카메라 촬영·재생](../../guide/13_IMPLEMENTATION_GUIDE.md)
 

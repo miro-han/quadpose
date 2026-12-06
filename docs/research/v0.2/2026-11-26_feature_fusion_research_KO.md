@@ -1,11 +1,6 @@
 # 서로 다른 시점의 관측을 같은 상자에 연결하는 방법
 
-- **Created** · 최초 작성 일시 미확인
-- **Updated** · 2026-12-04T20:51:46+09:00
-- **Type** · research
-- **Status** · archived
-- **Related commit** · `1f8d65d4abe5f528d4320c46fdf8aa24a52e1357`
-- **first_committed_at** · 2026-11-26T12:52:58+09:00
+> 기록 기준: 2026-11-26 · 커밋 `1f8d65d`
 
 **검토할 첫 후보는 알려진 상자 모델의 8개 꼭짓점과 12개 모서리에 영상 관측을 할당하고, 할당된 관측 전체로 한 자세를 갱신하는 방식이다.** 예를 들어 상단 카메라가 윗면 모서리만 보고 측면 카메라가 아래쪽 모서리를 보더라도 각각이 같은 강체 변환을 제약한다. 동일 모서리가 두 영상에서 동시에 보여야 하는 조건은 해당 모서리 자체를 삼각측량할 때 필요하다. [다중 시점 기하](https://www.robots.ox.ac.uk/~vgg/hzbook/) · [M3T](https://github.com/DLR-RM/3DObjectTracking/blob/master/M3T/readme.md)
 

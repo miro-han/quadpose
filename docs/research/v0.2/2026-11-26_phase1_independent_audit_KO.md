@@ -1,11 +1,6 @@
 # Phase I 투영·융합 독립 검증
 
-- **Created** · 최초 작성 일시 미확인
-- **Updated** · 2026-12-04T20:51:46+09:00
-- **Type** · experiment
-- **Status** · archived
-- **Related commit** · `1f8d65d4abe5f528d4320c46fdf8aa24a52e1357`
-- **first_committed_at** · 2026-11-26T12:52:58+09:00
+> 기록 기준: 2026-11-26 · 커밋 `1f8d65d`
 
 프로젝트 루트에서 `python evaluation/audit/verify_phase1.py`를 실행한다. 2개 배치의 원 실험과 별도로, 반대쪽 배치의 네 카메라 × 세 자세 × 여덟 꼭짓점에서 OpenCV projectPoints로 계산한 좌표와 직접 구현을 대조했다. 최대 차이는 2.62×10⁻¹² px였다. 좌측 SE(3) 업데이트의 6개 열을 중앙 차분(±10⁻⁶)한 최대 차이는 7.02×10⁻⁸이었다.
 

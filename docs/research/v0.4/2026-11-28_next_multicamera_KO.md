@@ -1,11 +1,6 @@
 # 다중 카메라 실험과 실시간 강체 추적 개발 순서
 
-- **Created** · 최초 작성 일시 미확인
-- **Updated** · 2026-12-04T20:51:46+09:00
-- **Type** · decision
-- **Status** · superseded
-- **Related commit** · `b024f063a963b9936b2213cc414a162bfa4f5c9d`
-- **first_committed_at** · 2026-11-28T21:18:57+09:00
+> 기록 기준: 2026-11-28 · 커밋 `b024f06`
 
 세 카메라로 새 비대칭 실물을 촬영한 결과와 재현 명령은 [치수 없이 정지 시편의 3D 모서리 복원](../v0.6/2026-12-03_studio_static_line_map_KO.md)에 있다.
 
