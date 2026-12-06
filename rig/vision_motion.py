@@ -33,6 +33,12 @@ class SilhouetteMotion:
         self.origin = self.last = self.rotation_origin = None
         self.last_stamp = None
         self.used_slots = ()
+        self.verified_slots = self.keypoint_slots = ()
+
+    def reset_rotation(self):
+        if self.last is None:
+            raise ValueError('회전 기준을 설정할 측정 자세가 없습니다.')
+        self.rotation_origin = self.last
 
     def projected(self, pose, slot):
         camera = self.cameras[slot-1]
@@ -143,6 +149,7 @@ class SilhouetteMotion:
             pose,overlaps,outlines = recovered
         self.last, self.last_stamp = pose, stamp
         self.used_slots = tuple(sorted(overlaps))
+        self.verified_slots = self.keypoint_slots = ()
         if self.origin is None:
             self.origin = self.rotation_origin = pose
         overlays = [(np.stack((outlines[s],np.roll(outlines[s],-1,axis=0)),axis=1),

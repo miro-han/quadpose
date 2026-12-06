@@ -30,6 +30,11 @@ def vector(row, prefix):
     return values if None not in values else None
 
 
+def camera_slots(row, field, slots):
+    mask = number(row, field)
+    return None if mask is None else [s for s in slots if int(mask) & (1 << (s-1))]
+
+
 class MotionLibrary:
     def __init__(self, root):
         self.root = Path(root).resolve()
@@ -212,12 +217,14 @@ class MotionLibrary:
         readout = RotationReadout()
         reference = None
         shape_id = None
+        recovery = None
         try:
             # Reprocessed variants can have a different zero from their parent take.
             calibration = load_json(self._calibration_path(take, folder))
             shape_id = calibration.get('scene_shape_id')
             scene_reference = calibration.get('pose_reference')
             scene_cameras = camera_layout(calibration.get('rig'))
+            recovery = calibration.get('keypoint_recovery')
         except (OSError, ValueError, AttributeError):
             scene_reference = None
             scene_cameras = []
@@ -256,8 +263,6 @@ class MotionLibrary:
                     if reference is not None:
                         segment = camera1_rotation_vector(reference, matrix).tolist()
                     segment_id = 0
-            mask = number(row, 'used_camera_mask')
-            partial_mask = number(row, 'partial_camera_mask')
             source = {1:'primary', 2:'assist', 3:'position_only'}.get(number(row, 'pose_source'))
             analysis = history[index].fields() if history[index] else {}
             rows.append(dict(t=t, frame1=number(row, 'camera1_frame'),
@@ -269,8 +274,11 @@ class MotionLibrary:
                              frame2=number(row, 'camera2_frame'), delta=vector(row, 'delta'),
                              frame3=number(row, 'camera3_frame'), center=vector(row, 'center'),
                              heading=number(row, 'table_yaw_deg'),
-                             used_slots=None if mask is None else [s for s in slots if int(mask) & (1 << (s-1))],
-                             partial_slots=[s for s in slots if partial_mask and int(partial_mask) & (1 << (s-1))],
+                             used_slots=camera_slots(row, 'used_camera_mask', slots),
+                             supplied_slots=camera_slots(row, 'supplied_camera_mask', slots),
+                             verified_slots=camera_slots(row, 'verified_camera_mask', slots),
+                             keypoint_slots=camera_slots(row, 'keypoint_camera_mask', slots),
+                             partial_slots=camera_slots(row, 'partial_camera_mask', slots) or [],
                              partial_samples=number(row, 'partial_samples'),
                              rotation=readout.update(rotation) if None not in rotation else None,
                              measured_rpy=rotation if rotation_frame_slot == 1 and None not in rotation else None,
@@ -290,7 +298,7 @@ class MotionLibrary:
         anchor = next((r for r in rows if r['center'] is not None and r['delta'] is not None), None)
         tracking_origin = [c-d for c,d in zip(anchor['center'], anchor['delta'])] if anchor else None
         return dict(rows=rows, rotation_frame_slot=rotation_frame_slot, scene_reference=scene_reference,
-                    scene_shape=shape, scene_shape_id=shape_id,
+                    scene_shape=shape, scene_shape_id=shape_id, keypoint_recovery=recovery,
                     scene_cameras=scene_cameras, tracking_origin_mm=tracking_origin, camera_times=camera_times,
                     cameras=[(take / f'camera_{i}.avi').is_file() for i in slots],
                     replay=self.replay_status(key))

@@ -3,14 +3,16 @@
 - Spatial Decoder: Lightweight FCN/U-Net upsampling to 48x48 heatmaps (L10)
 - Multi-task Head: 2D Keypoint Localization (Heatmap MSE + Soft-Argmax L1) + Visibility Classification (BCE, L11)
 """
-import cv2
 import numpy as np
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from torchvision.models import resnet18, ResNet18_Weights
 
-from learning.track_b.roi import ROI_SIZE, HEATMAP_SIZE
+from learning.roi import ROI_SIZE, HEATMAP_SIZE
+
+IMAGENET_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32).reshape(1, 3, 1, 1)
+IMAGENET_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32).reshape(1, 3, 1, 1)
 
 
 class ResNetKeypointDetector(nn.Module):

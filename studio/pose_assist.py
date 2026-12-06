@@ -39,12 +39,7 @@ def process_cameras(rig, pixels, shape, pipe):
                 engine.observe(slot, seq, image if slot in engine.initialized else image.copy(), stamp)
                 result = engine.fusion.poll(time.perf_counter_ns())
                 if result is not None:
-                    brackets = {}
-                    for s in result.slots:
-                        history = engine.fusion.history[s]
-                        brackets[s] = (max(e.stamp for e in history if e.stamp <= result.stamp),
-                                       min(e.stamp for e in history if e.stamp >= result.stamp))
-                    results.append((result, brackets))
+                    results.append((result, engine.fusion.brackets(result)))
             pipe.send((results, None))
     except (EOFError, BrokenPipeError):
         pass

@@ -3,6 +3,7 @@ import { Camera, Check, ChevronLeft, ChevronRight, Copy, Download,
   Film, Focus, Pause, Play, RefreshCw } from "lucide-react";
 import { API_BASE, rpc } from "../api";
 import { MaterialSurface } from "../ui";
+import { recoveryLabel, type KeypointRecovery } from "./measurementStatus";
 import { axes, AxisLegend, ChartPoint, colors, displacementPlot, frdVector, MotionChart, RotationModeSelect,
   RotationReading, rotationPlots, segmentQuaternion, type Quaternion, type RotationMode, timeLabel, XYZ } from "./MotionChart";
 import { noCameras, noSlots, PoseScene, recentSceneSample, recordedOrientation, quaternionMatrix, type SceneCamera, type SceneReference, type SceneShape } from "./PoseScene";
@@ -10,11 +11,12 @@ import { noCameras, noSlots, PoseScene, recentSceneSample, recordedOrientation, 
 type Take = { id: string; name: string; variant: string; created_at: string; duration: number; can_compute_variants?: boolean };
 type VariantStatus = { status: "idle" | "running" | "ready" | "error"; message?: string };
 type Sample = ChartPoint & { frame1: number | null; frame2: number | null; frame3?: number | null; center: XYZ | null; used_slots?: number[] | null; partial_slots?: number[]; partial_samples?: number | null;
+  supplied_slots?: number[] | null; verified_slots?: number[] | null; keypoint_slots?: number[] | null;
   optical_q?: Quaternion | null; measured_rpy?: XYZ | null; source?: "primary" | "assist" | "position_only" | null; output_age_ms?: number | null };
 type Replay = { phase: "ready" | "missing" | "building" | "error" | "unavailable"; message?: string };
 type Data = { rows: Sample[]; cameras: boolean[]; camera_times?: (number[] | null)[]; rotation_frame_slot?: number | null;
   scene_reference?: SceneReference | null; scene_cameras?: SceneCamera[]; scene_shape?: SceneShape | null;
-  scene_shape_id?: string | null; tracking_origin_mm?: XYZ | null; replay: Replay };
+  scene_shape_id?: string | null; tracking_origin_mm?: XYZ | null; replay: Replay; keypoint_recovery?: KeypointRecovery | null };
 const errorText = (err: unknown) => err instanceof Error ? err.message : String(err);
 // tools.motion_replay exports at 24 Hz and renders the last frame at the take's end.
 const replayFps = 24;
@@ -41,6 +43,18 @@ const analysisGroups: { label: string; methods: { id: string; label: string; des
 ];
 const analysisMethodIds = new Set(analysisGroups.flatMap(group => group.methods.map(method => method.id)));
 const sessionLabel = (take: Take) => take.created_at ? take.created_at.slice(0, 19).replace("T", " ") : take.name;
+const cameraNames = (slots: number[]) => "CAM " + slots.map(s => String(s).padStart(2, "0")).join(" · ");
+const interpolated = (sample: Sample, offline: boolean) => offline && sample.source === "assist" && sample.used_slots?.length === 0;
+
+function measurementState(sample: Sample | null, cameraCount: number, offline: boolean) {
+  if (!sample?.delta && !sample?.center) return "측정 보류";
+  if (interpolated(sample, offline)) return "궤적 보간";
+  const count = sample.used_slots?.length;
+  const method = count === 2 && cameraCount === 3 ? "2시점 fallback" : count ? count + "시점 추정" : "측정됨";
+  return [sample.source === "position_only" ? "위치만 측정" : method,
+    sample.keypoint_slots?.length && "특징점 재획득", sample.verified_slots?.length && sample.verified_slots.length + "시점 검증",
+    sample.partial_slots?.length && "부분 관측 보정"].filter(Boolean).join(" · ");
+}
 
 function sampleIndex(rows: Sample[] | number[], t: number) {
   let lo = 0, hi = rows.length;
@@ -172,6 +186,8 @@ function MeasurementPlayer({ take, data, viewerWidth, onResize }: {
   const hasSegment = React.useMemo(() => data.rotation_frame_slot === 1 && data.rows.some(r => r.segment != null), [data]);
   const [replay, setReplay] = useState(data.replay);
   const positions = React.useMemo(() => data.rows.filter(r => r.delta || r.center), [data.rows]);
+  const measurements = React.useMemo(() => take.variant === "offline_mocap"
+    ? positions.filter(sample => !interpolated(sample, true)) : positions, [positions, take.variant]);
   const poses = React.useMemo(() => positions.filter(r => r.optical_q || r.measured_rpy), [positions]);
   const firstPosition = positions[0], firstPose = poses[0];
   const hasSlots = React.useMemo(() => data.rows.some(r => r.used_slots != null), [data.rows]);
@@ -208,7 +224,7 @@ function MeasurementPlayer({ take, data, viewerWidth, onResize }: {
   const heading = recentReading(rows, readoutIndex, readoutTime, "heading");
   const segment = hasSegment ? recentReading(rows, readoutIndex, readoutTime, "segment") : undefined;
   const xyz = basis === "center" ? frdVector(coords?.center) : coords?.take_delta;
-  const metadata = coords ?? readoutRow;
+  const metadata = readoutRow;
   const readoutFrames = framesOf(metadata, data.cameras.length);
   const hasCenter = React.useMemo(() => rows.some(row => row.center !== null), [rows]);
   async function startSegment() {
@@ -275,11 +291,11 @@ function MeasurementPlayer({ take, data, viewerWidth, onResize }: {
     update(next);
     alignReplay(next);
   }
-  const measuredIndex = sampleIndex(positions, t);
-  const previous = positions[measuredIndex] && t > positions[measuredIndex].t + 1e-7
+  const measuredIndex = sampleIndex(measurements, t);
+  const previous = measurements[measuredIndex] && t > measurements[measuredIndex].t + 1e-7
     ? measuredIndex : measuredIndex - 1;
   function jumpSample(step: number) {
-    const sample = positions[step < 0 ? previous : measuredIndex + 1];
+    const sample = measurements[step < 0 ? previous : measuredIndex + 1];
     if (sample) seek(sample.t);
   }
   async function togglePlay() {
@@ -293,7 +309,7 @@ function MeasurementPlayer({ take, data, viewerWidth, onResize }: {
     setPlaying(true);
   }
   const playbackKey = useEffectEvent((e: KeyboardEvent) => {
-    if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey ||
+    if (document.hidden || e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey ||
         (e.target !== document.body && !(e.target instanceof Element && e.target.matches(".result-workspace"))) ||
         document.querySelector('dialog[open], [aria-modal="true"], .demo-tools[open]')) return;
     switch (e.key) {
@@ -396,9 +412,9 @@ function MeasurementPlayer({ take, data, viewerWidth, onResize }: {
           <div className="transport">
             <button className="play-button" aria-label={playing ? "일시 정지" : "재생"} onClick={() => void togglePlay()}>
               {playing ? <Pause/> : <Play/>}</button>
-            <button aria-label="이전 측정 샘플" disabled={!positions[previous]}
+            <button aria-label="이전 측정 샘플" disabled={!measurements[previous]}
               onClick={() => jumpSample(-1)}><ChevronLeft/></button>
-            <button aria-label="다음 측정 샘플" disabled={!positions[measuredIndex + 1]} onClick={() => jumpSample(1)}><ChevronRight/></button>
+            <button aria-label="다음 측정 샘플" disabled={!measurements[measuredIndex + 1]} onClick={() => jumpSample(1)}><ChevronRight/></button>
             <input type="range" aria-label="재생 시점" aria-valuetext={timeLabel(t)} min={0} max={end} step=".001"
               value={t} onChange={e => seek(+e.target.value)}/>
             <time>{timeLabel(t)} <small>/ {timeLabel(end)}</small></time>
@@ -406,8 +422,8 @@ function MeasurementPlayer({ take, data, viewerWidth, onResize }: {
           <small className="playback-keys">← → 측정 샘플 · Shift + ← → 1초 · Space 재생/정지 · Home / End 처음/끝</small>
         </MaterialSurface>
         <MaterialSurface as="aside" opticalEffects={false} className="motion-card readout-card">
-          <header className="motion-head"><h2><Focus/>선택 시점 좌표</h2><span className={"measure-state " + (xyz ? "valid" : "")}>
-            {coords ? coords === readoutRow ? "측정됨" : "직전 좌표" : "미측정"}</span>
+          <header className="motion-head"><h2><Focus/>선택 시점 좌표</h2><span className={"measure-state " + (metadata?.center || metadata?.delta ? "valid" : "")}>
+            {measurementState(metadata, data.cameras.length, take.variant === "offline_mocap")}{coords && coords !== readoutRow && " · 직전 좌표"}</span>
             <select aria-label="좌표 기준" value={basis}
               onChange={e => { setBasis(e.target.value as typeof basis); setNotice(""); }}>
               <option value="take_delta">촬영 시작점 대비 변위</option>
@@ -429,9 +445,13 @@ function MeasurementPlayer({ take, data, viewerWidth, onResize }: {
             <details className="result-details" onToggle={e => setDetails(e.currentTarget.open)}>
               <summary>측정 상세</summary>
               <p className="coordinate-note">CAM 01 기준 +X는 렌즈 전방, +Y는 오른쪽, +Z는 아래입니다.</p>
-              {hasSource && <div className="sample-stamp"><span>측정 방식</span><b>{metadata?.source ? { primary: "기본 추정", assist: "보조 융합", position_only: "위치만" }[metadata.source] : "—"}
+              {hasSource && <div className="sample-stamp"><span>측정 방식</span><b>{metadata?.source ? { primary: "기본 추정", assist: take.variant === "offline_mocap" ? "오프라인 복원" : "보조 융합", position_only: "위치만" }[metadata.source] : "—"}
                 {metadata?.output_age_ms != null && ` · 출력까지 ${metadata.output_age_ms.toFixed(0)} ms`}</b></div>}
-              {hasSlots && <div className="sample-stamp"><span>측정 카메라</span><b>{metadata?.used_slots?.length ? "CAM "+metadata.used_slots.map(s => String(s).padStart(2,"0")).join(" · ") : "—"}</b></div>}
+              {data.keypoint_recovery && <div className="sample-stamp"><span>CAD 추정기</span><b title={data.keypoint_recovery.error ?? undefined}>{recoveryLabel(data.keypoint_recovery)}</b></div>}
+              {hasSlots && <div className="sample-stamp"><span>측정 카메라</span><b>{metadata?.used_slots?.length ? cameraNames(metadata.used_slots) : "—"}</b></div>}
+              {!!metadata?.supplied_slots?.length && <div className="sample-stamp"><span>공급된 영상</span><b>{cameraNames(metadata.supplied_slots)}</b></div>}
+              {!!metadata?.keypoint_slots?.length && <div className="sample-stamp"><span>특징점 재획득</span><b>{cameraNames(metadata.keypoint_slots)}</b></div>}
+              {!!metadata?.verified_slots?.length && <div className="sample-stamp"><span>독립 실루엣 검증</span><b>{cameraNames(metadata.verified_slots)}</b></div>}
               {!!metadata?.partial_slots?.length && <div className="sample-stamp"><span>부분 관측 보정</span>
                 <b>CAM {metadata.partial_slots.map(s => String(s).padStart(2,"0")).join(" · ")} · {metadata.partial_samples}</b>
               </div>}

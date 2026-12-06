@@ -150,6 +150,7 @@ class StereoSession:
 
     def status(self):
         with self.lock:
+            recovery = getattr(self.tracker, 'keypoint_recovery_info', None)
             return dict(phase=self.phase, message=self.message, samples=len(self.samples),
                         minimum=MIN_PAIRS, calibration_id=(self.rig or {}).get('calibration_id'),
                         continuous_preview=True, pose_frame_slot=1, segment_readout=True,
@@ -162,10 +163,12 @@ class StereoSession:
                         tracking_method='cad' if isinstance(self.tracker, CadMotion) else
                                         'vision' if isinstance(self.tracker, VisionMotion) else
                                         'current_frame' if isinstance(self.tracker, FrameMotion) else None,
-                        keypoint_recovery_available=cad_kp_checkpoint() is not None,
-                        keypoint_recovery=getattr(self.tracker, 'keypoint_recovery_info', None),
+                        keypoint_recovery_available=recovery['active'] if recovery else
+                                                    False if cad_kp_checkpoint() is None else None,
+                        keypoint_recovery=recovery,
                         keypoint_rescues=int(getattr(self.tracker, 'keypoint_rescues', 0)),
                         needs_rotation_reference=bool(getattr(self.tracker, 'needs_rotation_reference', False)),
+                        can_reset_rotation_reference=self._can_reset_rotation(),
                         calibration_progress=self.calibration_progress,
                         plot_origin_mm=None if self.plot_center is None else self.plot_center.tolist(),
                         slots=list(self.workers), pose=self.pose, readings=self._display_readings(), history=list(self.history))
@@ -209,6 +212,7 @@ class StereoSession:
                     write_json(recording.folder/'scene_shape.json', shape)
                 write_json(recording.folder / 'calibration.json', dict(meta=self.meta, rig=self.rig,
                            assist_enabled=self.assist is not None, independent_camera_flow=self.camera_flow is not None,
+                           keypoint_recovery=getattr(self.tracker, 'keypoint_recovery_info', None),
                            pose_reference=self.scene_reference, scene_shape_id=shape['id'] if shape else None))
                 self.take = MotionTake(recording)
                 self.take.slots = tuple(self.workers)
@@ -353,12 +357,24 @@ class StereoSession:
                 elif kp_info.get('status', '').startswith('fallback_'):
                     self.message = f"STEP 기본 추적 중 (특징점 재획득 폴백: {kp_info.get('status')})"
 
+    def _can_reset_rotation(self):
+        if self.phase != 'tracking' or self.take is not None:
+            return False
+        if isinstance(self.tracker, FrameMotion) and self.tracker.needs_rotation_reference:
+            return True
+        return (isinstance(self.tracker, (FrameMotion, AppearanceMotion)) and self.pose is not None and
+                self.pose['object_to_cam1_rotation'] is not None and
+                time.perf_counter_ns() - self.last_measurement_stamp <= DISPLAY_HOLD_NS)
+
     def reset_rotation_reference(self):
         with self.measure_gate, self.lock:
-            if self.phase != 'tracking' or not isinstance(self.tracker, FrameMotion):
-                raise ValueError('자동 추적 중에 회전 기준을 설정하세요.')
+            if not self._can_reset_rotation():
+                raise ValueError('녹화 전에 현재 물체의 회전 기준을 확인하세요.')
             self.tracker.reset_rotation()
             self.rotation_history.interrupt()
+            reference = self.tracker.rotation_origin
+            self.plot_attitude = frd_attitude(camera_quaternion(reference.rotation)) if reference else None
+            self.previous_quaternion = None
             self.scene_reference = None
             if self.assist:
                 self.assist.closed.set()
@@ -404,14 +420,19 @@ class StereoSession:
             self.phase = 'tracking'
             self.measured(views, result)
 
-    def measured(self, views, result, *, assisted=None):
+    def measured(self, views, result, *, assisted=None, supplied=None):
         overlays, delta, angles = result
         self.observation = (views, overlays)
         self.observation_ready_ns = time.perf_counter_ns()
         first = min(views)
         stamp = assisted.result.stamp if assisted else views[first].data[2]
-        pose = assisted.result.pose if assisted else self.tracker.last
+        pose = assisted.result.pose if assisted else getattr(self.tracker, 'output_pose', None) or self.tracker.last
         source = 'assist' if assisted else 'position_only' if angles is None else 'primary'
+        supplied = views if supplied is None else supplied
+        keypoints = () if assisted else getattr(self.tracker, 'keypoint_slots', ())
+        verified = () if assisted else getattr(self.tracker, 'verified_slots', ())
+        diag = None if assisted else getattr(self.tracker, 'last_partial_diagnostics', None)
+        partial = diag if diag and diag.applied else None
         age_ms = (self.observation_ready_ns - stamp)/1e6
         self.last_measurement_stamp = stamp
         if self.first_stamp is None:
@@ -438,7 +459,9 @@ class StereoSession:
                          measured_rotation_deg=None if angles is None else list(angles),
                          table_yaw_deg=float(heading) if np.isfinite(heading) else None,
                          turns=self.counter.completed, frame=views[first].data[1], frame_slot=first,
-                         used_slots=sorted(views),
+                         used_slots=sorted(views), supplied_slots=sorted(supplied),
+                         keypoint_slots=list(keypoints), verified_slots=list(verified),
+                         partial_slots=[partial.third_cam_idx+1] if partial else [],
                          skew_ms=(max(v.data[2] for v in views.values()) - min(v.data[2] for v in views.values()))/1e6)
         self.last_position_reading = self.pose
         if angles is not None:
@@ -477,20 +500,26 @@ class StereoSession:
             self.take.add_sample(stamp, {s:v.data[2] for s,v in views.items()}, delta, angles, heading,
                                  pose.translation*1000, segment, self.segment_id, source, age_ms,
                                  assisted.brackets if assisted else None,
-                                 quaternion=quaternion)
+                                 quaternion=quaternion, supplied=view_stamps(supplied), verified=verified,
+                                 keypoints=keypoints, partial=partial)
         if assisted:
             self.assist_count += 1
             self.message = '보조 융합 · CAM ' + '·'.join(f'{s:02}' for s in sorted(views))
             return
         if angles is not None:
             self.primary_count += 1
-        self.message = f'{len(views)}개 시점에서 자세를 확인했습니다.'
+        method = '2시점 fallback' if len(views) == 2 and len(self.workers) == 3 else f'{len(views)}시점 추정'
+        self.message = method
+        if keypoints:
+            self.message += f' · 특징점 재획득 · {len(verified)}시점 실루엣 검증'
         if isinstance(self.tracker, FrameMotion):
             source = {'face': '면', 'edges': '선분', 'silhouette': '외곽·모서리',
                       'surface': '표면점·모서리', 'prior_edge': '예측·모서리'}[self.tracker.source]
             cameras = '·'.join(f'{s:02}' for s in sorted(views))
             quantity = '위치·회전' if angles is not None else '위치 · 회전 방향 미확인'
-            self.message = f'CAM {cameras} {source} 일치 · {quantity}'
+            self.message = f'{method} · CAM {cameras} {source} 일치 · {quantity}'
+            if partial:
+                self.message += f' · CAM {partial.third_cam_idx+1:02} 부분 관측 보정'
             if fixed is not None and abs(90-abs(fixed[1])) < 8:
                 self.message += ' · 피치 수직 부근, 롤·요 분리 정밀도 낮음'
 
@@ -572,6 +601,8 @@ class StereoSession:
             self.scene_trail.append(dict(t=last_t, delta=None))
             stamp = max(stamp, self.last_measurement_stamp + 1)
             self.history.append(dict(t=(stamp - self.first_stamp) / 1e9, delta=None, rotation=None))
+        if self.take and (self.pose or not self.take.gaps) and stamp >= self.take.recording.start_ns:
+            self.take.gaps.add(stamp)
         self.pose = None
 
     def run(self):
@@ -640,6 +671,7 @@ class StereoSession:
                     # immediately after processing; idle polling still waits.
                     delay = 0
                     with self.measure_gate:
+                        supplied = views
                         frames = [v.data[0] for v in views.values()]
                         if isinstance(tracker, (FrameMotion,AppearanceMotion)):
                             primary = measure_candidates(
@@ -647,6 +679,7 @@ class StereoSession:
                                 history_slots=False if isinstance(tracker, AppearanceMotion) else self.workers,
                             )
                             result, views = primary.result, primary.views
+                            supplied = primary.candidate
                             with self.lock:
                                 if self.epoch == epoch:
                                     self.consumed.update(primary.consumed)
@@ -671,7 +704,7 @@ class StereoSession:
                                 elif self.publish_assist(time.perf_counter_ns()):
                                     continue
                                 if stamp > self.last_measurement_stamp:
-                                    self.measured(views, result)
+                                    self.measured(views, result, supplied=supplied)
                 else:
                     last_inspection = now
                     self.calibration_step(views, epoch)

@@ -6,11 +6,16 @@ import numpy as np
 
 
 QUAT_FIELDS = tuple(f'object_to_cam1_q{axis}' for axis in 'wxyz')
+OBSERVATION_FIELDS = ('supplied_camera_mask', 'verified_camera_mask', 'keypoint_camera_mask', 'measurement_gap')
 RPY_FIELDS = ('roll_deg', 'pitch_deg', 'yaw_deg')
 CHART_FIELDS = ('frd_delta_x_mm', 'frd_delta_y_mm', 'frd_delta_z_mm',
                 'frd_extrinsic_roll_deg', 'frd_extrinsic_pitch_deg', 'frd_extrinsic_yaw_deg',
                 'frd_intrinsic_yaw_deg', 'frd_intrinsic_pitch_deg', 'frd_intrinsic_roll_deg')
 CONJUGATE = np.array([1., -1., -1., -1.])
+
+
+def camera_mask(slots):
+    return sum(1 << (s - 1) for s in slots)
 
 
 def frd_vector(optical):

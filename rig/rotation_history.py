@@ -105,5 +105,7 @@ def recorded_rotation(table, relative):
         raw_tick = ((table['used_camera_mask'] == 0)
                     & ~np.isfinite(relative).any(axis=1)
                     & ~np.isfinite(columns(table, ('delta_x_mm', 'pose_source'))).any(axis=1))
+        if 'measurement_gap' in names:
+            raw_tick &= table['measurement_gap'] != 1
     return [None if tick else history.update(q if supported else None, round(float(t) * 1e9))
             for t, q, supported, tick in zip(table['time_s'], relative, measured, raw_tick)]

@@ -2,16 +2,15 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import ExitStack
+from contextlib import closing
 from dataclasses import asdict
 import json
 from time import perf_counter
 from pathlib import Path
 
-import cv2
 import numpy as np
 
-from capture.live_board import tracking_view_sets
+from capture.live_board import synchronized_views, tracking_view_sets
 from rig.async_pose.fusion import Result
 from rig.async_pose.pipeline import AsyncPose
 from rig.box_motion import TrackingGap
@@ -22,8 +21,8 @@ from rig.tracking_core import measure_candidates, view_stamps
 from rig.live_cuboid import table_heading
 from rig.pose_handover import PoseHandover
 from rig.rotation_angles import camera1_motion_rpy
-from rig.take_coordinates import QUAT_FIELDS, camera_quaternion
-from capture.replay import ReplayCamera, timestamps
+from rig.take_coordinates import OBSERVATION_FIELDS, QUAT_FIELDS, camera_mask, camera_quaternion
+from capture.replay import ReplayCamera, replay_arrivals, timestamps
 from tools.motion_results import FIELDS, save
 
 
@@ -41,7 +40,9 @@ VARIANT_IDS = {item["variant"] for item in ALGORITHMS}
 VARIANT_LABELS = {item["variant"]: item["label"] for item in ALGORITHMS}
 
 BASE_OUTPUT_FIELDS = (*FIELDS, "camera3_frame", *QUAT_FIELDS, "used_camera_mask", "pose_source")
-OUTPUT_FIELDS = (*BASE_OUTPUT_FIELDS, "partial_camera_mask", "partial_samples", "compute_ms")
+BRACKET_FIELDS = tuple(f"camera{s}_{side}_frame" for s in (1, 2, 3) for side in ("before", "after"))
+OUTPUT_FIELDS = (*BASE_OUTPUT_FIELDS, "partial_camera_mask", "partial_samples", "compute_ms",
+                 *OBSERVATION_FIELDS, *BRACKET_FIELDS)
 
 
 def can_compute_variants(take: Path) -> bool:
@@ -119,7 +120,7 @@ def _build_pose_row(
         row[3:len(FIELDS)] = [*delta, *angles, heading, *center]
         quat_start = OUTPUT_FIELDS.index(QUAT_FIELDS[0])
         row[quat_start:quat_start + 4] = quat
-    row[OUTPUT_FIELDS.index("used_camera_mask")] = float(sum(1 << (s - 1) for s in used_slots))
+    row[OUTPUT_FIELDS.index("used_camera_mask")] = camera_mask(used_slots)
     row[OUTPUT_FIELDS.index("pose_source")] = pose_source
     return row, last_angles
 
@@ -138,6 +139,8 @@ def _save_variant_outputs(
     if shape is not None:
         write_json(out_folder / "scene_shape.json", shape)
     cal_out = dict(cal)
+    for field in ("scene_shape_id", "keypoint_recovery", "registration_frames", "reconstruction_frames"):
+        cal_out.pop(field, None)
     cal_out["pose_reference"] = dict(rotation=rot_origin.tolist(), delta=[0.0, 0.0, 0.0])
     if shape is not None:
         cal_out["scene_shape_id"] = shape["id"]
@@ -161,13 +164,6 @@ def _generate_online(take: Path, out_folder: Path, *, hardware_aware: bool, part
     slots = (1, 2, 3)
     workers = {s: ReplayCamera(sess["cameras"][str(s)]) for s in slots}
     ts = {s: timestamps(take, s) for s in slots}
-    arrivals = sorted(
-        (int(ts[s][i]), s, i)
-        for s in slots
-        for i in range(len(ts[s]))
-        if int(ts[s][i]) <= stop_ns
-    )
-
     flows = {s - 1: CameraFlow() for s in slots}
     pool = ThreadPoolExecutor(max_workers=3)
     tracker = FrameMotion(rig, camera_pool=pool, camera_flow=flows, hardware_aware=hardware_aware,
@@ -181,19 +177,16 @@ def _generate_online(take: Path, out_folder: Path, *, hardware_aware: bool, part
         align_symmetry=hardware_aware,
     )
     latest_assist = None
+    latest_brackets = {}
     consumed: dict[int, int] = {}
     last_primary_stamp = 0
     last_published_stamp = 0
 
     events: list[tuple[int, dict]] = []
     partial_attempts = []
-    caps = {s: cv2.VideoCapture(str(take / f"camera_{s}.avi")) for s in slots}
+    arrivals = replay_arrivals(take, workers, ts, stop_ns)
     try:
-        for now_ns, slot, idx in arrivals:
-            ok, frame_im = caps[slot].read()
-            if not ok:
-                continue
-            workers[slot].append(now_ns, idx, 0, frame_im)
+        for now_ns, slot, idx, frame_im in arrivals:
             flows[slot - 1].observe(now_ns, frame_im)
             if not all(workers[s].frames for s in slots):
                 continue
@@ -202,6 +195,7 @@ def _generate_online(take: Path, out_folder: Path, *, hardware_aware: bool, part
             f_res = assist_engine.fusion.poll(now_ns)
             if f_res is not None:
                 latest_assist = f_res
+                latest_brackets = assist_engine.fusion.brackets(f_res)
                 assist_gate.observe(f_res, primary=False)
 
             choices = tracking_view_sets(workers, consumed, now_ns, last_primary_stamp)
@@ -229,14 +223,13 @@ def _generate_online(take: Path, out_folder: Path, *, hardware_aware: bool, part
             if primary is None or not primary.has_rotation:
                 aligned = assist_gate.candidate(latest_assist, now_ns, last_published_stamp)
             if aligned is not None:
-                frame_map = {s: _nearest_frame(ts[s], int(aligned.stamp)) for s in aligned.slots}
+                frame_map = {s: int(ts[s].searchsorted(min(pair, key=lambda t: abs(t-aligned.stamp))))
+                             for s, pair in latest_brackets.items()}
                 published = (int(aligned.stamp), aligned.pose, True, 2.0, tuple(aligned.slots), frame_map)
             elif primary is not None:
-                frame_map = {s: float(v.data[1]) for s, v in primary.views.items()}
+                frame_map = {s: float(v.data[1]) for s, v in primary.candidate.items()}
                 if diag is not None and diag.applied:
-                    slot3 = diag.third_cam_idx + 1
                     # The third view can contribute partial observations without entering used_slots.
-                    frame_map[slot3] = float(primary.candidate[slot3].data[1])
                     published_diag = diag
                 published = (
                     primary.stamp, tracker.output_pose, primary.has_rotation,
@@ -255,6 +248,7 @@ def _generate_online(take: Path, out_folder: Path, *, hardware_aware: bool, part
                         used_slots=used_slots,
                         frame_map=frame_map,
                         partial=published_diag,
+                        brackets=latest_brackets if aligned is not None else {},
                         compute_ms=(perf_counter()-cycle_started)*1000.,
                     ),
                 ))
@@ -266,13 +260,12 @@ def _generate_online(take: Path, out_folder: Path, *, hardware_aware: bool, part
                         has_rot=False,
                         pose_source=np.nan,
                         used_slots=(),
-                        frame_map={1: _nearest_frame(ts[1], now_ns)},
+                        frame_map={s: v.data[1] for s, v in choices[0].items()},
                         compute_ms=(perf_counter()-cycle_started)*1000.,
                     ),
                 ))
     finally:
-        for cap in caps.values():
-            cap.release()
+        arrivals.close()
         pool.shutdown(wait=True)
 
     measured_events = [item for item in events if item[1]["pose"] is not None]
@@ -304,6 +297,13 @@ def _generate_online(take: Path, out_folder: Path, *, hardware_aware: bool, part
             used_slots=payload["used_slots"],
             pose_source=payload["pose_source"],
         )
+        if payload["pose"] is None:
+            row[OUTPUT_FIELDS.index("measurement_gap")] = 1
+        if payload["pose_source"] != 2:
+            row[OUTPUT_FIELDS.index("supplied_camera_mask")] = camera_mask(payload["frame_map"])
+        for s, (before, after) in payload.get("brackets", {}).items():
+            col = OUTPUT_FIELDS.index(f"camera{s}_before_frame")
+            row[col:col+2] = ts[s].searchsorted([before, after])
         diag = payload.get("partial")
         row[OUTPUT_FIELDS.index("partial_camera_mask")] = 1 << diag.third_cam_idx if diag else 0
         if diag is not None:
@@ -390,11 +390,10 @@ def _generate_offline(take: Path, out_folder: Path) -> None:
 
 
 def _generate_vision_or_cad(take: Path, out_folder: Path, variant: str) -> None:
-    if variant == "cad":
-        from rig.cad_motion import CadMotion as Initializer
-    else:
-        from rig.vision_motion import VisionMotion as Initializer
+    from rig.cad_keypoint_assist import create_cad_tracker
+    from rig.vision_motion import VisionMotion
 
+    initialize = create_cad_tracker if variant == "cad" else VisionMotion
     setup = load_json(take / "calibration.json")
     session = load_json(take / "session.json")
     rig = setup["rig"]
@@ -405,78 +404,79 @@ def _generate_vision_or_cad(take: Path, out_folder: Path, variant: str) -> None:
     ):
         raise ValueError("보정된 세 카메라의 완료된 촬영이 필요합니다.")
 
+    slots = (1, 2, 3)
+    workers = {s: ReplayCamera(session["cameras"][str(s)]) for s in slots}
+    times = {s: timestamps(take, s) for s in slots}
+    start_ns, stop_ns = session["start_monotonic_ns"], session["stop_monotonic_ns"]
+    consumed = {}
+    last_primary_stamp = 0
     tracker = None
-    reference_frames: dict[str, int] = {}
-    times = [timestamps(take, s) for s in (1, 2, 3)]
-    rows = np.full((len(times[0]), len(OUTPUT_FIELDS)), np.nan)
-    rows[:, 0] = (times[0] - session["start_monotonic_ns"]) * 1e-9
-    last_used = [-1] * 3
-    with ExitStack() as stack:
-        caps = [cv2.VideoCapture(str(take / f"camera_{s}.avi")) for s in (1, 2, 3)]
-        for cap in caps:
-            stack.callback(cap.release)
-        for i, stamp in enumerate(times[0]):
-            indices = [i]
-            for ts in times[1:]:
-                after = int(ts.searchsorted(stamp))
-                indices.append(
-                    min((k for k in (after - 1, after) if 0 <= k < len(ts)), key=lambda k: abs(ts[k] - stamp))
-                )
-            candidates = [
-                (s, idx)
-                for s, idx in enumerate(indices)
-                if idx > last_used[s] and abs(times[s][idx] - stamp) <= 40_000_000
-            ]
-            if candidates and np.ptp([times[s][idx] for s, idx in candidates]) > 40_000_000:
-                candidates.remove(max(candidates, key=lambda item: abs(times[item[0]][item[1]] - stamp)))
-            rows[i, 1] = i
-            if len(candidates) < 2:
-                continue
-            frames = [None] * 3
-            stamps = {}
-            for s, idx in candidates:
-                if int(caps[s].get(cv2.CAP_PROP_POS_FRAMES)) != idx:
-                    caps[s].set(cv2.CAP_PROP_POS_FRAMES, idx)
-                ok, frames[s] = caps[s].read()
-                if not ok:
-                    raise OSError(f"Cannot read camera {s + 1} frame {idx}")
-                stamps[s + 1] = times[s][idx]
-                rows[i, OUTPUT_FIELDS.index(f"camera{s + 1}_frame")] = idx
-                last_used[s] = idx
+    reference_frames = {}
+    rows = {}
+    with closing(replay_arrivals(take, workers, times, stop_ns)) as arrivals:
+        for now, slot, idx, _ in arrivals:
             if tracker is None:
-                if len(stamps) != 3:
-                    continue
-                try:
-                    tracker = Initializer(rig, frames)
-                except TrackingGap:
-                    continue
-                reference_frames = {str(s + 1): idx for s, idx in candidates}
-            try:
-                _, delta, angles = tracker.measure(frames, stamps)
-            except TrackingGap:
+                bundle = synchronized_views(workers, consumed, now)
+                choices = [bundle] if len(bundle) == 3 else []
+            else:
+                choices = tracking_view_sets(workers, consumed, now, last_primary_stamp)
+            if not choices:
+                # A missing synchronized bundle is normal between individual arrivals.
+                # Record a gap once the live display could no longer hold its last pose.
+                if now - max(consumed.values(), default=start_ns) > 350_000_000:
+                    row = np.full(len(OUTPUT_FIELDS), np.nan)
+                    row[0] = (now-start_ns)/1e9
+                    row[OUTPUT_FIELDS.index(f"camera{slot}_frame")] = idx
+                    row[OUTPUT_FIELDS.index("used_camera_mask")] = 0
+                    row[OUTPUT_FIELDS.index("measurement_gap")] = 1
+                    rows.setdefault(now, row)
                 continue
-            pose = tracker.last
-            rows[i, 3:len(FIELDS)] = [
-                *delta,
-                *angles,
-                table_heading(tracker.origin.rotation, pose.rotation),
-                *(pose.translation * 1000),
-            ]
-            rows[i, OUTPUT_FIELDS.index(QUAT_FIELDS[0]):len(BASE_OUTPUT_FIELDS)] = [*camera_quaternion(pose.rotation), sum(1 << (s - 1) for s in tracker.used_slots), 1]
+            bundle = choices[0]
+            consumed.update(view_stamps(bundle))
+            cycle_started = perf_counter()
+            try:
+                if tracker is None:
+                    tracker = initialize(rig, [bundle[s].data[0] for s in slots])
+                    reference_frames = {str(s): v.data[1] for s, v in bundle.items()}
+                primary = measure_candidates(tracker, workers, choices, history_slots=False)
+            except TrackingGap:
+                primary = None
+
+            if primary is None:
+                stamp = bundle[min(bundle)].data[2]
+                row = np.full(len(OUTPUT_FIELDS), np.nan)
+                row[0] = (stamp-start_ns)/1e9
+                row[OUTPUT_FIELDS.index("used_camera_mask")] = 0
+                row[OUTPUT_FIELDS.index("measurement_gap")] = 1
+            else:
+                consumed.update(primary.consumed)
+                stamp = last_primary_stamp = primary.stamp
+                bundle = primary.candidate
+                row, _ = _build_pose_row(
+                    (stamp-start_ns)/1e9, {}, tracker.last, tracker.origin.translation,
+                    tracker.rotation_origin.rotation, None, has_rot=primary.has_rotation,
+                    used_slots=tracker.used_slots, pose_source=1,
+                )
+                row[OUTPUT_FIELDS.index("verified_camera_mask")] = camera_mask(tracker.verified_slots)
+                row[OUTPUT_FIELDS.index("keypoint_camera_mask")] = camera_mask(tracker.keypoint_slots)
+            for s, view in bundle.items():
+                row[OUTPUT_FIELDS.index(f"camera{s}_frame")] = view.data[1]
+            row[OUTPUT_FIELDS.index("supplied_camera_mask")] = camera_mask(bundle)
+            row[OUTPUT_FIELDS.index("compute_ms")] = (perf_counter()-cycle_started)*1000.
+            if primary is not None or stamp not in rows:
+                rows[stamp] = row
 
     if tracker is None or tracker.origin is None:
         raise ValueError("촬영 영상에서 유효한 물체 자세를 확인하지 못했습니다.")
 
-    duration = (session["stop_monotonic_ns"] - session["start_monotonic_ns"]) / 1e9
-    frame_key = "registration_frames" if tracker.shape.get("source") == "STEP" else "reconstruction_frames"
+    frame_key = "registration_frames" if variant == "cad" else "reconstruction_frames"
+    extra = {frame_key: reference_frames}
+    if variant == "cad":
+        extra["keypoint_recovery"] = tracker.keypoint_recovery_info
     _save_variant_outputs(
-        out_folder,
-        dict(meta=setup["meta"], rig=rig),
-        rows,
-        duration,
-        tracker.origin.rotation,
-        shape=tracker.shape,
-        calibration_extra={frame_key: reference_frames},
+        out_folder, dict(meta=setup["meta"], rig=rig),
+        np.stack([rows[t] for t in sorted(rows)]), (stop_ns-start_ns)/1e9,
+        tracker.rotation_origin.rotation, shape=tracker.shape, calibration_extra=extra,
     )
 
 
@@ -484,6 +484,8 @@ def generate_variant(take: Path, out_folder: Path, variant: str) -> None:
     """Compute a pose-estimation variant for `take` and save Studio-compatible outputs to `out_folder`."""
     if variant not in VARIANT_IDS:
         raise ValueError(f"지원하지 않는 알고리즘입니다: {variant}")
+    if take.resolve() == out_folder.resolve() or (out_folder / "motion_pose.csv").exists():
+        raise FileExistsError("원본 촬영과 기존 측정 CSV를 보존하려면 새 결과 폴더를 선택하세요.")
     if not can_compute_variants(take):
         raise ValueError("3카메라 보정 및 녹화가 완료된 촬영에서만 알고리즘을 실행할 수 있습니다.")
 

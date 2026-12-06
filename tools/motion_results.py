@@ -26,7 +26,8 @@ def save(folder, data, duration=None, *, fields=None):
         records = np.rec.fromarrays(measurements.T, names=columns)
         series = take_coordinates(records, pose_reference(folder))
         output_fields = (*columns, *CHART_FIELDS)
-        formats = ['%.9f' if field in QUAT_FIELDS or field in CHART_FIELDS else '%.6f' for field in output_fields]
+        formats = ['%.9f' if field == 'time_s' or field in QUAT_FIELDS or field in CHART_FIELDS else '%.6f'
+                   for field in output_fields]
         np.savetxt(table,np.column_stack((measurements,*series)),delimiter=',',
                    header=','.join(output_fields),comments='',fmt=formats)
         table.replace(folder / table.name)
