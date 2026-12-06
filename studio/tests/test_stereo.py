@@ -22,6 +22,22 @@ from studio.motion_library import MotionLibrary
 
 
 class StudioListenerTests(unittest.TestCase):
+    def test_mjpeg_subscribers_share_encodes_and_can_skip_obsolete_frames(self):
+        from studio.server import MonitorPreview
+        seq = 1
+        frame = np.zeros((12, 16, 3), np.uint8)
+        preview = MonitorPreview(lambda _: (frame, seq), 640)
+        with patch('studio.server.time.monotonic', side_effect=[1., 1.01, 1.02, 2., 2.01]), \
+             patch('studio.server._encode_jpeg', side_effect=[b'one', b'three']) as encode:
+            self.assertEqual(preview.read(None), (1, b'one'))
+            seq = 2
+            self.assertEqual(preview.read(None), (1, b'one'))
+            self.assertEqual(preview.read(1), (1, None))
+            seq = 3
+            self.assertEqual(preview.read(1), (3, b'three'))
+            self.assertEqual(preview.read(None), (3, b'three'))
+            self.assertEqual(encode.call_count, 2)
+
     def test_second_server_cannot_share_the_active_port(self):
         from studio.server import StudioHTTPServer
         with StudioHTTPServer(('127.0.0.1', 0), BaseHTTPRequestHandler) as first:
@@ -328,7 +344,7 @@ class StudioStereoTests(unittest.TestCase):
         row, = [r for r in library.samples(library.list()[0]['id'])['rows'] if r['source']]
         self.assertEqual(row['source'], 'assist')
         self.assertEqual(row['output_age_ms'], 20.)
-        self.assertEqual(row['t'], float(format((candidate.stamp-rec.start_ns)/1e9, '.6f')))
+        self.assertEqual(row['t'], (candidate.stamp-rec.start_ns)/1e9)
         data = np.atleast_1d(np.genfromtxt(rec.folder/'motion_pose.csv', names=True, delimiter=','))
         event, = data[data['pose_source']==2]
         self.assertEqual((event['camera1_before_frame'], event['camera1_after_frame']), (0,1))
@@ -707,6 +723,99 @@ class MotionVariantTests(unittest.TestCase):
                 lines.append(f'{ns},{(ns - start_ns) / 1e9:.6f}')
             (take / f'camera_{s}_timestamps.csv').write_text('\n'.join(lines) + '\n', encoding='utf8')
         return take
+
+    def test_cad_replay_uses_solver_clock_and_separate_verification_views(self):
+        from rig.box_motion import TrackingGap
+        from studio.algorithm_variants import generate_variant
+
+        frame = np.full((600, 800, 3), 220, np.uint8)
+        take = self._write_take(frames_by_slot={1: [frame], 2: [frame]*3, 3: [frame]*3})
+        clocks = {1: [0], 2: [2, 110, 210], 3: [4, 115, 215]}
+        for s, offsets in clocks.items():
+            lines = ['host_monotonic_ns,seconds_from_record_start']
+            lines.extend(f'{1_000_000_000+ms*1_000_000},{ms/1000}' for ms in offsets)
+            (take / f'camera_{s}_timestamps.csv').write_text('\n'.join(lines), encoding='utf8')
+        library = MotionLibrary(self.root)
+        folder = library.variants_root / take.name / 'cad'
+        with patch('rig.cad_keypoint_assist.create_cad_tracker') as factory:
+            tracker = factory.return_value
+            tracker.shape = dict(id='step-test', source='STEP')
+            tracker.origin = tracker.last = tracker.rotation_origin = Pose(np.eye(3), np.array([0., 0., .62]))
+            tracker.keypoint_recovery_info = dict(active=True, status='active', error=None)
+            def measure(frames, stamps):
+                if min(stamps.values()) >= 1_200_000_000:
+                    raise TrackingGap('no match')
+                tracker.verified_slots = (2, 3)
+                tracker.keypoint_slots = tracker.used_slots = (2,)
+                return [None], np.zeros(3), np.zeros(3)
+            tracker.measure.side_effect = measure
+            progress = []
+            generate_variant(take, folder, 'cad', on_progress=lambda *args: progress.append(args))
+            self.assertEqual(progress[:-1], [('영상 분석', i, 7) for i in range(8)])
+            self.assertEqual(progress[-1], ('결과 저장', 0, 0))
+            factory.assert_called_once()
+            self.assertTrue(all(f is not None for f in factory.call_args.args[1]))
+            self.assertIsNone(tracker.measure.call_args_list[1].args[0][0])
+        item = next(i for i in library.list() if i['variant'] == 'cad')
+        payload = library.samples(item['id'])
+        self.assertTrue(payload['keypoint_recovery']['active'])
+        first, pair, gap = payload['rows']
+        self.assertEqual([r['t'] for r in (first, pair, gap)], [.002, .110, .210])
+        self.assertEqual((first['supplied_slots'], pair['supplied_slots']), ([1,2,3], [2,3]))
+        self.assertEqual((pair['used_slots'], pair['keypoint_slots'], pair['verified_slots']), ([2], [2], [2,3]))
+        self.assertEqual((gap['center'], gap['quaternion'], gap['used_slots']), (None, None, []))
+        with self.assertRaises(FileExistsError):
+            generate_variant(take, folder, 'cad')
+
+    def test_progress_and_saved_result_survive_reopening_video_only_take(self):
+        take = self._write_take()
+        csv_path = take / 'motion_pose.csv'
+        result = csv_path.read_bytes()
+        csv_path.unlink()
+        library = MotionLibrary(self.root)
+        original, = library.list()
+        key = original['id']
+        self.assertFalse(original['has_measurements'])
+        self.assertEqual(library.samples(key)['rows'], [])
+        self.assertEqual(library.samples(key)['camera_times'], [[0.0]] * 3)
+        reported, release = threading.Event(), threading.Event()
+
+        def compute(take, dest, variant, *, on_progress):
+            on_progress('영상 분석', 0, 8)
+            on_progress('영상 분석', 2, 8)
+            reported.set()
+            if not release.wait(5):
+                raise TimeoutError()
+            dest.mkdir(parents=True)
+            (dest / 'motion_pose.csv').write_bytes(result)
+
+        with (patch('studio.motion_library.generate_variant', side_effect=compute) as solver,
+              patch('studio.motion_library.monotonic', return_value=10.) as clock):
+            initial = library.generate_variant(key, 'vision')
+            try:
+                self.assertIsNone(initial['eta_s'])
+                self.assertTrue(reported.wait(3))
+                clock.return_value = 14.
+                running = library.variant_status(key, 'vision')
+                self.assertEqual((running['completed'], running['total'], running['elapsed_s'], running['eta_s']),
+                                 (2, 8, 4., 12.))
+                self.assertEqual(library.generate_variant(key, 'vision'), running)
+            finally:
+                release.set()
+            deadline = time.monotonic() + 3
+            while library.variant_status(key, 'vision')['status'] == 'running' and time.monotonic() < deadline:
+                time.sleep(.01)
+            saved = library.variant_status(key, 'vision')
+            self.assertEqual(saved['status'], 'ready')
+            solver.assert_called_once()
+
+        # The CSV remains usable even when the original videos are no longer all present.
+        (take / 'camera_3.avi').unlink()
+        reopened = MotionLibrary(self.root)
+        with patch('studio.motion_library.generate_variant') as solver:
+            self.assertEqual(reopened.generate_variant(saved['id'], 'vision'), saved)
+            self.assertEqual(len(reopened.samples(saved['id'])['rows']), 1)
+            solver.assert_not_called()
 
     def test_external_variants_deduplicated_and_fallback_to_parent_take(self):
         take = self._write_take('take-alpha')

@@ -114,3 +114,9 @@ class Fusion:
             self.last_output = t
             return self.combine(t,slots,estimates)
         return None
+
+    def brackets(self, result):
+        """Source observations for the just-polled fixed-lag estimate."""
+        return {s: (max(e.stamp for e in self.history[s] if e.stamp <= result.stamp),
+                    min(e.stamp for e in self.history[s] if e.stamp >= result.stamp))
+                for s in result.slots}

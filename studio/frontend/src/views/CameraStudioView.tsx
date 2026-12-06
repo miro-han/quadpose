@@ -102,13 +102,19 @@ function LivePreview({ src, alt, paused }: { src: string; alt: string; paused: b
   const ref = useRef<HTMLImageElement>(null);
   useEffect(() => {
     const image = ref.current!;
+    let onScreen = false;
     const update = () => {
-      if (document.hidden || paused) image.removeAttribute("src");
-      else image.src = src;
+      if (!onScreen || document.hidden || paused) image.removeAttribute("src");
+      else if (image.getAttribute("src") !== src) image.setAttribute("src", src);
     };
-    update();
+    const observer = new IntersectionObserver(([entry]) => {
+      onScreen = entry.isIntersecting;
+      update();
+    });
+    observer.observe(image);
     document.addEventListener("visibilitychange", update);
     return () => {
+      observer.disconnect();
       document.removeEventListener("visibilitychange", update);
       image.removeAttribute("src");
     };
@@ -122,7 +128,7 @@ function CameraPreview({ slot, info, revision, recording, paused, selector }: {
   const live = receiving(info);
   return <MaterialSurface as="section" opticalEffects={false} className="camera-card" aria-label={`CAM 0${slot} 원본`}>
     <header className="camera-card-head"><div className="camera-card-title-group"><strong><Camera size={14}/> CAM 0{slot}</strong>{selector}</div>
-      <StatusPill label={live ? `${info!.fps.toFixed(1)} fps` : info?.error ? "오류" : info?.stalled ? "수신 지연" : "대기"}
+      <StatusPill label={live ? `수신 ${info!.fps.toFixed(1)} fps` : info?.error ? "오류" : info?.stalled ? "수신 지연" : "대기"}
         tone={live ? "success" : info?.error ? "danger" : info?.stalled ? "warning" : "neutral"}/></header>
     <div className="camera-viewport">{live
       ? <LivePreview alt={`카메라 ${slot} 실시간 영상`} src={cameraStreamUrl(slot, revision)} paused={paused}/>

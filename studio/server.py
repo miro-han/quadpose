@@ -65,12 +65,37 @@ def _encode_jpeg(frame: np.ndarray, max_width: int = 0, quality: int = 80) -> by
     return buf.tobytes()
 
 
+class MonitorPreview:
+    """Encode the latest view on demand, sharing it across MJPEG subscribers."""
+    interval = 1 / 20
+
+    def __init__(self, read_frame, max_width):
+        self.read_frame = read_frame
+        self.max_width = max_width
+        self.lock = threading.Lock()
+        self.next_check = 0.
+        self.revision = None
+        self.jpeg = None
+
+    def read(self, last_sent):
+        with self.lock:
+            now = time.monotonic()
+            if now >= self.next_check:
+                frame, revision = self.read_frame(self.revision)
+                if frame is not None and revision != self.revision:
+                    self.jpeg = _encode_jpeg(frame, max_width=self.max_width, quality=78)
+                    self.revision = revision
+                self.next_check = now + self.interval
+            return self.revision, self.jpeg if self.revision != last_sent else None
+
+
 class StudioState:
     """Thread-safe facade over CaptureGroup and SamSession."""
 
     def __init__(self) -> None:
         self.lock = threading.RLock()
         self.group = CaptureGroup()
+        self.previews: dict[int | None, MonitorPreview] = {}
         self.motion = MotionLibrary(ROOT)
         self.stereo: StereoSession | None = None
         self.devices: dict[str, dict[str, Any]] = {}
@@ -297,10 +322,16 @@ class StudioState:
             self.group.connect(selected, (w, h), int(fps))
             if track_three:
                 self.stereo = StereoSession(self.group.workers, ROOT / "outputs" / "pair_calibration")
+            previews = {slot: MonitorPreview(lambda _, worker=worker: worker.snapshot()[:2], 640)
+                        for slot, worker in self.group.workers.items()}
+            if self.stereo:
+                previews[None] = MonitorPreview(self.stereo.preview_update, 1080)
+            self.previews = previews
         return self.camera_status()
 
     def camera_disconnect(self) -> dict[str, Any]:
         with self.lock:
+            self.previews = {}
             if self.group.recording:
                 self.camera_record_stop()
             if self.stereo:
@@ -382,6 +413,7 @@ class StudioState:
                             "error": err,
                             "fps": round(float(rate), 1),
                             "capture_backend": worker.actual.get("backend"),
+                            "opencv_hw_acceleration": worker.actual.get("opencv_hw_acceleration"),
                             "requested_fps": worker.requested_fps,
                             "size_px": worker.actual.get("size_px"),
                             "stalled": stalled,
@@ -1292,22 +1324,12 @@ class StudioHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.close_connection = True
 
-        last_seq = -1
-        session = STATE.stereo
+        preview = STATE.previews.get(slot)
+        last_seq = None
         try:
-            while True:
-                if slot is None:
-                    if session is None or session.closed.is_set():
-                        break
-                    frame, seq = session.preview_update(last_seq)
-                else:
-                    worker = STATE.group.workers.get(slot)
-                    if worker is None:
-                        break
-                    frame, seq, _, _, _, _ = worker.snapshot()
-                if frame is not None and seq != last_seq:
-                    last_seq = seq
-                    jpeg = _encode_jpeg(frame, max_width=1080 if slot is None else 640, quality=78)
+            while preview is not None and STATE.previews.get(slot) is preview:
+                last_seq, jpeg = preview.read(last_seq)
+                if jpeg is not None:
                     header = (
                         b"--"
                         + boundary
@@ -1319,7 +1341,7 @@ class StudioHandler(BaseHTTPRequestHandler):
                     self.wfile.write(jpeg)
                     self.wfile.write(b"\r\n")
                     self.wfile.flush()
-                time.sleep(0.05)  # ~20 fps preview cap to avoid GIL contention during recording
+                time.sleep(preview.interval)
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
             return
 

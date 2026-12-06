@@ -1,40 +1,71 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Camera, Check, ChevronLeft, ChevronRight, Copy, Download,
   Film, Focus, Pause, Play, RefreshCw } from "lucide-react";
 import { API_BASE, rpc } from "../api";
 import { MaterialSurface } from "../ui";
+import { recoveryLabel, type KeypointRecovery } from "./measurementStatus";
 import { axes, AxisLegend, ChartPoint, colors, displacementPlot, frdVector, MotionChart, RotationModeSelect,
   RotationReading, rotationPlots, segmentQuaternion, type Quaternion, type RotationMode, timeLabel, XYZ } from "./MotionChart";
 import { noCameras, noSlots, PoseScene, recentSceneSample, recordedOrientation, quaternionMatrix, type SceneCamera, type SceneReference, type SceneShape } from "./PoseScene";
 
-type Take = { id: string; name: string; variant: string; created_at: string; duration: number; can_compute_variants?: boolean };
-type VariantStatus = { status: "idle" | "running" | "ready" | "error"; message?: string };
+type Take = { id: string; name: string; variant: string; created_at: string; duration: number; has_measurements?: boolean; can_compute_variants?: boolean };
+type VariantStatus = { status: "idle" | "running" | "ready" | "error"; message?: string;
+  completed?: number; total?: number; elapsed_s?: number; eta_s?: number | null };
 type Sample = ChartPoint & { frame1: number | null; frame2: number | null; frame3?: number | null; center: XYZ | null; used_slots?: number[] | null; partial_slots?: number[]; partial_samples?: number | null;
+  supplied_slots?: number[] | null; verified_slots?: number[] | null; keypoint_slots?: number[] | null;
   optical_q?: Quaternion | null; measured_rpy?: XYZ | null; source?: "primary" | "assist" | "position_only" | null; output_age_ms?: number | null };
 type Replay = { phase: "ready" | "missing" | "building" | "error" | "unavailable"; message?: string };
 type Data = { rows: Sample[]; cameras: boolean[]; camera_times?: (number[] | null)[]; rotation_frame_slot?: number | null;
   scene_reference?: SceneReference | null; scene_cameras?: SceneCamera[]; scene_shape?: SceneShape | null;
-  scene_shape_id?: string | null; tracking_origin_mm?: XYZ | null; replay: Replay };
+  scene_shape_id?: string | null; tracking_origin_mm?: XYZ | null; replay: Replay; keypoint_recovery?: KeypointRecovery | null };
 const errorText = (err: unknown) => err instanceof Error ? err.message : String(err);
 // tools.motion_replay exports at 24 Hz and renders the last frame at the take's end.
 const replayFps = 24;
 const readoutHz = 5;
 const defaultViewerWidth = 49;
-const computableVariants = ["online_stock", "online_hw", "partial_proximity", "partial_geometric", "partial_photometric", "offline_mocap", "cad", "vision"] as const;
-const variantLabels: Record<string, string> = {
-  "": "기본 기록 (촬영 원본)",
-  online_stock: "직육면체 온라인 (기존)",
-  online_hw: "직육면체 온라인 (하드웨어 인지)",
-  offline_mocap: "오프라인 SE(3) 궤적 복원",
-  partial_proximity: "Partial Fusion — Proximity",
-  partial_geometric: "Partial Fusion — Geometric",
-  partial_photometric: "Partial Fusion — Photometric",
-  cad: "계단형 STEP 모델 (CAD)",
-  vision: "영상 자동 복원 (Vision)",
-  specimen: "수동 모델 실험",
-};
-const variantLabel = (variant: string) => variantLabels[variant] ?? variant;
+const analysisGroups: { label: string; methods: { id: string; label: string; description: string }[]; note?: string }[] = [
+  { label: "촬영 기록", methods: [
+    { id: "", label: "촬영 당시 추적 결과", description: "촬영 당시 저장된 위치 및 자세를 재생합니다." },
+  ] },
+  { label: "직육면체 자세 추정", methods: [
+    { id: "online_stock", label: "기본 기하 추정", description: "다중 시점의 기하학적 관측을 이용하여 직육면체의 자세를 추정합니다." },
+    { id: "online_hw", label: "개선된 실시간 추정", description: "비동기 관측과 서브픽셀 모서리 정합을 반영한 운영 추정기입니다." },
+    { id: "offline_mocap", label: "오프라인 궤적 재구성", description: "촬영 전후의 영상 정보를 함께 활용하여 자세를 재검증하고 추적 공백을 보완합니다." },
+  ] },
+  { label: "부분 가림 대응 실험", note: "기본 운영 방식으로 채택되지 않은 연구 비교용입니다.", methods: [
+    { id: "partial_proximity", label: "관측 근접성 기반 융합", description: "기존 추정의 투영 위치에 가까운 제3시점의 부분 관측을 활용합니다." },
+    { id: "partial_geometric", label: "기하 일관성 기반 융합", description: "기하학적 대응 조건을 만족하는 부분 관측을 추가합니다." },
+    { id: "partial_photometric", label: "기하·영상 외관 기반 융합", description: "기하 조건과 영상 외관을 함께 검증하여 부분 관측을 추가합니다." },
+  ] },
+  { label: "일반 강체 자세 추정", methods: [
+    { id: "cad", label: "CAD 모델 기반 추정", description: "알려진 3차원 설계 형상과 영상 관측을 정합합니다." },
+    { id: "vision", label: "영상 기반 형상 복원 및 추정", description: "다중 시점 영상에서 복원한 형상을 이용해 자세를 추정합니다." },
+  ] },
+];
+const analysisMethodIds = new Set(analysisGroups.flatMap(group => group.methods.map(method => method.id)));
 const sessionLabel = (take: Take) => take.created_at ? take.created_at.slice(0, 19).replace("T", " ") : take.name;
+const cameraNames = (slots: number[]) => "CAM " + slots.map(s => String(s).padStart(2, "0")).join(" · ");
+const interpolated = (sample: Sample, offline: boolean) => offline && sample.source === "assist" && sample.used_slots?.length === 0;
+
+function AnalysisProgress({ job }: { job: VariantStatus }) {
+  const fraction = job.total ? (job.completed ?? 0) / job.total : undefined;
+  const clock = (seconds: number) => timeLabel(Math.round(seconds)).split(".")[0];
+  return <div className="analysis-progress">
+    <span>{job.message || "분석 준비"}{fraction !== undefined && ` · ${Math.floor(fraction * 100)}%`}</span>
+    <progress aria-label={job.message || "분석 진행률"} value={fraction} max={1}/>
+    {job.elapsed_s != null && <small>경과 {clock(job.elapsed_s)}{job.eta_s != null && ` · 단계 잔여 약 ${clock(job.eta_s)}`}</small>}
+  </div>;
+}
+
+function measurementState(sample: Sample | null, cameraCount: number, offline: boolean) {
+  if (!sample?.delta && !sample?.center) return "측정 보류";
+  if (interpolated(sample, offline)) return "궤적 보간";
+  const count = sample.used_slots?.length;
+  const method = count === 2 && cameraCount === 3 ? "2시점 fallback" : count ? count + "시점 추정" : "측정됨";
+  return [sample.source === "position_only" ? "위치만 측정" : method,
+    sample.keypoint_slots?.length && "특징점 재획득", sample.verified_slots?.length && sample.verified_slots.length + "시점 검증",
+    sample.partial_slots?.length && "부분 관측 보정"].filter(Boolean).join(" · ");
+}
 
 function sampleIndex(rows: Sample[] | number[], t: number) {
   let lo = 0, hi = rows.length;
@@ -166,12 +197,14 @@ function MeasurementPlayer({ take, data, viewerWidth, onResize }: {
   const hasSegment = React.useMemo(() => data.rotation_frame_slot === 1 && data.rows.some(r => r.segment != null), [data]);
   const [replay, setReplay] = useState(data.replay);
   const positions = React.useMemo(() => data.rows.filter(r => r.delta || r.center), [data.rows]);
+  const measurements = React.useMemo(() => take.variant === "offline_mocap"
+    ? positions.filter(sample => !interpolated(sample, true)) : positions, [positions, take.variant]);
   const poses = React.useMemo(() => positions.filter(r => r.optical_q || r.measured_rpy), [positions]);
   const firstPosition = positions[0], firstPose = poses[0];
   const hasSlots = React.useMemo(() => data.rows.some(r => r.used_slots != null), [data.rows]);
   const hasSource = React.useMemo(() => data.rows.some(r => r.source != null), [data.rows]);
   const hasScene = firstPosition != null || !!data.scene_cameras?.length;
-  const [mode, setMode] = useState<"pose" | "replay" | "raw">(hasScene ? "pose"
+  const [mode, setMode] = useState<"pose" | "replay" | "raw">(hasScene && take.has_measurements !== false ? "pose"
     : !data.cameras.some(Boolean) && data.replay.phase === "ready" ? "replay" : "raw");
   const [details, setDetails] = useState(false);
   const [t, setTime] = useState(firstPose?.t ?? firstPosition?.t ?? rows[0]?.t ?? 0);
@@ -202,7 +235,7 @@ function MeasurementPlayer({ take, data, viewerWidth, onResize }: {
   const heading = recentReading(rows, readoutIndex, readoutTime, "heading");
   const segment = hasSegment ? recentReading(rows, readoutIndex, readoutTime, "segment") : undefined;
   const xyz = basis === "center" ? frdVector(coords?.center) : coords?.take_delta;
-  const metadata = coords ?? readoutRow;
+  const metadata = readoutRow;
   const readoutFrames = framesOf(metadata, data.cameras.length);
   const hasCenter = React.useMemo(() => rows.some(row => row.center !== null), [rows]);
   async function startSegment() {
@@ -269,9 +302,12 @@ function MeasurementPlayer({ take, data, viewerWidth, onResize }: {
     update(next);
     alignReplay(next);
   }
+  const measuredIndex = sampleIndex(measurements, t);
+  const previous = measurements[measuredIndex] && t > measurements[measuredIndex].t + 1e-7
+    ? measuredIndex : measuredIndex - 1;
   function jumpSample(step: number) {
-    const target = step < 0 && index >= 0 && t > rows[index].t + .001 ? index : index + step;
-    if (rows[target]) seek(rows[target].t);
+    const sample = measurements[step < 0 ? previous : measuredIndex + 1];
+    if (sample) seek(sample.t);
   }
   async function togglePlay() {
     if (playing) { stop(); return; }
@@ -283,6 +319,27 @@ function MeasurementPlayer({ take, data, viewerWidth, onResize }: {
     playbackStart.current = current.current;
     setPlaying(true);
   }
+  const playbackKey = useEffectEvent((e: KeyboardEvent) => {
+    if (document.hidden || e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey ||
+        (e.target !== document.body && !(e.target instanceof Element && e.target.matches(".result-workspace"))) ||
+        document.querySelector('dialog[open], [aria-modal="true"], .demo-tools[open]')) return;
+    switch (e.key) {
+      case "ArrowLeft": case "ArrowRight": {
+        const step = e.key === "ArrowLeft" ? -1 : 1;
+        if (e.shiftKey) seek(current.current + step); else jumpSample(step);
+        break;
+      }
+      case "Home": seek(0); break;
+      case "End": seek(end); break;
+      case " ": if (!e.repeat) void togglePlay(); break;
+      default: return;
+    }
+    e.preventDefault();
+  });
+  useEffect(() => {
+    window.addEventListener("keydown", playbackKey);
+    return () => window.removeEventListener("keydown", playbackKey);
+  }, []);
   useEffect(() => {
     if (!playing) return;
     const initial = performance.now(), origin = current.current;
@@ -366,17 +423,18 @@ function MeasurementPlayer({ take, data, viewerWidth, onResize }: {
           <div className="transport">
             <button className="play-button" aria-label={playing ? "일시 정지" : "재생"} onClick={() => void togglePlay()}>
               {playing ? <Pause/> : <Play/>}</button>
-            <button aria-label="이전 프레임" disabled={index < 0 || (index === 0 && t <= rows[0].t + .001)}
+            <button aria-label="이전 측정 샘플" disabled={!measurements[previous]}
               onClick={() => jumpSample(-1)}><ChevronLeft/></button>
-            <button aria-label="다음 프레임" disabled={index >= rows.length - 1} onClick={() => jumpSample(1)}><ChevronRight/></button>
+            <button aria-label="다음 측정 샘플" disabled={!measurements[measuredIndex + 1]} onClick={() => jumpSample(1)}><ChevronRight/></button>
             <input type="range" aria-label="재생 시점" aria-valuetext={timeLabel(t)} min={0} max={end} step=".001"
               value={t} onChange={e => seek(+e.target.value)}/>
             <time>{timeLabel(t)} <small>/ {timeLabel(end)}</small></time>
           </div>
+          <small className="playback-keys">← → 측정 샘플 · Shift + ← → 1초 · Space 재생/정지 · Home / End 처음/끝</small>
         </MaterialSurface>
         <MaterialSurface as="aside" opticalEffects={false} className="motion-card readout-card">
-          <header className="motion-head"><h2><Focus/>선택 시점 좌표</h2><span className={"measure-state " + (xyz ? "valid" : "")}>
-            {coords ? coords === readoutRow ? "측정됨" : "직전 좌표" : "미측정"}</span>
+          <header className="motion-head"><h2><Focus/>선택 시점 좌표</h2><span className={"measure-state " + (metadata?.center || metadata?.delta ? "valid" : "")}>
+            {measurementState(metadata, data.cameras.length, take.variant === "offline_mocap")}{coords && coords !== readoutRow && " · 직전 좌표"}</span>
             <select aria-label="좌표 기준" value={basis}
               onChange={e => { setBasis(e.target.value as typeof basis); setNotice(""); }}>
               <option value="take_delta">촬영 시작점 대비 변위</option>
@@ -398,9 +456,13 @@ function MeasurementPlayer({ take, data, viewerWidth, onResize }: {
             <details className="result-details" onToggle={e => setDetails(e.currentTarget.open)}>
               <summary>측정 상세</summary>
               <p className="coordinate-note">CAM 01 기준 +X는 렌즈 전방, +Y는 오른쪽, +Z는 아래입니다.</p>
-              {hasSource && <div className="sample-stamp"><span>측정 방식</span><b>{metadata?.source ? { primary: "기본 추정", assist: "보조 융합", position_only: "위치만" }[metadata.source] : "—"}
+              {hasSource && <div className="sample-stamp"><span>측정 방식</span><b>{metadata?.source ? { primary: "기본 추정", assist: take.variant === "offline_mocap" ? "오프라인 복원" : "보조 융합", position_only: "위치만" }[metadata.source] : "—"}
                 {metadata?.output_age_ms != null && ` · 출력까지 ${metadata.output_age_ms.toFixed(0)} ms`}</b></div>}
-              {hasSlots && <div className="sample-stamp"><span>측정 카메라</span><b>{metadata?.used_slots?.length ? "CAM "+metadata.used_slots.map(s => String(s).padStart(2,"0")).join(" · ") : "—"}</b></div>}
+              {data.keypoint_recovery && <div className="sample-stamp"><span>CAD 추정기</span><b title={data.keypoint_recovery.error ?? undefined}>{recoveryLabel(data.keypoint_recovery)}</b></div>}
+              {hasSlots && <div className="sample-stamp"><span>측정 카메라</span><b>{metadata?.used_slots?.length ? cameraNames(metadata.used_slots) : "—"}</b></div>}
+              {!!metadata?.supplied_slots?.length && <div className="sample-stamp"><span>공급된 영상</span><b>{cameraNames(metadata.supplied_slots)}</b></div>}
+              {!!metadata?.keypoint_slots?.length && <div className="sample-stamp"><span>특징점 재획득</span><b>{cameraNames(metadata.keypoint_slots)}</b></div>}
+              {!!metadata?.verified_slots?.length && <div className="sample-stamp"><span>독립 실루엣 검증</span><b>{cameraNames(metadata.verified_slots)}</b></div>}
               {!!metadata?.partial_slots?.length && <div className="sample-stamp"><span>부분 관측 보정</span>
                 <b>CAM {metadata.partial_slots.map(s => String(s).padStart(2,"0")).join(" · ")} · {metadata.partial_samples}</b>
               </div>}
@@ -410,10 +472,12 @@ function MeasurementPlayer({ take, data, viewerWidth, onResize }: {
             <div className="result-exports">
               {hasSegment && <button disabled={segmentBusy || !readoutRow?.rotation} onClick={() => void startSegment()}>이 시점에서 구간 시작</button>}
               <button disabled={!xyz} onClick={() => void copy()}><Copy/>표시 좌표 복사</button>
-              <a download href={url + "/motion_frd.csv"}><Download/>그래프 FRD 좌표 CSV</a>
-              <a download href={url + "/motion_pose.csv"}><Download/>원본 측정 CSV</a>
+              {take.has_measurements !== false && <>
+                <a download href={url + "/motion_frd.csv"}><Download/>그래프 FRD 좌표 CSV</a>
+                <a download href={url + "/motion_pose.csv"}><Download/>원본 측정 CSV</a>
+              </>}
               {replay.phase === "ready" ? <a href={url + "/motion_replay.mp4"} download={take.name + ".mp4"}><Download/>분석 MP4 저장</a>
-                : replay.phase === "unavailable" ? <small>분석 영상 생성에 필요한 원본 파일이 없습니다.</small>
+                : replay.phase === "unavailable" ? take.has_measurements !== false && <small>분석 영상 생성에 필요한 원본 파일이 없습니다.</small>
                 : <button disabled={requesting || replay.phase === "building"} onClick={() => void build()}><Film/>
                   {replay.phase === "building" ? "분석 영상 생성 중…" : replay.phase === "error" ? "MP4 생성 다시 시도" : "분석 MP4 만들기"}</button>}
             </div>
@@ -438,11 +502,13 @@ export function MotionAnalysisView({ initialFolder, onCapture }: { initialFolder
   const [selected, setSelected] = useState("");
   const [loaded, setLoaded] = useState<{ takeId: string; takeName: string; data: Data } | null>(null);
   const [pendingVariant, setPendingVariant] = useState<string | null>(null);
+  const [computeRequest, setComputeRequest] = useState<{id: string; variant: string} | null>(null);
   const [variantStatus, setVariantStatus] = useState<VariantStatus>({ status: "idle" });
   const autoSelectRef = useRef<{ name: string; variant: string } | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [revision, setRevision] = useState(0);
+  const pointerSelect = useRef<HTMLSelectElement | null>(null);
 
   const sessions = React.useMemo(() => {
     const groups = new Map<string, { name: string; label: string; canCompute: boolean; variants: Take[] }>();
@@ -469,6 +535,7 @@ export function MotionAnalysisView({ initialFolder, onCapture }: { initialFolder
       const created = target ? items.find(item => item.name === target.name && item.variant === target.variant) : undefined;
       if (created) {
         autoSelectRef.current = null;
+        setComputeRequest(null);
         setPendingVariant(null);
         setVariantStatus({ status: "idle" });
       }
@@ -503,30 +570,15 @@ export function MotionAnalysisView({ initialFolder, onCapture }: { initialFolder
       return;
     }
     let active = true;
-    rpc<VariantStatus>("motion.variant_status", { id: take.id, variant: pendingVariant }).then(res => {
-      if (!active) return;
-      setVariantStatus(res);
-      if (res.status === "ready") {
-        autoSelectRef.current = { name: take.name, variant: pendingVariant };
-        setRevision(n => n + 1);
-      }
-    }).catch(err => {
-      if (active) setVariantStatus({ status: "error", message: errorText(err) });
-    });
-    return () => { active = false; };
-  }, [take?.id, take?.name, pendingVariant]);
-
-  useEffect(() => {
-    if (!take || !pendingVariant || variantStatus.status !== "running") return;
-    let active = true;
     let timer: number;
-    const poll = async () => {
+    const poll = async (start = false) => {
       try {
-        const res = await rpc<VariantStatus>("motion.variant_status", { id: take.id, variant: pendingVariant });
+        const method = start ? "motion.generate_variant" : "motion.variant_status";
+        const res = await rpc<VariantStatus>(method, { id: take.id, variant: pendingVariant });
         if (!active) return;
         setVariantStatus(res);
         if (res.status === "running") {
-          timer = window.setTimeout(poll, 1000);
+          timer = window.setTimeout(() => void poll(), 1000);
         } else if (res.status === "ready") {
           autoSelectRef.current = { name: take.name, variant: pendingVariant };
           setRevision(n => n + 1);
@@ -535,38 +587,40 @@ export function MotionAnalysisView({ initialFolder, onCapture }: { initialFolder
         if (active) setVariantStatus({ status: "error", message: errorText(err) });
       }
     };
-    timer = window.setTimeout(poll, 1000);
+    const start = computeRequest?.id === take.id && computeRequest.variant === pendingVariant;
+    setVariantStatus({ status: start ? "running" : "idle" });
+    void poll(start);
     return () => { active = false; clearTimeout(timer); };
-  }, [take?.id, take?.name, pendingVariant, variantStatus.status]);
-
-  async function runVariant() {
-    if (!take || !pendingVariant || variantStatus.status === "running") return;
-    setError("");
-    setVariantStatus({ status: "running", message: "자세 추정 계산 중…" });
-    try {
-      const res = await rpc<VariantStatus>("motion.generate_variant", { id: take.id, variant: pendingVariant });
-      setVariantStatus(res);
-      if (res.status === "ready") {
-        autoSelectRef.current = { name: take.name, variant: pendingVariant };
-        setRevision(n => n + 1);
-      }
-    } catch (err) {
-      setVariantStatus({ status: "error", message: errorText(err) });
-    }
-  }
+  }, [take?.id, take?.name, pendingVariant, computeRequest]);
 
   const currentSession = sessions.find(s => s.name === take?.name);
   const existingVariants = currentSession?.variants ?? [];
-  const missingVariants = currentSession?.canCompute
-    ? computableVariants.filter(v => !existingVariants.some(item => item.variant === v))
-    : [];
+  const savedMethodIds = new Set(existingVariants.map(item => item.variant));
   const selectedAlgorithm = pendingVariant ?? take?.variant ?? "";
+  const videoOnly = selectedAlgorithm === "" && take?.has_measurements === false;
+  const selectedGroup = currentSession && analysisGroups.find(group => group.methods.some(method => method.id === selectedAlgorithm));
+  const selectedMethod = selectedGroup && selectedGroup.methods.find(method => method.id === selectedAlgorithm);
   const computing = variantStatus.status === "running";
   const data = loaded && take && loaded.takeName === take.name ? loaded.data : null;
   const displayTake = data ? takes.find(item => item.id === loaded?.takeId) : undefined;
   const hasPlayer = displayTake && data && (data.rows.length > 0 || data.camera_times?.some(times => times?.length) || !!data.scene_cameras?.length);
-  return <div className="motion-workspace result-workspace"><div className="motion-content">
-    <header className="result-heading"><h1>촬영 결과</h1>
+  return <div className="motion-workspace result-workspace" role="region" aria-label="촬영 결과 재생" tabIndex={0}
+    onPointerDownCapture={e => {
+      pointerSelect.current = e.target instanceof HTMLSelectElement ? e.target : null;
+    }}
+    onKeyDownCapture={() => { pointerSelect.current = null; }}
+    onChange={e => {
+      if (pointerSelect.current && pointerSelect.current === e.nativeEvent.target) {
+        pointerSelect.current = null;
+        e.currentTarget.focus({preventScroll: true});
+      }
+    }}
+    onClick={e => {
+      if (!e.detail || !(e.target instanceof Element) ||
+          e.target.closest('select, label, textarea, input:not([type="range"]), [contenteditable], [role="separator"], [role="dialog"]')) return;
+      e.currentTarget.focus({preventScroll: true});
+    }}><div className="motion-content">
+    <header className="result-heading">
     <div className="take-toolbar">
       <label><span>촬영 세션</span>
         <select aria-label="촬영 세션" disabled={!sessions.length} value={take?.name ?? ""}
@@ -574,6 +628,8 @@ export function MotionAnalysisView({ initialFolder, onCapture }: { initialFolder
             const group = sessions.find(s => s.name === e.target.value);
             if (!group || group.name === take?.name) return;
             const preferred = group.variants.find(v => v.variant === "") ?? group.variants[0];
+            autoSelectRef.current = null;
+            setComputeRequest(null);
             setPendingVariant(null);
             setVariantStatus({ status: "idle" });
             setLoaded(null);
@@ -584,28 +640,44 @@ export function MotionAnalysisView({ initialFolder, onCapture }: { initialFolder
           {sessions.map(group => <option key={group.name} value={group.name}>{group.label}</option>)}
         </select>
       </label>
-      <label><span>알고리즘</span>
-        <select aria-label="추정 알고리즘" disabled={!currentSession} value={selectedAlgorithm}
+      <label><span>분석 방식</span>
+        <select aria-label="분석 방식" aria-describedby={selectedMethod ? "analysis-method-description" : undefined}
+          disabled={!currentSession} value={selectedAlgorithm}
           onChange={e => {
             const chosen = e.target.value;
+            autoSelectRef.current = null;
+            setComputeRequest(null);
+            setVariantStatus({ status: "idle" });
             setError("");
             const existing = existingVariants.find(item => item.variant === chosen);
             if (existing) {
               setPendingVariant(null);
-              setVariantStatus({ status: "idle" });
               if (existing.id !== selected) setSelected(existing.id);
             } else {
               setPendingVariant(chosen);
             }
           }}>
           {!currentSession && <option value="">—</option>}
-          {existingVariants.map(item => <option key={item.id} value={item.variant}>{variantLabel(item.variant)}</option>)}
-          {missingVariants.map(v => <option key={v} value={v}>{variantLabel(v)} · 미계산</option>)}
+          {analysisGroups.map(({ label, methods }) => {
+            const available = methods.filter(({ id }) => savedMethodIds.has(id) || (id !== "" && currentSession?.canCompute));
+            return available.length > 0 && <optgroup key={label} label={label}>
+              {available.map(({ id, label: name }) => <option key={id} value={id}>
+                {id === "" && existingVariants.find(v => v.variant === "")?.has_measurements === false ? "촬영 원본 영상" : name}
+                {id && (savedMethodIds.has(id) ? " · 저장됨" : id === selectedAlgorithm && computing ? " · 계산 중" : " · 미계산")}
+              </option>)}
+            </optgroup>;
+          })}
+          {existingVariants.filter(item => !analysisMethodIds.has(item.variant)).map(({ id, variant }) =>
+            <option key={id} value={variant}>{variant === "specimen" ? "수동 모델 실험" : variant}</option>)}
         </select>
       </label>
-      {pendingVariant && <button onClick={() => void runVariant()} disabled={computing}>{computing ? "계산 중…" : "계산 실행"}</button>}
+      {selectedMethod && <p className="analysis-method-description" id="analysis-method-description">
+        {videoOnly ? "촬영 당시의 원본 카메라 영상을 재생합니다." : selectedMethod.description}{selectedGroup.note && <> {selectedGroup.note}</>}
+      </p>}
+      {pendingVariant && take && (computing ? <AnalysisProgress job={variantStatus}/>
+        : <button onClick={() => setComputeRequest({id: take.id, variant: pendingVariant})}>계산 실행</button>)}
       <button aria-label="촬영 목록 새로고침" onClick={() => setRevision(n => n + 1)}><RefreshCw/></button>
-      {take && !hasPlayer && <a className="csv-link" download href={API_BASE + "/api/motion/" + take.id + "/motion_pose.csv"}><Download/>원본 측정 CSV</a>}
+      {take && take.has_measurements !== false && !hasPlayer && <a className="csv-link" download href={API_BASE + "/api/motion/" + take.id + "/motion_pose.csv"}><Download/>원본 측정 CSV</a>}
     </div></header>
     {(error || (variantStatus.status === "error" && variantStatus.message)) && (
       <div className="studio-error-banner" role="alert">{error || variantStatus.message}</div>

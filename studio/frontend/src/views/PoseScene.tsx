@@ -103,7 +103,7 @@ export const PoseScene = memo(function PoseScene({ delta, center, rotation, refe
   const drag = useRef<{id: number; x: number; y: number} | null>(null);
   const [view, setView] = useState(initialView);
   const [chosenFocus, setFocus] = useState<"rig" | "box" | null>(null);
-  const focus = chosenFocus ?? (shapeId ? "box" : "rig");
+  const focus = chosenFocus ?? (archived && shapeId ? "box" : "rig");
   const mesh = useMemo(() => shape ? prepareMesh(shape) : null,[shape]);
   const bodyRadius = mesh?.radius ?? 75;
   const label = shape?.label ?? (awaitingShape ? "영상 복원 대기" : shapeId ? "형상 기록 없음" : "상자");
@@ -176,7 +176,8 @@ export const PoseScene = memo(function PoseScene({ delta, center, rotation, refe
   useLayoutEffect(() => {
     const el = canvas.current, {w,h} = size;
     if (!el || !w || !h) return;
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    // Keep the live monitor's raster workload bounded on large and high-DPI displays.
+    const dpr = Math.min(2, window.devicePixelRatio || 1, archived ? Infinity : Math.sqrt(1920*1080/(w*h)));
     if (el.width !== Math.round(w*dpr) || el.height !== Math.round(h*dpr)) {
       el.width = Math.round(w*dpr); el.height = Math.round(h*dpr);
     }
@@ -319,7 +320,7 @@ export const PoseScene = memo(function PoseScene({ delta, center, rotation, refe
     triad(p,bodyRotation,62,false);
     marker(project(p),2.5,"#e8f5f4");
   }, [size, view.zoom, extent, spacing, frame, centerPoint, bodyRotation, reference, ghost, trail, until,
-    wide, offset, cameras, usedSlots, heldPosition, mesh, bodyRadius, shapeId, awaitingShape, previewCad, fontReady]);
+    wide, offset, cameras, usedSlots, heldPosition, mesh, bodyRadius, shapeId, awaitingShape, previewCad, fontReady, archived]);
 
   const state = previewCad && !wide && mesh ? "설계 모델 미리보기 · 자세 미측정"
     : !centerPoint ? (wide && delta ? "물체 절대 위치 기록 없음" : "위치·회전 미측정")

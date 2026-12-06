@@ -34,7 +34,7 @@ def default_checkpoint():
 @lru_cache(maxsize=2)
 def _load_model_cached(checkpoint_str):
     import torch
-    from learning.track_b.detector import ResNetKeypointDetector
+    from learning.detector import ResNetKeypointDetector
 
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
     ckpt = torch.load(checkpoint_str, map_location=device, weights_only=True)
@@ -51,16 +51,18 @@ def _load_model_cached(checkpoint_str):
 class KeypointCadMotion(CadMotion):
     """CadMotion with verified Track B physical keypoint fallback for Studio live & replay."""
     def __init__(self, rig, frames, *, checkpoint=None):
-        super().__init__(rig, frames)
-        from learning.track_b.keypoints import load_cad_geometry, select_identifiable_keypoints
-
         ckpt = Path(checkpoint) if checkpoint is not None else default_checkpoint()
         if ckpt is None or not ckpt.is_file():
-            raise FileNotFoundError('Track B keypoint checkpoint not found.')
-        self._kp_model, self._kp_device = _load_model_cached(str(ckpt.resolve()))
-        self._kp_geom = load_cad_geometry()
-        self._kp_indices = select_identifiable_keypoints(self._kp_geom, min_dist_mm=12.0, max_k=20)
-        self._kp_xyz = self._kp_geom['corner_xyz'][self._kp_indices]
+            raise KeypointLoadError('Track B keypoint checkpoint not found.')
+        try:
+            from learning.keypoints import load_cad_geometry, select_identifiable_keypoints
+            self._kp_model, self._kp_device = _load_model_cached(str(ckpt.resolve()))
+            geom = load_cad_geometry()
+            indices = select_identifiable_keypoints(geom, min_dist_mm=12.0, max_k=20)
+            self._kp_xyz = geom['corner_xyz'][indices]
+        except Exception as exc:
+            raise KeypointLoadError(f'{type(exc).__name__}: {exc}') from exc
+        super().__init__(rig, frames)
         self.keypoint_rescues = 0
 
     def _roi_bbox_from_prior(self, frame, prior, slot):
@@ -93,11 +95,8 @@ class KeypointCadMotion(CadMotion):
             curves = cv2.findContours(rendered, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[0]
             if curves:
                 outlines[s] = max(curves, key=cv2.contourArea)[:, 0] * obs.pixel_size + obs.offset
-        if not ious:
-            return False, {}, {}
-        good2 = sum(1 for v in ious.values() if v >= 0.70) >= 2
-        good1 = max(ious.values()) >= 0.80
-        return (good2 or good1), ious, outlines
+        verified = tuple(sorted(s for s, iou in ious.items() if iou >= 0.70))
+        return verified, outlines
 
     def measure(self, frames, stamps):
         # 1. Stock CadMotion first (preserves 32-deg local gate & zero overhead on normal frames)
@@ -107,9 +106,9 @@ class KeypointCadMotion(CadMotion):
             pass
 
         # 2. Verified Track B keypoint bridging / >32-deg re-acquisition
-        from learning.track_b.detector import predict_roi_keypoints
-        from learning.track_b.pose_solver import solve_multiview_keypoints
-        from learning.track_b.roi import extract_roi_sample
+        from learning.detector import predict_roi_keypoints
+        from learning.pose_solver import solve_multiview_keypoints
+        from learning.roi import extract_roi_sample
 
         stamp = max(stamps.values())
         if self.last is None or (self.last_stamp is not None and stamp <= self.last_stamp):
@@ -136,30 +135,43 @@ class KeypointCadMotion(CadMotion):
         )
         if res is None:
             raise TrackingGap('물리 특징점 기반 자세 재획득에 실패했습니다.')
+        return self._accept_recovery(res, frames, stamp)
 
+    def _accept_recovery(self, res, frames, stamp):
         cand_pose = res['pose']
-        clean_obs = {s: o for s in active if (o := self.observe(frames[s - 1], cand_pose, s)) is not None}
+        used = set(res['used_cams'])
+        clean_obs = {s: o for s, frame in enumerate(frames, 1) if frame is not None
+                     and (o := self.observe(frame, cand_pose, s)) is not None}
         if clean_obs:
             polished = self.refine_pose(cand_pose, clean_obs)
             if polished is not None and max(polished[1].values()) >= 0.78:
+                if polished[0] is not cand_pose:
+                    used.update(polished[1])
                 cand_pose = polished[0]
 
-        verified, ious, outlines = self._verify_and_outlines(cand_pose, frames)
-        if not verified or not outlines:
+        verified, outlines = self._verify_and_outlines(cand_pose, frames)
+        if len(verified) < 2:
             raise TrackingGap('특징점 재획득 자세가 독립 실루엣 검증을 통과하지 못했습니다.')
 
         self.last, self.last_stamp = cand_pose, stamp
-        self.used_slots = tuple(sorted(outlines))
+        self.used_slots = tuple(sorted(used))
+        self.verified_slots = verified
+        self.keypoint_slots = res['used_cams']
         if self.origin is None:
             self.origin = self.rotation_origin = cand_pose
         self.keypoint_rescues += 1
         overlays = [
-            (np.stack((outlines[s], np.roll(outlines[s], -1, axis=0)), axis=1), np.ones(len(outlines[s]), bool))
+            (np.stack((outlines[s], np.roll(outlines[s], -1, axis=0)), axis=1),
+             np.full(len(outlines[s]), s in verified)) if s in outlines else None
             for s in self.used_slots
         ]
         return overlays, (cand_pose.translation - self.origin.translation) * 1000, camera1_motion_rpy(
             self.rotation_origin.rotation, cand_pose.rotation, None,
         )
+
+
+class KeypointLoadError(RuntimeError):
+    """The optional keypoint model or its inputs could not be loaded."""
 
 
 def create_cad_tracker(rig, frames, *, enable_keypoint_recovery=True, checkpoint=None):
@@ -200,7 +212,7 @@ def create_cad_tracker(rig, frames, *, enable_keypoint_recovery=True, checkpoint
         }
         logger.info('KeypointCadMotion active with checkpoint %s', ckpt)
         return tracker
-    except Exception as exc:
+    except KeypointLoadError as exc:
         err = f'{type(exc).__name__}: {exc}'
         logger.warning('KeypointCadMotion load failed (%s); falling back to stock CadMotion.', err)
         tracker = CadMotion(rig, frames)

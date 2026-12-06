@@ -8,7 +8,7 @@
 - **first_committed_at** · 2026-12-03T19:35:02+09:00
 
 > 브랜치: `research/cad-tracking-cv` (기준 커밋: `dev/stereo-motion-tracking` `a060ed2`)  
-> 관련 구현: [keypoints.py](../../../learning/track_b/keypoints.py) · [pose_solver.py](../../../learning/track_b/pose_solver.py) · [synth_data.py](https://github.com/miro-han/quadpose/blob/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb/learning/track_b/synth_data.py) · [detector.py](../../../learning/track_b/detector.py) · [train.py](https://github.com/miro-han/quadpose/blob/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb/learning/track_b/train.py) · [cad_keypoint_assist.py](../../../rig/cad_keypoint_assist.py)
+> 관련 구현: [keypoints.py](../../../learning/keypoints.py) · [pose_solver.py](../../../learning/pose_solver.py) · [synth_data.py](https://github.com/miro-han/quadpose/blob/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb/learning/track_b/synth_data.py) · [detector.py](../../../learning/detector.py) · [train.py](https://github.com/miro-han/quadpose/blob/6ae1d74aa24a61b85aae662a3e17b8dac11bffbb/learning/track_b/train.py) · [cad_keypoint_assist.py](../../../rig/cad_keypoint_assist.py)
 
 ---
 
@@ -48,7 +48,7 @@
 
 ## 3. 물리 특징점 선별 및 학습 설정
 
-1. **32개 후보 → 20개 물리 꼭짓점 선별**: [stepped_cad.npz](../../../models/stepped_cad.npz)의 21개 패치(평면 19 + 원통면 2)가 3개 이상 만나는 꼭짓점 32개 중 원통 접합부 6개를 제외하고, 3차원 간격 12 mm 이상인 평면 교차 꼭짓점 **20개**를 선별했다([keypoints.py](../../../learning/track_b/keypoints.py)).
+1. **32개 후보 → 20개 물리 꼭짓점 선별**: [stepped_cad.npz](../../../models/stepped_cad.npz)의 21개 패치(평면 19 + 원통면 2)가 3개 이상 만나는 꼭짓점 32개 중 원통 접합부 6개를 제외하고, 3차원 간격 12 mm 이상인 평면 교차 꼭짓점 **20개**를 선별했다([keypoints.py](../../../learning/keypoints.py)).
 2. **실물 가시성 및 실패 구간 검증**: `142509` 정상 구간에서 단안 평균 13.9~15.5개, 3대 합집합 20.3개(32개 후보 기준, 단안 대비 +38%)가 관측되었으며, **기존 추적 실패 구간(`f=186~210`)에서도 선별된 20개 중 12~15개가 CAM 1에서, 15~16개가 3대 합집합에서 기하학적으로 가시**임을 확인했다.
 3. **궤적·배경 단위 완전 분리 합성 학습**: Train(`123100`/`050025`/`050140`), Val(`135713`), Test(`052620`/`052935`) 배경 세션과 3D 궤적을 완전히 분리해 4,217개 학습 ROI / 472개 검증 ROI를 생성했다. `ResNet-18` 검출기는 Epoch 30 Early Stopping 기준 검증 중앙값 오차 **4.93 px (192×192 ROI)**, 가시성 **F1 = 0.860**을 달성했다.
 

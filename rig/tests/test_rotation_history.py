@@ -134,3 +134,6 @@ class RotationHistoryTests(unittest.TestCase):
         self.assertAlmostEqual(rows[2].accumulated[0], 15)
         self.assertEqual(rows[4].rotation_break, 'time')
         self.assertEqual(rows[4].accumulated, [0, 0, 0])
+        explicit = np.rec.fromrecords([(*record, int(i == 1)) for i, record in enumerate(records)],
+                                      names=(*table.dtype.names, 'measurement_gap'))
+        self.assertEqual(recorded_rotation(explicit, recorded_quaternions(explicit)[0])[2].rotation_break, 'missing')

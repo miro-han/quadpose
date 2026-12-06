@@ -38,7 +38,13 @@ function StudioShell() {
     onMouseDown={e => { if (!(e.target as HTMLElement).closest("button,summary,details,nav")) nativeShell.handleTitlebarMouseDown(e); }}>
     <div className="studio-brand"><MaterialSurface profile="compact" radius={9} className="studio-brand-mark" aria-hidden="true"><span>QP</span></MaterialSurface>
       <strong className="studio-brand-title">QuadPose Studio</strong></div>
-    <nav className="studio-topbar-nav" aria-label="작업 화면">
+    <nav className="studio-topbar-nav" aria-label="작업 화면" onClick={e => {
+      if (!e.detail || !(e.target instanceof Element)) return;
+      const tab = e.target.closest("#workspace-tab-analysis");
+      if (tab) requestAnimationFrame(() => {
+        if (document.activeElement === tab) document.querySelector<HTMLElement>(".result-workspace")?.focus({preventScroll: true});
+      });
+    }}>
       <CompactSegmented<TabId> value={tab} options={workspaces} onChange={navigate} ariaLabel="작업 화면 선택" panelIdPrefix="workspace"/>
     </nav>
     <div className="studio-topbar-right">

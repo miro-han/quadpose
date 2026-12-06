@@ -231,7 +231,7 @@ class KltKeypointBaseline:
         }
 
     def step(self, frames_dict, active_slots=(1, 2, 3)):
-        from learning.track_b.keypoints import project_and_visibility
+        from learning.keypoints import project_and_visibility
         if self.last_pose is None:
             return None
 

@@ -21,7 +21,7 @@ from rig.frame_flow import CameraFlow
 from rig.frame_motion import FrameMotion, SYMMETRIES
 from rig.silhouette_pose import fit_edges, shift_pose
 from rig.tracking_core import measure_candidates, view_stamps
-from capture.replay import ReplayCamera, timestamps
+from capture.replay import ReplayCamera, timestamps, with_progress
 
 
 @dataclass
@@ -115,7 +115,8 @@ def _verify_offline_seed(tracker: FrameMotion, prepared: dict, stamps: dict, see
     return None
 
 
-def reconstruct_take(take_folder: Path, *, interpolate_gaps: bool = True, max_interp_gap_s: float = 1.0, frames_cache: dict | None = None):
+def reconstruct_take(take_folder: Path, *, interpolate_gaps: bool = True, max_interp_gap_s: float = 1.0,
+                     frames_cache: dict | None = None, on_progress=None):
     """Run full offline non-causal spatiotemporal reconstruction on a recorded take."""
     cal = load_json(take_folder / "calibration.json")
     sess = load_json(take_folder / "session.json")
@@ -139,7 +140,7 @@ def reconstruct_take(take_folder: Path, *, interpolate_gaps: bool = True, max_in
 
     bundles = []  # store bundle metadata + raw causal outcome
     try:
-        for now_ns, slot, idx in arrivals:
+        for now_ns, slot, idx in with_progress(arrivals, on_progress, "영상 분석"):
             if frames_cache is not None:
                 im_cur = frames_cache[slot][idx]
             else:
@@ -199,7 +200,7 @@ def reconstruct_take(take_folder: Path, *, interpolate_gaps: bool = True, max_in
     # Pass 1: Bidirectional outlier rejection (reject isolated spikes contradicting both neighbors!)
     valid_idxs = [k for k, b in enumerate(bundles) if b["sample"] is not None]
     rejected_outliers = 0
-    for m_i in range(1, len(valid_idxs) - 1):
+    for m_i in with_progress(range(1, len(valid_idxs) - 1), on_progress, "이상치 검사"):
         k_prev, k_cur, k_next = valid_idxs[m_i - 1], valid_idxs[m_i], valid_idxs[m_i + 1]
         s_prev, s_cur, s_next = bundles[k_prev]["sample"], bundles[k_cur]["sample"], bundles[k_next]["sample"]
         if s_prev is None or s_cur is None or s_next is None:
@@ -218,7 +219,7 @@ def reconstruct_take(take_folder: Path, *, interpolate_gaps: bool = True, max_in
 
     # Pass 2: Non-causal bidirectional re-verification across short gaps using future + past poses
     recovered_count = 0
-    for k, b in enumerate(bundles):
+    for k, b in enumerate(with_progress(bundles, on_progress, "공백 재검증")):
         if b["sample"] is not None or not b.get("gap_prepared"):
             continue
         # Find nearest valid before & after
@@ -256,7 +257,7 @@ def reconstruct_take(take_folder: Path, *, interpolate_gaps: bool = True, max_in
     s3 = [s for s in samples if s.provenance == "measured_3cam"]
     if len(s3) >= 15:
         t3 = np.array([s.time_s for s in s3])
-        for pair_slots in ((1, 2), (1, 3), (2, 3)):
+        for pair_slots in with_progress(((1, 2), (1, 3), (2, 3)), on_progress, "시점 간 편향 보정"):
             trans_diffs = []
             rot_diffs = []
             for s in samples:
@@ -294,7 +295,7 @@ def reconstruct_take(take_folder: Path, *, interpolate_gaps: bool = True, max_in
         times = np.array([s.time_s for s in samples])
         lam_pos = 0.00035
         lam_rot = 0.00045
-        for _ in range(8):
+        for _ in with_progress(range(8), on_progress, "궤적 정합"):
             next_p = [cur_p[0]]
             for k in range(1, len(samples) - 1):
                 dt1 = times[k] - times[k - 1]
@@ -331,7 +332,7 @@ def reconstruct_take(take_folder: Path, *, interpolate_gaps: bool = True, max_in
 
     # Pass 5: Optional explicit gap interpolation (strictly tagged as 'interpolated_gap')
     timeline = []
-    for k, b in enumerate(bundles):
+    for k, b in enumerate(with_progress(bundles, on_progress, "궤적 보간")):
         if b["sample"] is not None:
             timeline.append(b["sample"])
             continue

@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { rpc } from "../api";
 import type { ChartPoint, RotationPoint } from "./MotionChart";
 import { UtilityAction } from "../ui";
+import { recoveryLabel, type KeypointRecovery } from "./measurementStatus";
 
 interface CalibrationProgress {
   stage: string;
@@ -55,6 +56,8 @@ export interface StereoStatus {
   tracking_method?: "current_frame" | "vision" | "cad" | null;
   vision_available?: boolean;
   needs_rotation_reference?: boolean;
+  can_reset_rotation_reference?: boolean;
+  keypoint_recovery?: KeypointRecovery | null;
   calibration_progress?: CalibrationProgress | null;
   history: ChartPoint[];
   plot_origin_mm?: number[] | null;
@@ -167,6 +170,7 @@ export function StereoControls({ stereo, ready, recording, refresh, recordButton
     <section className="sidebar-section" aria-label="추적 제어">
       <div className={tracking ? "tracking-status" : undefined} aria-live={calibrating ? "polite" : undefined}>
         <h2>{title}</h2><p>{hint}</p>
+        {tracking && stereo.keypoint_recovery && <p title={stereo.keypoint_recovery.error ?? undefined}>{recoveryLabel(stereo.keypoint_recovery)}</p>}
       </div>
       <div className="sidebar-section">
         {phase === "ready" && stereo.vision_available && !recording &&
@@ -184,7 +188,7 @@ export function StereoControls({ stereo, ready, recording, refresh, recordButton
           <UtilityAction variant="solid" disabled={busy || !ready || phase === "waiting"}
             onClick={() => void act(calibrated && stereo.frame_detection ? "autotrack" : "recognize")}>
             {busy ? "인식 중…" : calibrated && stereo.frame_detection ? "물체 인식 · 추적 시작" : "물체 인식"}</UtilityAction>}
-        {tracking && !recording && stereo.needs_rotation_reference &&
+        {tracking && !recording && (stereo.can_reset_rotation_reference ?? stereo.needs_rotation_reference) &&
           <UtilityAction disabled={busy} onClick={() => void act("rotation_reference")}>현재 회전을 0°로 설정</UtilityAction>}
       </div>
       {calibrating && <div className="calibration-feedback">
