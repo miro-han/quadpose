@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Camera, Check, ChevronLeft, ChevronRight, Copy, Download,
   Film, Focus, Pause, Play, RefreshCw } from "lucide-react";
 import { API_BASE, rpc } from "../api";
@@ -275,9 +275,12 @@ function MeasurementPlayer({ take, data, viewerWidth, onResize }: {
     update(next);
     alignReplay(next);
   }
+  const measuredIndex = sampleIndex(positions, t);
+  const previous = positions[measuredIndex] && t > positions[measuredIndex].t + 1e-7
+    ? measuredIndex : measuredIndex - 1;
   function jumpSample(step: number) {
-    const target = step < 0 && index >= 0 && t > rows[index].t + .001 ? index : index + step;
-    if (rows[target]) seek(rows[target].t);
+    const sample = positions[step < 0 ? previous : measuredIndex + 1];
+    if (sample) seek(sample.t);
   }
   async function togglePlay() {
     if (playing) { stop(); return; }
@@ -289,6 +292,27 @@ function MeasurementPlayer({ take, data, viewerWidth, onResize }: {
     playbackStart.current = current.current;
     setPlaying(true);
   }
+  const playbackKey = useEffectEvent((e: KeyboardEvent) => {
+    if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey ||
+        (e.target !== document.body && !(e.target instanceof Element && e.target.matches(".result-workspace"))) ||
+        document.querySelector('dialog[open], [aria-modal="true"], .demo-tools[open]')) return;
+    switch (e.key) {
+      case "ArrowLeft": case "ArrowRight": {
+        const step = e.key === "ArrowLeft" ? -1 : 1;
+        if (e.shiftKey) seek(current.current + step); else jumpSample(step);
+        break;
+      }
+      case "Home": seek(0); break;
+      case "End": seek(end); break;
+      case " ": if (!e.repeat) void togglePlay(); break;
+      default: return;
+    }
+    e.preventDefault();
+  });
+  useEffect(() => {
+    window.addEventListener("keydown", playbackKey);
+    return () => window.removeEventListener("keydown", playbackKey);
+  }, []);
   useEffect(() => {
     if (!playing) return;
     const initial = performance.now(), origin = current.current;
@@ -372,13 +396,14 @@ function MeasurementPlayer({ take, data, viewerWidth, onResize }: {
           <div className="transport">
             <button className="play-button" aria-label={playing ? "일시 정지" : "재생"} onClick={() => void togglePlay()}>
               {playing ? <Pause/> : <Play/>}</button>
-            <button aria-label="이전 프레임" disabled={index < 0 || (index === 0 && t <= rows[0].t + .001)}
+            <button aria-label="이전 측정 샘플" disabled={!positions[previous]}
               onClick={() => jumpSample(-1)}><ChevronLeft/></button>
-            <button aria-label="다음 프레임" disabled={index >= rows.length - 1} onClick={() => jumpSample(1)}><ChevronRight/></button>
+            <button aria-label="다음 측정 샘플" disabled={!positions[measuredIndex + 1]} onClick={() => jumpSample(1)}><ChevronRight/></button>
             <input type="range" aria-label="재생 시점" aria-valuetext={timeLabel(t)} min={0} max={end} step=".001"
               value={t} onChange={e => seek(+e.target.value)}/>
             <time>{timeLabel(t)} <small>/ {timeLabel(end)}</small></time>
           </div>
+          <small className="playback-keys">← → 측정 샘플 · Shift + ← → 1초 · Space 재생/정지 · Home / End 처음/끝</small>
         </MaterialSurface>
         <MaterialSurface as="aside" opticalEffects={false} className="motion-card readout-card">
           <header className="motion-head"><h2><Focus/>선택 시점 좌표</h2><span className={"measure-state " + (xyz ? "valid" : "")}>
@@ -449,6 +474,7 @@ export function MotionAnalysisView({ initialFolder, onCapture }: { initialFolder
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [revision, setRevision] = useState(0);
+  const pointerSelect = useRef<HTMLSelectElement | null>(null);
 
   const sessions = React.useMemo(() => {
     const groups = new Map<string, { name: string; label: string; canCompute: boolean; variants: Take[] }>();
@@ -571,7 +597,22 @@ export function MotionAnalysisView({ initialFolder, onCapture }: { initialFolder
   const data = loaded && take && loaded.takeName === take.name ? loaded.data : null;
   const displayTake = data ? takes.find(item => item.id === loaded?.takeId) : undefined;
   const hasPlayer = displayTake && data && (data.rows.length > 0 || data.camera_times?.some(times => times?.length) || !!data.scene_cameras?.length);
-  return <div className="motion-workspace result-workspace"><div className="motion-content">
+  return <div className="motion-workspace result-workspace" role="region" aria-label="촬영 결과 재생" tabIndex={0}
+    onPointerDownCapture={e => {
+      pointerSelect.current = e.target instanceof HTMLSelectElement ? e.target : null;
+    }}
+    onKeyDownCapture={() => { pointerSelect.current = null; }}
+    onChange={e => {
+      if (pointerSelect.current && pointerSelect.current === e.nativeEvent.target) {
+        pointerSelect.current = null;
+        e.currentTarget.focus({preventScroll: true});
+      }
+    }}
+    onClick={e => {
+      if (!e.detail || !(e.target instanceof Element) ||
+          e.target.closest('select, label, textarea, input:not([type="range"]), [contenteditable], [role="separator"], [role="dialog"]')) return;
+      e.currentTarget.focus({preventScroll: true});
+    }}><div className="motion-content">
     <header className="result-heading">
     <div className="take-toolbar">
       <label><span>촬영 세션</span>

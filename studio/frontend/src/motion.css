@@ -236,6 +236,7 @@
 .result-exports :is(button,a) { padding: 4px 8px; font-size: 12px; }
 .result-workspace .motion-head { min-height: 35px; padding: 4px 12px; }
 .result-workspace .transport { padding: 6px 10px; }
+.playback-keys { padding: 0 10px 6px; color: var(--miro-muted); font-size: 11px; }
 .video-card, .video-card .pose-scene { flex: 1; display: flex; flex-direction: column; }
 .video-card .pose-viewport { flex: 1 0 145px; }
 .video-card .pose-caption { gap: 2px 8px; padding: 4px 10px; }
