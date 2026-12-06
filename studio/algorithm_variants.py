@@ -134,7 +134,10 @@ def _save_variant_outputs(
     *,
     shape: dict | None = None,
     calibration_extra: dict | None = None,
+    on_progress=None,
 ) -> None:
+    if on_progress is not None:
+        on_progress("결과 저장", 0, 0)
     out_folder.mkdir(parents=True, exist_ok=True)
     if shape is not None:
         write_json(out_folder / "scene_shape.json", shape)
@@ -153,7 +156,7 @@ def _save_variant_outputs(
         raise RuntimeError("알고리즘 결과 CSV 저장에 실패했습니다.")
 
 
-def _generate_online(take: Path, out_folder: Path, *, hardware_aware: bool, partial_mode=None) -> None:
+def _generate_online(take: Path, out_folder: Path, *, hardware_aware: bool, partial_mode=None, on_progress=None) -> None:
     cal = load_json(take / "calibration.json")
     sess = load_json(take / "session.json")
     rig = cal["rig"]
@@ -184,7 +187,7 @@ def _generate_online(take: Path, out_folder: Path, *, hardware_aware: bool, part
 
     events: list[tuple[int, dict]] = []
     partial_attempts = []
-    arrivals = replay_arrivals(take, workers, ts, stop_ns)
+    arrivals = replay_arrivals(take, workers, ts, stop_ns, on_progress=on_progress)
     try:
         for now_ns, slot, idx, frame_im in arrivals:
             flows[slot - 1].observe(now_ns, frame_im)
@@ -324,10 +327,11 @@ def _generate_online(take: Path, out_folder: Path, *, hardware_aware: bool, part
         np.asarray(rows, dtype=float).reshape(-1, len(OUTPUT_FIELDS)),
         duration,
         rot_origin,
+        on_progress=on_progress,
     )
 
 
-def _generate_offline(take: Path, out_folder: Path) -> None:
+def _generate_offline(take: Path, out_folder: Path, on_progress=None) -> None:
     from rig.offline_mocap import reconstruct_take
 
     cal = load_json(take / "calibration.json")
@@ -336,7 +340,7 @@ def _generate_offline(take: Path, out_folder: Path) -> None:
     stop_ns = int(sess["stop_monotonic_ns"])
     duration = (stop_ns - origin_ns) / 1e9
 
-    timeline, _ = reconstruct_take(take, interpolate_gaps=True)
+    timeline, _ = reconstruct_take(take, interpolate_gaps=True, on_progress=on_progress)
     first_valid = next((s for s in timeline if s.pose is not None), None)
     if first_valid is None or first_valid.pose is None:
         raise ValueError("이 촬영에서 오프라인 SE(3) 궤적을 복원하지 못했습니다.")
@@ -386,10 +390,10 @@ def _generate_offline(take: Path, out_folder: Path) -> None:
 
     data = np.asarray(rows, dtype=float).reshape(-1, len(OUTPUT_FIELDS))
     data = data[np.argsort(data[:, 0], kind="mergesort")]
-    _save_variant_outputs(out_folder, cal, data, duration, rot_origin)
+    _save_variant_outputs(out_folder, cal, data, duration, rot_origin, on_progress=on_progress)
 
 
-def _generate_vision_or_cad(take: Path, out_folder: Path, variant: str) -> None:
+def _generate_vision_or_cad(take: Path, out_folder: Path, variant: str, on_progress=None) -> None:
     from rig.cad_keypoint_assist import create_cad_tracker
     from rig.vision_motion import VisionMotion
 
@@ -413,7 +417,7 @@ def _generate_vision_or_cad(take: Path, out_folder: Path, variant: str) -> None:
     tracker = None
     reference_frames = {}
     rows = {}
-    with closing(replay_arrivals(take, workers, times, stop_ns)) as arrivals:
+    with closing(replay_arrivals(take, workers, times, stop_ns, on_progress=on_progress)) as arrivals:
         for now, slot, idx, _ in arrivals:
             if tracker is None:
                 bundle = synchronized_views(workers, consumed, now)
@@ -476,11 +480,11 @@ def _generate_vision_or_cad(take: Path, out_folder: Path, variant: str) -> None:
     _save_variant_outputs(
         out_folder, dict(meta=setup["meta"], rig=rig),
         np.stack([rows[t] for t in sorted(rows)]), (stop_ns-start_ns)/1e9,
-        tracker.rotation_origin.rotation, shape=tracker.shape, calibration_extra=extra,
+        tracker.rotation_origin.rotation, shape=tracker.shape, calibration_extra=extra, on_progress=on_progress,
     )
 
 
-def generate_variant(take: Path, out_folder: Path, variant: str) -> None:
+def generate_variant(take: Path, out_folder: Path, variant: str, *, on_progress=None) -> None:
     """Compute a pose-estimation variant for `take` and save Studio-compatible outputs to `out_folder`."""
     if variant not in VARIANT_IDS:
         raise ValueError(f"지원하지 않는 알고리즘입니다: {variant}")
@@ -490,10 +494,11 @@ def generate_variant(take: Path, out_folder: Path, variant: str) -> None:
         raise ValueError("3카메라 보정 및 녹화가 완료된 촬영에서만 알고리즘을 실행할 수 있습니다.")
 
     if variant == "online_hw" or variant in PARTIAL_VARIANTS:
-        _generate_online(take, out_folder, hardware_aware=True, partial_mode=PARTIAL_VARIANTS.get(variant))
+        _generate_online(take, out_folder, hardware_aware=True, partial_mode=PARTIAL_VARIANTS.get(variant),
+                         on_progress=on_progress)
     elif variant == "online_stock":
-        _generate_online(take, out_folder, hardware_aware=False)
+        _generate_online(take, out_folder, hardware_aware=False, on_progress=on_progress)
     elif variant == "offline_mocap":
-        _generate_offline(take, out_folder)
+        _generate_offline(take, out_folder, on_progress=on_progress)
     else:
-        _generate_vision_or_cad(take, out_folder, variant)
+        _generate_vision_or_cad(take, out_folder, variant, on_progress=on_progress)

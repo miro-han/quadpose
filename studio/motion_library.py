@@ -6,6 +6,7 @@ import json
 import math
 import threading
 from pathlib import Path
+from time import monotonic
 
 import cv2
 import numpy as np
@@ -86,9 +87,10 @@ class MotionLibrary:
                 if variant_dir.is_dir():
                     candidates.extend(sorted(variant_dir.glob('*/motion_pose.csv')))
                 for table in candidates:
-                    if not table.is_file():
-                        continue
                     folder = table.parent
+                    has_table = table.is_file()
+                    if not has_table and not (folder == take and computable):
+                        continue
                     variant = '' if folder == take else folder.name
                     if variant in seen_variants:
                         continue
@@ -96,7 +98,7 @@ class MotionLibrary:
                     key = hashlib.sha256(str(folder.resolve()).encode()).hexdigest()[:20]
                     entries[key] = (take, folder, dict(id=key, name=take.name,
                         variant=variant, created_at=meta.get('created_at', ''),
-                        duration=duration, can_compute_variants=computable))
+                        duration=duration, has_measurements=has_table, can_compute_variants=computable))
         with self.lock:
             self.entries = entries
         return sorted((v[2] for v in entries.values()),
@@ -154,8 +156,12 @@ class MotionLibrary:
         job_key = (take.name, variant)
         with self.lock:
             job = self.variant_jobs.get(job_key)
-            if job and job['status'] in ('running', 'error'):
-                return dict(job)
+            if job and job['status'] == 'running':
+                now = monotonic()
+                done, total = job['completed'], job['total']
+                eta = (now - job['stage_started']) * (total - done) / done if 0 < done < total else None
+                return dict(status='running', id=None, message=job['message'], completed=done, total=total,
+                            elapsed_s=now - job['started'], eta_s=eta)
         existing = self._existing_variant_folder(take, variant)
         if existing is not None:
             v_key = hashlib.sha256(str(existing.resolve()).encode()).hexdigest()[:20]
@@ -164,42 +170,41 @@ class MotionLibrary:
             if not known:
                 self.list()
             return {'status': 'ready', 'id': v_key, 'message': '완료'}
-        with self.lock:
-            if job:
-                return dict(job)
+        if job and job['status'] == 'error':
+            return dict(job)
         return {'status': 'idle', 'id': None, 'message': ''}
 
     def generate_variant(self, key, variant):
         if variant not in VARIANT_IDS:
             raise ValueError(f'지원하지 않는 알고리즘입니다: {variant}')
         take, _, _ = self.entry(key)
-        if not can_compute_variants(take):
-            raise ValueError('3카메라 보정 및 녹화가 완료된 촬영에서만 알고리즘을 실행할 수 있습니다.')
-        existing = self._existing_variant_folder(take, variant)
-        if existing is not None:
-            v_key = hashlib.sha256(str(existing.resolve()).encode()).hexdigest()[:20]
-            with self.lock:
-                known = v_key in self.entries
-            if not known:
-                self.list()
-            return {'status': 'ready', 'id': v_key, 'message': '완료'}
-
         job_key = (take.name, variant)
         with self.lock:
-            job = self.variant_jobs.get(job_key)
-            if job and job['status'] == 'running':
-                return dict(job)
-            self.variant_jobs[job_key] = {'status': 'running', 'id': None, 'message': '알고리즘을 실행하는 중…'}
+            status = self.variant_status(key, variant)
+            if status['status'] in ('running', 'ready'):
+                return status
+            if not can_compute_variants(take):
+                raise ValueError('3카메라 보정 및 녹화가 완료된 촬영에서만 알고리즘을 실행할 수 있습니다.')
+            started = monotonic()
+            job = dict(status='running', message='분석 준비', completed=0, total=0,
+                       started=started, stage_started=started)
+            self.variant_jobs[job_key] = job
+            initial = self.variant_status(key, variant)
 
         out_folder = self.variants_root / take.name / variant
 
+        def progress(stage, completed, total):
+            with self.lock:
+                if stage != job['message']:
+                    job['stage_started'] = monotonic()
+                job.update(message=stage, completed=completed, total=total)
+
         def run():
             try:
-                generate_variant(take, out_folder, variant)
+                generate_variant(take, out_folder, variant, on_progress=progress)
                 self.list()
-                v_key = hashlib.sha256(str(out_folder.resolve()).encode()).hexdigest()[:20]
                 with self.lock:
-                    self.variant_jobs[job_key] = {'status': 'ready', 'id': v_key, 'message': '완료'}
+                    del self.variant_jobs[job_key]
             except Exception as exc:
                 with self.lock:
                     self.variant_jobs[job_key] = {
@@ -209,10 +214,10 @@ class MotionLibrary:
                     }
 
         threading.Thread(target=run, name=f'studio-variant-{variant}', daemon=True).start()
-        return {'status': 'running', 'id': None, 'message': '알고리즘을 실행하는 중…'}
+        return initial
 
     def samples(self, key, segment_start=None):
-        take, folder, _ = self.entry(key)
+        take, folder, info = self.entry(key)
         rows = []
         readout = RotationReadout()
         reference = None
@@ -230,7 +235,8 @@ class MotionLibrary:
             scene_cameras = []
         if segment_start is not None and (not isinstance(segment_start, (int,float)) or not math.isfinite(segment_start)):
             raise ValueError('유효한 구간 시작 시각을 선택하세요.')
-        table = read_table(folder)
+        # Calibrated video-only takes can be replayed and analyzed before their first pose CSV exists.
+        table = read_table(folder) if info['has_measurements'] else np.empty(0, dtype=[('time_s', float)])
         shape = None
         if shape_id:
             try:
@@ -244,7 +250,7 @@ class MotionLibrary:
         relative_q, optical_q = recorded_quaternions(table, camera_reference)
         history = recorded_rotation(table, relative_q)
         rotation_frame_slot = 1 if 'rotation_frame_slot' in table.dtype.names else None
-        slots = [1, 2, 3] if 'camera3_frame' in table.dtype.names else [1, 2]
+        slots = [1, 2, 3] if not info['has_measurements'] or 'camera3_frame' in table.dtype.names else [1, 2]
         for index, row in enumerate(table):
             t = number(row, 'time_s')
             if t is None:
@@ -328,7 +334,9 @@ class MotionLibrary:
         return csv_data.getvalue().encode('utf-8')
 
     def replay_status(self, key):
-        take, folder, _ = self.entry(key)
+        take, folder, info = self.entry(key)
+        if not info['has_measurements']:
+            return {'phase': 'unavailable'}
         result = folder / 'motion_replay.mp4'
         with (folder / 'motion_pose.csv').open(encoding='utf-8-sig', newline='') as src:
             slots = (1, 2, 3) if 'camera3_frame' in next(csv.reader(src), []) else (1, 2)

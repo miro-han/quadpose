@@ -103,7 +103,7 @@ export const PoseScene = memo(function PoseScene({ delta, center, rotation, refe
   const drag = useRef<{id: number; x: number; y: number} | null>(null);
   const [view, setView] = useState(initialView);
   const [chosenFocus, setFocus] = useState<"rig" | "box" | null>(null);
-  const focus = chosenFocus ?? (shapeId ? "box" : "rig");
+  const focus = chosenFocus ?? (archived && shapeId ? "box" : "rig");
   const mesh = useMemo(() => shape ? prepareMesh(shape) : null,[shape]);
   const bodyRadius = mesh?.radius ?? 75;
   const label = shape?.label ?? (awaitingShape ? "영상 복원 대기" : shapeId ? "형상 기록 없음" : "상자");
