@@ -3,12 +3,32 @@ import tempfile
 import threading
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, call, patch
 
+import cv2
 import numpy as np
 
-from capture.camera_core import Recording
+from capture.camera_core import Recording, open_camera
 from capture.verify_recorder import verify_session
+
+
+class CaptureBackendTests(unittest.TestCase):
+    def test_msmf_opens_host_memory_capture_and_can_retry_backend_defaults(self):
+        device = dict(index=2, backend=cv2.CAP_MSMF)
+        options = [cv2.CAP_PROP_HW_ACCELERATION, cv2.VIDEO_ACCELERATION_NONE]
+        with patch('capture.camera_core.cv2.VideoCapture') as open_capture:
+            open_capture.return_value.isOpened.return_value = True
+            self.assertIs(open_camera(device), open_capture.return_value)
+            open_capture.assert_called_once_with(2, cv2.CAP_MSMF, options)
+        unsupported, fallback = MagicMock(), MagicMock()
+        unsupported.isOpened.return_value = False
+        with patch('capture.camera_core.cv2.VideoCapture', side_effect=[unsupported, fallback]) as open_capture:
+            self.assertIs(open_camera(device), fallback)
+            self.assertEqual(open_capture.call_args_list, [call(2, cv2.CAP_MSMF, options), call(2, cv2.CAP_MSMF)])
+            unsupported.release.assert_called_once()
+        with patch('capture.camera_core.cv2.VideoCapture') as open_capture:
+            open_camera(dict(index=1, backend=cv2.CAP_DSHOW))
+            open_capture.assert_called_once_with(1, cv2.CAP_DSHOW)
 
 
 class RecordingTests(unittest.TestCase):

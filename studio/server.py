@@ -413,6 +413,7 @@ class StudioState:
                             "error": err,
                             "fps": round(float(rate), 1),
                             "capture_backend": worker.actual.get("backend"),
+                            "opencv_hw_acceleration": worker.actual.get("opencv_hw_acceleration"),
                             "requested_fps": worker.requested_fps,
                             "size_px": worker.actual.get("size_px"),
                             "stalled": stalled,

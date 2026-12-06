@@ -35,6 +35,23 @@ def write_json(path, data):
     temporary.replace(path)
 
 
+def open_camera(device):
+    index, backend = device['index'], device['backend']
+    if backend == cv2.CAP_MSMF:
+        # All consumers need host BGR. A D3D11 surface readback can stall each
+        # camera while Windows continues to deliver frames at the requested FPS.
+        try:
+            cap = cv2.VideoCapture(index, backend,
+                                   [cv2.CAP_PROP_HW_ACCELERATION, cv2.VIDEO_ACCELERATION_NONE])
+        except cv2.error:
+            pass
+        else:
+            if cap.isOpened():
+                return cap
+            cap.release()
+    return cv2.VideoCapture(index, backend)
+
+
 class CameraWorker(threading.Thread):
     def __init__(self, slot, device, size, fps, publish, history_size=0):
         super().__init__(daemon=True, name=f'capture-{slot}')
@@ -68,7 +85,7 @@ class CameraWorker(threading.Thread):
             with OPEN_LOCK:
                 if self.stop_event.is_set():
                     return
-                cap = cv2.VideoCapture(self.device['index'], self.device['backend'])
+                cap = open_camera(self.device)
                 if not cap.isOpened():
                     raise RuntimeError('열기 실패: 다른 앱의 카메라 사용 여부를 확인하세요.')
                 cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*'MJPG'))
@@ -77,6 +94,8 @@ class CameraWorker(threading.Thread):
                 cap.set(cv2.CAP_PROP_FPS, self.requested_fps)
                 self.actual = dict(backend=cap.getBackendName(),
                                    reported_fps=cap.get(cv2.CAP_PROP_FPS))
+                if self.device['backend'] == cv2.CAP_MSMF:
+                    self.actual['opencv_hw_acceleration'] = int(cap.get(cv2.CAP_PROP_HW_ACCELERATION))
             failures = 0
             while not self.stop_event.is_set():
                 ok, frame = cap.read()
